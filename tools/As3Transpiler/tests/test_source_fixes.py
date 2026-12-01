@@ -1,0 +1,239 @@
+"""入力の差分の一覧（source_fixes.py・source-fixes.txt。Godot での起動の設計 §5）を確かめる。
+
+- 一覧の形（種類・ファイル・行・FFDec の文・直した文・根拠）を読むことと、形の誤り・同じ行の重複を入力の誤りで止めること。
+- 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
+  ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
+- CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と BGM の intent の 1 件を持つこと。
+  当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+"""
+
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+TOOL = Path(__file__).resolve().parents[1]
+ROOT = TOOL.parents[1]
+TEMP = Path(r"%TEMP%\opencode")
+ORIGINALS = ROOT / "ffdec_export/script/scripts"
+FIXES = TOOL / "source-fixes.txt"
+
+sys.path.insert(0, str(TOOL))
+import source_fixes  # noqa: E402（TOOL を import の起点にしてから読む）
+
+SAMPLE = """\
+# 先頭のコメント
+fix Tally.as:3
+根拠: p-code Tally.pcode 10-17: getlocal 2; pushbyte 3; add; convert_i; dup; setlocal 2; pushbyte 40; ifngt
+- _loc2_ += 3;
+- if(_loc2_ += 3 > 40)
++ _loc2_ += 3;
++ if(_loc2_ > 40)
+
+   # 字下げしたコメント
+intent sub/Bell.as:2
+根拠: ユーザーの決定（例）
+- return 1;
++ return 2;
+"""
+
+
+class SourceFixTests(unittest.TestCase):
+    def setUp(self):
+        self.directory = tempfile.TemporaryDirectory(dir=TEMP)
+        self.addCleanup(self.directory.cleanup)
+        self.temp = Path(self.directory.name)
+
+    def write(self, name, text, newline="\n"):
+        path = self.temp / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.replace("\n", newline).encode("utf-8"))
+        return path
+
+    def source(self):
+        """Tally.as（3〜4 行目が FFDec の 2 回の複合代入の形）と sub/Bell.as と、差分の無い Other.as。"""
+        root = self.temp / "原作"
+        self.write("原作/Tally.as", "package\n{\n      _loc2_ += 3;\n      if(_loc2_ += 3 > 40)\n      {\n}\n")
+        self.write("原作/sub/Bell.as", "function\n\treturn 1;   \n", newline="\r\n")
+        self.write("原作/Other.as", "class Other {}\n")
+        return root
+
+    def errors(self, text):
+        with self.assertRaises(source_fixes.SourceFixError) as caught:
+            source_fixes.load(self.write("一覧.txt", text))
+        return str(caught.exception)
+
+    def test_一覧の形を読み行は見出しの行から続く(self):
+        fixes = source_fixes.load(self.write("一覧.txt", SAMPLE))
+        self.assertEqual(2, len(fixes))
+        first, second = fixes
+        self.assertEqual(("fix", "Tally.as", 3, 4), (first.kind, first.source, first.line, first.last))
+        self.assertEqual(("_loc2_ += 3;", "if(_loc2_ += 3 > 40)"), first.before)
+        self.assertEqual(("_loc2_ += 3;", "if(_loc2_ > 40)"), first.after)
+        self.assertTrue(first.basis.startswith("p-code Tally.pcode 10-17"))
+        self.assertEqual(2, first.origin)
+        self.assertEqual(("intent", "sub/Bell.as", 2, 2, ("return 2;",), "ユーザーの決定（例）"),
+                         (second.kind, second.source, second.line, second.last, second.after, second.basis))
+        # 空の一覧（コメントだけ）は差分 0 件。
+        self.assertEqual([], source_fixes.load(self.write("空.txt", "# なし\n\n")))
+
+    def test_形の誤りは一覧の名前と行を添えた入力の誤り(self):
+        cases = {
+            "patch Tally.as:3\n根拠: x\n- a\n+ b\n": "1: 見出しは「種類 ファイル:行」",
+            "fix Tally.as\n根拠: x\n- a\n+ b\n": "1: 見出しは「種類 ファイル:行」",
+            "fix Tally.as:0\n根拠: x\n- a\n+ b\n": "1: 見出しは「種類 ファイル:行」",
+            # 行は ASCII の数字だけ（str.isdigit が受ける上付きの数字・全角の数字は行でない）。
+            "fix Tally.as:²\n根拠: x\n- a\n+ b\n": "1: 見出しは「種類 ファイル:行」",
+            "fix Tally.as:３\n根拠: x\n- a\n+ b\n": "1: 見出しは「種類 ファイル:行」",
+            "fix ../Tally.as:3\n根拠: x\n- a\n+ b\n": "1: ファイルは入力ルートからの相対パス",
+            "fix Tally.as:3\n- a\n+ b\n": "2: 見出しの次は「根拠: 」の行",
+            "fix Tally.as:3\n根拠:   \n- a\n+ b\n": "2: 根拠が空",
+            "fix Tally.as:3\n根拠: x\n+ b\n": "3: FFDec の文（- の行）の前に直した文",
+            "fix Tally.as:3\n根拠: x\n- a\n": "1: 直した文（+ の行）がありません",
+            "fix Tally.as:3\n根拠: x\n": "1: FFDec の文（- の行）がありません",
+            "fix Tally.as:3\n根拠: x\n- a\n- b\n+ c\n": "1: 直した文（+ の行）の数が FFDec の文（- の行）の数と違います: 2 と 1",
+            "fix Tally.as:3\n根拠: x\n- a\n+ a\n": "1: 直した文が FFDec の文と同じ",
+            "fix Tally.as:3\n根拠: x\n-\n+ b\n": "3: 文が空",
+            "fix Tally.as:3\n根拠: x\n- a\n+ b\n- c\n": "5: 直した文（+ の行）の後に FFDec の文",
+            "fix Tally.as:3\n根拠: x\n- a\n+ b\n根拠: y\n": "5: 読めない行",
+            "根拠: x\n": "1: 読めない行",
+        }
+        for text, message in cases.items():
+            with self.subTest(text=text):
+                error = self.errors(text)
+                self.assertIn("一覧.txt:" + message, error)
+                self.assertIn("入力の差分の一覧", error)
+
+    def test_UTF8で読めない一覧と入力は入力の誤り(self):
+        listing = self.temp / "壊れた一覧.txt"
+        listing.write_bytes(b"fix Tally.as:3\n\xc3\n")
+        with self.assertRaises(source_fixes.SourceFixError) as caught:
+            source_fixes.load(listing)
+        self.assertIn("壊れた一覧.txt: UTF-8 で読めません", str(caught.exception))
+        root = self.source()
+        (root / "Tally.as").write_bytes(b"package\n{\n      _loc2_ += 3;\xff\n")
+        fixes = source_fixes.load(self.write("一覧.txt", SAMPLE))
+        output = self.temp / "写し"
+        with self.assertRaises(source_fixes.SourceFixError) as caught:
+            source_fixes.apply(root, source_fixes.input_files(root), fixes, output)
+        self.assertIn("一覧.txt:2: 当てる文の入力を UTF-8 で読めません: Tally.as", str(caught.exception))
+        self.assertFalse(output.exists())
+
+    def test_同じファイルの行の重なりは入力の誤り(self):
+        text = SAMPLE + "fix Tally.as:4\n根拠: x\n- if(_loc2_ += 3 > 40)\n+ if(_loc2_ > 41)\n"
+        error = self.errors(text)
+        self.assertIn("一覧.txt:14: 同じ行の差分が重なっています: Tally.as:4（一覧の 2 行目の差分と）", error)
+        # 別のファイルの同じ行番号は重ならない。
+        other = SAMPLE + "fix Other.as:3\n根拠: x\n- a\n+ b\n"
+        self.assertEqual(3, len(source_fixes.load(self.write("別.txt", other))))
+
+    def test_当てた写しは当てた行だけを変え字下げと行末と行の数を保つ(self):
+        root = self.source()
+        fixes = source_fixes.load(self.write("一覧.txt", SAMPLE))
+        output = self.temp / "写し"
+        names = source_fixes.input_files(root)
+        self.assertEqual(["Other.as", "Tally.as", "sub/Bell.as"], names)
+        source_fixes.apply(root, names, fixes, output)
+        self.assertEqual(b"package\n{\n      _loc2_ += 3;\n      if(_loc2_ > 40)\n      {\n}\n", (output / "Tally.as").read_bytes())
+        # CRLF の行は CRLF のまま、字下げ（タブ）を保ち、行末の空白は落とす。
+        self.assertEqual(b"function\r\n\treturn 2;\r\n", (output / "sub/Bell.as").read_bytes())
+        # 差分の無いファイルはバイトのまま写す。入力は変えない。
+        self.assertEqual((root / "Other.as").read_bytes(), (output / "Other.as").read_bytes())
+        self.assertEqual(b"function\r\n\treturn 1;   \r\n", (root / "sub/Bell.as").read_bytes())
+
+    def test_当てる文が無いと入力の誤りで何も書かない(self):
+        root = self.source()
+        cases = {
+            # 文が違う（FFDec の出力が変わった）。
+            "fix Tally.as:3\n根拠: x\n- _loc2_ += 4;\n+ _loc2_ += 5;\n":
+                "一覧.txt:1: 当てる文が入力にありません: Tally.as:3 は「_loc2_ += 3;」です（一覧は「_loc2_ += 4;」）",
+            # 行の外。
+            "fix Tally.as:6\n根拠: x\n- }\n- }\n+ }\n+ };\n": "一覧.txt:1: 当てる文が入力にありません: Tally.as:7 は入力の外です（6 行）",
+            # ファイルが入力に無い。
+            "fix Gone.as:1\n根拠: x\n- a\n+ b\n": "一覧.txt:1: 一覧のファイルが、入力にありません: Gone.as",
+        }
+        for text, message in cases.items():
+            with self.subTest(text=text):
+                output = self.temp / "写し"
+                fixes = source_fixes.load(self.write("一覧.txt", text))
+                with self.assertRaises(source_fixes.SourceFixError) as caught:
+                    source_fixes.apply(root, source_fixes.input_files(root), fixes, output)
+                self.assertIn(message, str(caught.exception))
+                self.assertFalse(output.exists())
+
+    def test_選んだファイルの差分だけを残す(self):
+        fixes = source_fixes.load(self.write("一覧.txt", SAMPLE))
+        self.assertEqual(["sub/Bell.as"], [f.source for f in source_fixes.select(fixes, ["sub/Bell.as", "Other.as"])])
+        self.assertEqual([], source_fixes.select(fixes, ["Other.as"]))
+
+    def cli(self, *arguments):
+        result = subprocess.run([sys.executable, str(TOOL / "source_fixes.py"), *map(str, arguments)], cwd=self.temp,
+                                capture_output=True, encoding="utf-8", env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONDONTWRITEBYTECODE": "1"})
+        return result.returncode, result.stdout + result.stderr
+
+    def test_CLIはファイルを渡すとそのファイルの差分だけを当て誤りは終了1と2(self):
+        root = self.source()
+        fixes = self.write("一覧.txt", SAMPLE)
+        output = self.temp / "写し"
+        code, out = self.cli("apply", "--fixes", fixes, "--source-dir", root, "--output", output, "Tally.as")
+        self.assertEqual(0, code, out)
+        self.assertIn("差分を当てた写し: 1 ファイル（当てた差分 1 件）", out)
+        self.assertEqual(["Tally.as"], sorted(p.name for p in output.rglob("*.as")))
+        self.assertIn(b"if(_loc2_ > 40)", (output / "Tally.as").read_bytes())
+        # ファイルを渡さないと入力の全部（全部の差分が当たること）。
+        everything = self.temp / "全部"
+        code, out = self.cli("apply", "--fixes", fixes, "--source-dir", root, "--output", everything)
+        self.assertEqual(0, code, out)
+        self.assertIn("差分を当てた写し: 3 ファイル（当てた差分 2 件）", out)
+        # 当てる文が無い: 終了 1。
+        wrong = self.write("違う.txt", "fix Tally.as:3\n根拠: x\n- _loc2_ += 4;\n+ _loc2_ += 5;\n")
+        code, out = self.cli("apply", "--fixes", wrong, "--source-dir", root, "--output", self.temp / "違う写し")
+        self.assertEqual(1, code, out)
+        self.assertIn("当てる文が入力にありません", out)
+        # 入力に無いファイルを渡す・一覧が無い・入力ディレクトリが無い: 引数の誤り（終了 2）。
+        for arguments in (("--fixes", fixes, "--source-dir", root, "--output", self.temp / "a", "Gone.as"),
+                          ("--fixes", self.temp / "ない.txt", "--source-dir", root, "--output", self.temp / "b"),
+                          ("--fixes", fixes, "--source-dir", self.temp / "ない", "--output", self.temp / "c")):
+            code, out = self.cli("apply", *arguments)
+            self.assertEqual(2, code, out)
+
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixとBGMのintentを持つ(self):
+        fixes = source_fixes.load(FIXES)
+        self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
+        self.assertEqual([("Sounds.as", 619, 624)], [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
+        self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
+                          "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
+                          "PlayScreen.as:4704", "PlayScreen.as:4758", "PlayScreen.as:4760", "EndingImage.as:953", "PlayScreen.as:2222"},
+                         {f"{f.source}:{f.line}" for f in fixes if f.kind == "fix"})
+        self.assertTrue(all(f.basis.startswith("p-code ") for f in fixes if f.kind == "fix"))
+        output = self.temp / "写し"
+        names = source_fixes.input_files(ORIGINALS)
+        source_fixes.apply(ORIGINALS, names, fixes, output)
+        self.assertEqual(len(names), len(list(output.rglob("*.as"))))
+
+        def line(name, number):
+            return (output / name).read_text(encoding="utf-8").split("\n")[number - 1]
+
+        # 2 回出した複合代入の 2 回目は、格納した値の比較・割り算になる（1 回目の文は残す）。
+        self.assertEqual("               _loc7_ += 2;", line("FontClass.as", 158))
+        self.assertEqual("               if(_loc7_ == 0)", line("FontClass.as", 159))
+        self.assertEqual("                  if(_loc11_ > 50)", line("Summon.as", 326))
+        self.assertEqual("            _loc6_ = _loc4_ / 100;", line("PlayScreen.as", 4703))
+        self.assertEqual("            _loc7_ = _loc4_ / 10;", line("PlayScreen.as", 4705))
+        self.assertEqual("         var _loc5_:int = 0;", line("EndingImage.as", 953))
+        # mainFunc の while(true) の本体の終わり（繰り返しの後の unlock）から返る（Godot での起動の plan Task 6 ラウンド1）。
+        self.assertEqual("               this.img.unlock(); return;", line("PlayScreen.as", 2222))
+        # BGM の意図差分: 作った URL を読む（0 番は Sounds.as:241 の構築で入り、:614 が通さない）。
+        self.assertEqual("                  this.bgm[bgm_no] = new Sound(url);", line("Sounds.as", 619))
+        self.assertEqual("                  this.bgm[bgm_no] = new Sound(url);", line("Sounds.as", 624))
+        # 差分の無いファイルと、当てたファイルの行の数は変わらない。
+        self.assertEqual((ORIGINALS / "Main.as").read_bytes(), (output / "Main.as").read_bytes())
+        for name in {f.source for f in fixes}:
+            self.assertEqual((ORIGINALS / name).read_bytes().count(b"\n"), (output / name).read_bytes().count(b"\n"), name)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

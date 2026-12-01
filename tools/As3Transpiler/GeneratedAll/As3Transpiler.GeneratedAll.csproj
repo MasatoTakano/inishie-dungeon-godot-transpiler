@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 全ファイルの生成物（*.g.cs。git で追跡しない）を Runtime と一緒に1アセンブリへ（設計 2026-11-30 §4.1）。
+       生成物は diagnose.py が書く（py tools/As3Transpiler/diagnose.py）。生成コードは暗黙 using に依らない。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>As3Transpiler.Generated</RootNamespace>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <!-- 生成物は git で追跡しないので、SDK の既定（EmbedUntrackedSources = true）では PDB へ埋め込む対象になり、コンパイラーが
+         生成物の #line の先（原文の .as。ここには無い）まで開こうとして CS1504 になる。埋め込まない。 -->
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="*.g.cs" />
+    <!-- コンパイル閉包の外の生成物（生成に失敗したクラスを参照するもの）はビルドに入れない。一覧（`;` 区切り）は diagnose.py が書く。
+         プロパティ関数の戻り値は `;` がエスケープされるので、Unescape で項目の区切りへ戻す。 -->
+    <Compile Remove="$([MSBuild]::Unescape($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/outside-closure.txt'))))" Condition="Exists('$(MSBuildProjectDirectory)/outside-closure.txt')" />
+    <ProjectReference Include="../Runtime/As3Transpiler.Runtime.csproj" />
+  </ItemGroup>
+</Project>

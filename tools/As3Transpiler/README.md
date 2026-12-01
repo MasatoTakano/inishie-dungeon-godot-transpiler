@@ -1,0 +1,441 @@
+# AS3 機械変換（`tools/As3Transpiler`）
+
+原作 AS3（`ffdec_export/script/scripts/`）を、構文解析（frontend）→ AST JSON → C# の生成（生成器）で `*.g.cs` へ変換し、互換ランタイム（Runtime）と一緒にコンパイルする道具。動的型は A2（動的オブジェクトモデル）: `*` は動的な値のまま残し、実行時に名前でメンバーを解決する。
+
+- 手書きの C# 移植版がメインラインで、この道具は比較・研究用。ゲーム本体（`project.csproj`・`Scripts/**`）を置き換えない。
+- 設計は [AS3機械変換の完成・設計](../../docs/superpowers/specs/2026-11-30-as3-transpiler-completion-design.md)（以下「設計」）、段1の実行と記録は [段1の plan](../../docs/superpowers/plans/2026-11-30-as3-transpiler-stage1.md)、現在の数値は [進捗表](../../docs/coverage/As3Transpiler.md)。
+- 段1（全ファイルの生成とコンパイル）まで終わっている。原作の全クラス（Logic 766・AccessClass 1・資産 246）を手編集 0 で生成し、Runtime と一緒に 1 回のビルドでエラー 0。**生成成立・コンパイル成立は、原作との意味の一致を示さない**（実行時の検証は段2。「限界」）。続く [Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md)（G3: 街で PC を動かし NPC と話す所まで）を進めていて、Host・駆動・環境の口・E4X の部分集合・描画・音・入力の差分の一覧まで入っている。
+- この README は今の作りだけを書く。試作（2026-10-05〜10-07）からの経緯は git の履歴と、Historical の plan・設計にある。
+
+## 構成
+
+```
+原作 AS3 ──frontend（Royale）──▶ AST JSON ──生成器（Translation/）──▶ <クラス名>.g.cs
+                                                                 │
+                        Runtime（値モデル・動的な解決・コレクション・Flash API）◀─┘
+```
+
+| 場所 | 内容 |
+|---|---|
+| `frontend/` | Apache Royale Compiler 0.9.12 の構文解析器を呼ぶ Java ブリッジ（`RoyaleAstBridge.java`）と駆動（`frontend.py`）。依存の正本は `dependencies.json`。テストは `test_frontend.py` |
+| `Translation/` | 生成器。`Translator.cs`（入口とクラス）・`Declarations.cs`（宣言表）・`Emitter.Statements.cs`・`Emitter.Expressions.cs`・`RuntimeApi.cs`（Runtime の反射）・`TypeRef.cs`・`ScriptGlobals.cs`（宣言のない裸の名前の一覧）・`Diagnostics.cs`・`SourceFile.cs`・`Classification.cs`・`AstNode.cs` |
+| `Cli.cs`・`Program.cs`・`As3Transpiler.csproj` | 生成器の CLI（`generate-set`・`diagnose`・`stubs`） |
+| `Runtime/` | 互換ランタイム（純粋 .NET。`As3Transpiler.Runtime.csproj`）。`Core/` は値モデル（`AsUndefined`・`AsObject`・`AsClass`・`AsFunction`）・`AsOps`（変換・演算子・動的な解決・スクリプトのグローバル・E4X のフィルター・`@名前`・等価と for-in〔`AsOps.E4X.cs`〕）・`AsArray`・`AsVector<T>`・`AsError` と派生・属性。直下は Flash API と組込み（`Display.cs`・`Events.cs`・`BitmapData.cs`・`Geometry.cs`・`ByteArray.cs`・`RegExp.cs`・`Text.cs`・`Sound.cs`・`Net.cs`・`Save.cs`・`System.cs`・`Date.cs`・`Xml.cs`・`AsString.cs`・`AsNumber.cs`・`AsGlobal.cs`・`AvmRandom.cs`・`Mouse.cs`・`FlashEnvironment.cs`・`FlashRecord.cs`・`Twips.cs`）と駆動（`Timeline.cs`・`FrameLifecycle.cs`・`LoaderInfo.cs`） |
+| `script-globals.txt` | 宣言のない裸の名前の確認済みの一覧（生成器の入力。原作の全ソースと対） |
+| `source-fixes.txt`・`source_fixes.py` | 入力の差分の一覧（FFDec の文を原作の命令に直す `fix` と、ユーザーが決めた意図差分 `intent`）と、それを解析の前の AS3 の写しへ当てる道具（「入力の差分の一覧」） |
+| `diagnose.py`・`GeneratedAll/` | 全ソースの生成・1 回のビルド・進捗表。全ファイルの生成物の置き場（`*.g.cs` と `outside-closure.txt` は git で追跡しない。追跡するのは csproj と `.gitignore`） |
+| `regenerate.py`・`Generated/` | 追跡生成物 `MTrandom.g.cs`（ゲーム本体のテストが使う）と、fresh 再生成との一致の確認 |
+| `usage_survey.py` | 原作の使用の集計（Flash・組込みの型とメンバー、NodeID ほか）。出力は `docs/superpowers/references/2026-11-30-as3-usage-survey.md`・`.json` |
+| `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約） |
+| `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
+| `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.6.3 .NET で動かすホスト（「GodotHost（Godot）」） |
+| `tests/` | xUnit（`As3Transpiler.Tests.csproj`）と Python のテスト（`test_diagnose.py`・`test_regenerate.py`・`test_source_fixes.py`・`test_godot_host_assets.py`）。`tests/diagnose/` は `diagnose.py` の小コーパスと期待ファイル |
+
+## 環境
+
+Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 9（対象 net8.0）。Python の追加パッケージ・Maven は不要。Godot（4.6.3 .NET）は GodotHost の起動にだけ要る。コマンドはリポジトリ（worktree）のルートで実行する。
+
+```powershell
+$env:PYTHONIOENCODING = 'utf-8'
+$env:PYTHONDONTWRITEBYTECODE = '1'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+```
+
+frontend のキャッシュ（取得した JAR・コンパイルしたブリッジ・一時の出力）の既定は `%TEMP%\opencode\as3-transpiler-poc`。`--cache` か環境変数 `AS3_FRONTEND_CACHE` で変えられる。テストの一時入力は `%TEMP%\opencode` に置く。
+
+## コマンド
+
+### 検証の一式（各 1 回。反復しない）
+
+```powershell
+dotnet test tools/As3Transpiler/tests/As3Transpiler.Tests.csproj   # 生成器・Runtime・Host・Probe・GodotHost の Godot に依らない部分
+py tools/As3Transpiler/frontend/test_frontend.py                   # frontend
+py tools/As3Transpiler/tests/test_diagnose.py                      # diagnose.py（小コーパス）
+py tools/As3Transpiler/tests/test_regenerate.py                    # regenerate.py
+py tools/As3Transpiler/tests/test_source_fixes.py                  # 入力の差分の一覧と当てる道具
+py tools/As3Transpiler/regenerate.py check                         # 追跡生成物と fresh 再生成の一致
+py tools/As3Transpiler/diagnose.py                                 # 全ソースの生成・ビルド・進捗表
+dotnet test tests/InishieDungeon.Tests/InishieDungeon.Tests.csproj --filter Mt19937MapRandomOriginalParity   # 追跡生成物を使うゲーム本体のテスト
+```
+
+### frontend（`frontend/frontend.py`）
+
+```powershell
+py tools/As3Transpiler/frontend/frontend.py prepare                                  # 依存の取得・検証とブリッジのコンパイル
+py tools/As3Transpiler/frontend/frontend.py parse <AS3 ファイル> --output <AST JSON>   # 1 ファイル
+py tools/As3Transpiler/frontend/frontend.py survey <入力ディレクトリ> --output <出力>   # 全ファイル（1 回の JVM の起動）
+py tools/As3Transpiler/frontend/frontend.py summarize <survey の出力>                 # 保存済み AST の再集計（再解析しない）
+```
+
+- 依存の座標・取得 URL・SHA256 の正本は `frontend/dependencies.json`。全 JAR を毎回 SHA256 で検証し、不一致は終了する。Java クラスのキャッシュのキーは、ブリッジのソースと依存マニフェストの SHA256。
+- `parse` は診断なしで終了 0、診断ありで 1。`survey`・`summarize` は失敗ファイルがあれば 1。欠落・空の入力、依存の取得・検証・コンパイル・JVM の失敗は非ゼロで止まる。失敗のとき、過去の出力を成功として使わない。
+- `survey` の出力: `ast/<相対パス>.json`（ファイルごとの AST・原文の指紋・全診断）、`source-manifest.json`（全入力の相対パス・SHA256・バイト数・行数）、`survey.json`（成否・診断・NodeID の頻度・入力と依存の指紋）。
+- 解析の範囲: `ASParser.parseFile` を `CALCULATE_OFFSETS` だけで使う。プロジェクト・SWC・playerglobal・外部定義の読込み、意味検査、式の型解決はしない（`typeResolution = declarations-only`）。include と条件付きコンパイルは無効（原作に該当の記述は無い）。
+- frontend と AST JSON の契約は、精度向上計画の全数一覧（`tools/As3Inventory`）も入力に使う。ブリッジを変えると `docs/coverage/inventory/README.md` の指紋の行が古くなる（`py tools/As3Inventory/inventory.py check`）。
+
+### 生成器の CLI（`dotnet run --project tools/As3Transpiler -- <コマンド>`）
+
+```
+generate-set [--script-globals <一覧>] --output-dir <既存の出力ディレクトリ> <AST JSON> [<AST JSON> ...]
+diagnose     [--script-globals <一覧>] --output <結果JSON> --code-dir <既存の出力ディレクトリ> <ASTディレクトリ>
+stubs        --output <結果JSON>
+```
+
+- **`generate-set`:** 渡した AST の全体から宣言表を 1 つ作り、1 AS3 ファイル → 1 `<クラス名>.g.cs` を書く。診断が 1 件でもあれば、全診断を原文の位置順（source → 行 → 列）に表示して何も書かない。書込みは一時ファイル `<出力名>.tmp` を経る。
+- **`diagnose`:** AST ディレクトリ（frontend の `survey` の `ast/`）の全 AST を 1 つの宣言表で診断し、結果 JSON（下）を書き、生成に成功したファイルの C# を `--code-dir` へ書く。診断があっても、結果を書ければ終了 0。
+- **`stubs`:** Runtime のアセンブリを反射で読み、未実装の印の一覧を JSON（`schemaVersion = 2`。`stubs` = 完全な印・`partialStubs` = 部分の印）へ書く。
+- **`--script-globals <一覧>`:** コマンドの直後に置く任意の引数。宣言のない裸の名前の確認済みの一覧（「宣言のない裸の名前の一覧」）。渡さなければ一覧は空で、宣言のない裸の名前は診断になる。
+- 終了コード: 成功 0、未対応の入力（診断）・入力の誤り・入出力の失敗 1、引数の誤り 2。
+
+`diagnose` の結果（`schemaVersion = 2`）は `files` の配列で、source の序数順。ファイルごとの項目:
+
+| 項目 | 内容 |
+|---|---|
+| `source`・`classification`・`lines` | 入力ルートからの相対パス、分類（`Logic`・`Asset`・`Deferred`・`Flex`）、原文の行数 |
+| `embeds`・`symbolEmbeds` | クラスの Embed の数と、そのうち symbol 形式の数 |
+| `scriptGlobals` | スクリプトのグローバルとして生成した宣言のない裸の名前（一覧にあって、生成物が読み書きした名前） |
+| `success`・`generated` | 生成器の診断が 0 件か。生成物のファイル名（無ければ null） |
+| `references` | 生成物が参照する入力クラスのファイル（コンパイル閉包の判定に使う） |
+| `diagnostics` | 全診断（`code`・`line`・`column`・`detail`・`message`） |
+
+### `diagnose.py`（全ソースの診断と進捗表）
+
+```powershell
+py tools/As3Transpiler/diagnose.py [--source-dir <dir>] [--output <進捗表>] [--result <結果JSON>] [--cache <dir>] [--script-globals <一覧>] [--source-fixes <一覧>] [--code-dir <dir>]
+```
+
+既定は、入力 `ffdec_export/script/scripts`、進捗表 `docs/coverage/As3Transpiler.md`、結果 `<cache>/diagnose-result.json`、一覧 `tools/As3Transpiler/script-globals.txt`・`tools/As3Transpiler/source-fixes.txt`、生成物の置き場 `tools/As3Transpiler/GeneratedAll`。内容は「全ソースの診断と進捗表」。終了コードは成功 0、入力の差分の一覧の誤り・構文解析・生成器・ビルド・入出力の失敗 1、引数の誤り（存在しない入力ディレクトリ・一覧）2。
+
+### `regenerate.py`（追跡生成物の確認）
+
+```powershell
+py tools/As3Transpiler/regenerate.py check [--source-dir <dir>] [--expected-dir <dir>] [--cache <dir>] [--source-fixes <一覧>]
+```
+
+`MTrandom.as` の写しに入力の差分の一覧（既定は `source-fixes.txt`）のうち `MTrandom.as` の差分を当て（今は無い）、fresh に解析して `generate-set`（宣言のない裸の名前の一覧なし）で生成し、`Generated/MTrandom.g.cs` とバイトで比べる（上書きしない）。不一致・比較対象の欠落・生成元の登録がない `*.g.cs`・入力の差分の一覧の誤り（形・当てる文が無い）は終了 1、存在しない一覧は終了 2。追跡生成物を更新するときは、同じ `generate-set` の出力で置き換えてから `check` を通す（手で編集しない）。
+
+### `usage_survey.py`（原作の使用の集計）
+
+```powershell
+py tools/As3Transpiler/usage_survey.py [--corpus <保存済みの survey>] [--cache <dir>] [--output-md <md>] [--output-json <json>]
+```
+
+frontend の全ソースの AST から、Flash・組込みの型ごとのメンバーとコンストラクターの引数の数、`Array`・`Vector`・`String` ほかのメンバー、最上位の関数、NodeID の件数、原作が継承する Flash の型、匿名関数の `this`・`for-in`・try/catch ほかを数える。`RuntimeContractTests` が、この JSON と Runtime の宣言を突き合わせる。
+
+### Host のヘッドレスの実行（`Host/Run/`）
+
+```powershell
+py tools/As3Transpiler/diagnose.py                                  # GeneratedAll/ の生成物（追跡しない）を作る
+dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--save-dir <dir>] [--log <ファイル>]
+```
+
+全ファイルの生成物の `Main` を、Host（原作の資産 `ffdec_export/assets`・データ `data/`・保存はメモリ〔新規開始〕か `--save-dir` のファイル・音は要求の記録〔`RecordingAudio`。BGM の `./bgm/` は `bgm/` の mp3 へ解決する。再生の終わり〔SOUND_COMPLETE〕は Runtime が音の長さとフレームから決める〕）で、台本の入力を配りながら N フレーム（既定は台本の `end N`〔無ければ最後の入力のフレーム〕と 300 の大きい方）回し、止まった所（例外・原作の行・フレーム）と表示リストを書く（リスナーの中の AS3 の Error は止まらずに記録されるが、同じく原作の位置と Runtime の位置を書く）。終了コードは、最後まで回った 0、止まった 1、生成物が無い・引数の誤り 2。台本の形は `Host/Headless.cs` の先頭（1 行に「フレーム 命令 [引数…]」。命令は move・down・up・enter・leave・key・keyup・activate・deactivate。終わりは `end N` の 1 行で、フレームを前に置かない）。
+
+## AST JSON 契約（`schemaVersion = 1`）
+
+frontend が出し、生成器・`usage_survey.py`・`tools/As3Inventory` が読む。既存の項目は変えない（足すときは、既存の項目を変えずに足す。設計 §1）。
+
+### ファイル
+
+| キー | 意味 |
+|---|---|
+| `source` | `parse` はファイル名、`survey` は入力ルートからの `/` 区切り相対パス |
+| `sourceSha256`・`sourceByteCount`・`sourceLineCount` | BOM・改行を含む原文のバイト列の SHA256・長さ・Java の `String.lines()` による行数 |
+| `sourceTextSha256` | UTF-8 の原文を復号し、**CRLF だけを LF にして**再符号化したテキストの SHA256（単独 CR・BOM・空白は変えない）。生成物のヘッダの指紋に使う。欠落・不正は入力の誤り |
+| `parser` | `Apache Royale Compiler 0.9.12` |
+| `typeResolution` | `declarations-only`（意味的な型解決をしていない） |
+| `functionBodies` | `eager`（関数の本体まで解析する） |
+| `success`・`diagnostics` | `FileNode.getProblems()` が空のときだけ成功。診断は `code`（Royale の問題クラス名）・`id`・`message`・`position`。警告を含め 1 件でもあれば成功にしない。生成器は診断付きの AST を受理しない |
+| `ast` | `FileID` を根とする木 |
+
+### 全ノード共通
+
+- `nodeId`: Royale の `ASTNodeID.name()` を大文字・小文字を変えずに保存する（代入は `Op_AssignId`）。
+- `javaClass`: 実装クラスの短い名前。
+- `children`: パーサーの子の順のままの配列。未知のノードも省かない。
+- `position`: `start`・`end` は原文の UTF-16 コード単位の 0 始まり・半開区間、行と列は 1 始まり（`endLine`・`endColumn` も持つ）。位置のない合成ノードは `-1`。
+
+### ノード別の付加情報
+
+| 対象 | キー |
+|---|---|
+| 識別子 | `name`（`TypedExpressionID` の例は `Vector.<uint>`） |
+| 宣言 | `name`・`namespace`・`modifiers`・`nameIndex`・任意の `metadata` |
+| 変数・引数 | `declaredType`・`explicitType`・`typeIndex`・`initializerIndex`・`const`。引数には `rest` も付く |
+| 関数・getter/setter | `declaredType`・`explicitType`・`typeIndex`・`parametersIndex`・`bodyIndex`・`hasBody`・`constructor` |
+| クラス | `baseClassIndex` |
+| 呼び出し | `newExpression`・`calleeIndex`・`argumentsIndex` |
+| リテラル | `value`（文字列の形）・`literalType`。数値を Java の浮動小数点へ変換しない |
+| 正規表現リテラル（`LiteralRegexID`） | 上に加えて `regexFlags`（2026-11-30 に足した項目）。`value` はパターンだけ（区切りの `/` とフラグを含まない。エスケープは原文のまま）、`regexFlags` はフラグの文字（フラグなしは空文字列） |
+| 演算子 | `operator`（記号）・`operatorKind`・`expressionType`。前置・後置は NodeID と併せて決まる |
+| 式・コンテナ | `parenthesized`・`containerType` |
+| import | `importName`（ワイルドカードは展開しない） |
+| メタタグ | `tagName`・`attributes`（`key`・`value` の配列） |
+
+`*Index` はそのノードの `children` の 0 始まりの添字（無ければ `-1`）。関数の戻りの型なし（コンストラクターほか）は `declaredType = ""`・`explicitType = false` で、明示の `*` と区別する。`metadata` は `children` の `MetaTagsID` と同じ内容の別名（二度処理しない）。
+
+## 生成の規則（要点。正本は設計 §4.2〜§4.7）
+
+規則と根拠（ECMA-262 第3版・AS3 の言語仕様・avmplus・Ruffle `f442d833`・原作 SWF の命令）は設計の表にある。規則を足す・変えるときは、設計の表と規則のテストを先に直す。ここは形の要点だけを書く。
+
+**分類（設計 §4.7）:** Logic（766）・資産（246。`BitmapData`・`Sound`・`MovieClip` を直接継承する空のクラス）・Deferred（`AccessClass.as`。SWF 内の疑似サーバ）は同じ経路で生成する。Flex（`mx/`）は対象外で、生成も診断もしない（ゲームが使う Base64 の 2 クラスは Runtime に手書きしてある）。
+
+**型の写し（設計 §4.2）:**
+
+| AS3 の宣言型 | C# | 既定値 |
+|---|---|---|
+| `int`・`uint`・`Number`・`Boolean` | `int`・`uint`・`double`・`bool` | 0・0・NaN・false |
+| `String` | `string` | null |
+| `*`・型注釈なし | `object`（動的な値） | undefined（`AsUndefined.Value`） |
+| `Object` | `object` | null |
+| `Array`・`Vector.<T>` | `AsArray`・`AsVector<T>` | null |
+| `Function`・`Class` | `AsFunction`・`AsClass` | null |
+| 入力のクラス | `global::As3Transpiler.Generated.@名前` | null |
+| Flash の型 | Runtime の同名の型（`[As3Package]` で引く） | null |
+
+動的な値は、undefined が `AsUndefined.Value`、null が C# の null、数値が箱に入れた `double`（Runtime は `int`・`uint` の箱も同じ数として受ける）、Boolean が箱の `bool`、String が `string`、ほかは参照。
+
+**生成物の形:**
+
+- ヘッダ: 「原文: `<source>` / LF正規化テキストSHA256」「宣言表の入力: N ファイル / 入力集合指紋SHA256」、除いたクラスの Embed（source・symbol）、宣言のない裸の名前（あれば）。位置は `#line` で原文の行に対応する。
+- クラスは `namespace As3Transpiler.Generated` の `public class @名前 : 基底`。private は `private`、ほかは `public`。private でないメソッドは `virtual`、`override` は `override`。関数の本体は `unchecked` のブロックに入る。
+- 構築の分離（設計 §4.5）: 割当て専用の `protected @名前(FlashEnvironment)`（既定値と、定数のフィールド初期化式の値）、初期化の本体 `__as3_construct_<クラス>(引数)`（`super()` の位置で基底の `__as3_construct_<基底>`）、入口 `public static __as3_new_<クラス>(FlashEnvironment, 引数)`（割当て → 初期化）。C# から作るときは `X.__as3_new_X(environment, 引数)` か `AsOps.Construct(AsClass.Of<X>(), environment, 引数)`。
+- 環境: 生成物は `this.__as3_environment`（`FlashEnvironment`）を、環境の要る構築・静的メンバー・最上位の関数へ渡す。プレイヤー単位の状態を持つ静的プロパティ（`Mouse.cursor` ほか）は `this.__as3_environment.Mouse.cursor`。
+- 型の決まる式は静的に、動的な値を通る式は `AsOps`（`Get`・`Set`・`Call`・`GetIndex`・`SetIndex`・`CallIndex`・`Construct`、変換・等価・大小・算術）で出す。String・数値・Boolean の受け手のメンバーは静的クラス `AsString`・`AsNumber`・`AsBoolean`、最上位の関数は `AsGlobal`、`Math` は `AsMath`。
+- 匿名関数は C# のラムダを包んだ `AsFunction`、メソッドを値として読む式は受け手に束縛した `AsFunction`（同じ受け手と同じメソッドは等しい）。
+- `try`・`catch`・`finally` は C# の同じ文。`catch (e:Error)` は `catch (Exception x) when (AsError.TryWrap(x, out var e))` で、AS3 の Error に当たるものだけを受ける。Runtime の未実装の例外は受けない。
+- 裸の名前は、ローカル → 自クラスと基底のメンバー（Flash の基底を含む）→ クラス名・最上位の名前の順に解決する。どれでもない名前は、確認済みの一覧にあればスクリプトのグローバル（`AsOps.GetLex`・`SetLex`）、無ければ診断。
+- E4X（AccessClass だけ）は、フィルター `対象.(述語)` → `AsOps.Filter(対象, 要素 => 述語)`、述語の中の `@名前` → `AsOps.FilterAttribute(要素, "名前")`。ほかは動的な解決を通る（`==` は `AsOps.Eq` で、片方が XML・XMLList なら E4X の等価へ回る）。正規表現リテラルは `new RegExp(パターン, フラグ)`。
+
+原作に無く規則を置いていない形（`static`・getter/setter・`switch`・`for each`・`with`・`const`・`super.メソッド()`・`...rest`・定数でないフィールド初期化式 ほか）は診断になる。
+
+## Runtime
+
+公開面の形は plan §3 の契約（1〜16）。要点:
+
+- Flash・組込みの型は、`[As3Package("パッケージ")]`（最上位は `""`。C# の名前が AS3 の単純名と違う型は `Name`）を付けた公開の型。メンバーは C# の名前 = AS3 の名前。生成器は、この印と公開メンバーを反射で読んで外部 API の表にする（別の表を持たない）。
+- AS3 の API でない公開の補助には `[As3Hidden]`（動的な解決と生成器から見えない）。`__as3_` で始まる名前も AS3 から見えない。dynamic な型には `[As3Dynamic]`（継承されない）。添字を自分で受ける型は `IAsIndexed`、宣言のない名前を自分で受ける型（`XML`・`XMLList`）は `IAsNamed`。
+- 原作が継承する Flash の型（`Sprite`・`MovieClip`・`BitmapData`・`Sound`）は、割当て専用の `T(FlashEnvironment)` と初期化の本体 `__as3_construct_T(引数)` を持つ。
+- `FlashEnvironment` は 1 プレイヤー分の環境（stage・stage マウス・`Mouse`・`IME`・`Capabilities`・スクリプトのグローバル・記録・文書クラス）で、静的な状態にしない。ホストの口は `RandomSeed`（`Math.random` の種。手順は avmplus: `AvmRandom.cs`）・`Timer`（`getTimer`）・`Trace`・`Assets`（資産のクラスの中身とタイムラインのシンボル）・`Save`（`SharedObject`）・`Data`（`URLLoader`）・`Audio`（音。鳴らすことと音の長さ）・`Movie`（`LoaderInfo`）・`UncaughtError`（捕まえられなかった AS3 の Error）。口が未設定のまま使われると未実装の例外（`Trace` は捨て、`UncaughtError` が無ければ例外を外へ出す）。形は Godot での起動の plan §3 の契約。
+- 駆動（Godot での起動の設計 §4.1）: フレームの段は `FrameLifecycle.cs`（Enter・Construct・FrameScripts・Exit。Ruffle の AVM2 の段）、タイムライン（`MovieClip` のフレーム・フレームスクリプト・goto、タイムラインの子の置き・外し・構築、名前の付いた子のプロパティ）は `Timeline.cs`、enterFrame の broadcast と リスナーの中の例外は `Events.cs`、`loaderInfo` は `LoaderInfo.cs`。
+- E4X（Godot での起動の設計 §4.3。`Xml.cs`・`Core/AsOps.E4X.cs`）: 原作の `AccessClass`・`Main.accessEnd` が使う部分集合（文字列からの構築・子の [[Get]]・原始値の [[Put]]・`child`・`length`・XMLList の数の添字・フィルター・文字列化・E4X の等価）と、`AsObject`・`URLVariables` の for-in（足した順）。ほかの形は形ごとに部分の印。
+- 描画と表示物（同 §4.4。`BitmapData.cs`・`Display.cs`）: `BitmapData` の中間αの格納・SWF 13 の寸法の上限・`copyPixels` の alpha の画像・`draw`（線形部が単位なら CPU の複写、ほかは画素の中心の最近傍）・`threshold`、`scaleX`（Ruffle の百分率）・`z`（書くと f32 の 1/20 で持つ）、2^31 以上の添字を持つ長い配列（`AsArray`）、Vector の数値の文字列の添字（`AsVector`）。表示リストの合成は `DisplayComposition.ComposeStage`（画素。乗算済み ARGB）と `ComposeStageWithTexts`（画素と、TextField の文字の一覧 `ComposedText`。Runtime は文字を描かず、ホストが上に描く）で、`stage.quality` が low のときだけ（原作は `Main.as:212` で最初のフレームに low）。一般の回転・曲線・縮小・AS3 が作った TextField の文字ほかは部分の印。
+- 音（同 §4.5。`Sound.cs`）: `Sound.play`・`SoundChannel`（`position`・`soundTransform`・`stop`）・`new Sound(URLRequest)` と `load`（音の口の `Load` で同期に読む。BGM の意図差分）。再生の終わりと位置は、Runtime が音の口の `Length` と時計（`Timer`）から決め（実時間の再生を見ない。決定性のため）、Host が毎フレームの Exit の段の後に呼ぶ `SoundChannel.__as3_UpdateSounds` が、再生を始めた順に SOUND_COMPLETE を配る。
+- 記録（`FlashRecord`）: `Mouse.cursor` の書込み・`fillRect`・`copyPixels`・`draw` を、環境の 1 列に発生順で持つ（`Records`・`TakeRecords`）。Probe が照合に使う。`RecordsEnabled = false` で記録しない（Host の既定）。
+
+### 未実装の印
+
+段1は、原作が使う型とメンバーを全部 Runtime に**宣言**し、意味を確かめたものだけを実装している。実装していない所は印で数える（進捗表の「未実装の印」。設計 §4.6）。
+
+| 印 | 意味 |
+|---|---|
+| `[As3Stub("理由")]`（完全な印） | メンバーの全体が未実装。呼ばれると `AsNotImplementedException` |
+| `[As3PartialStub("形")]`（部分の印。1 メンバーに複数） | メンバーの中の一部の形（引数の形・値の範囲・ホストの口が未設定のとき）だけが未実装。その形で呼ばれると `AsNotImplementedException` |
+
+- 未実装の形は AS3 の Error にしない。`AsNotImplementedException` は `AsError.TryWrap` が包まないので、生成物の `catch (e:Error)` が吸収しない（未実装に気付ける）。Runtime のメソッドの仮引数の型は AS3 の宣言と同じにし、狭い型にして未実装の形を引数の変換の TypeError #1034 にしない。
+- 逆に、AS3 の Error と決まる形は `AsError` の派生（`AsTypeError`・`AsRangeError`・`AsReferenceError`・`AsArgumentError`。AS3 のエラー番号を持つ）で投げる。
+- 部分の印は手で付けていて、メンバーの中の未実装の枝との対応を機械的には確かめていない。RegExp の「受理しない形」は、照合の時点の未実装（印の文言に書いてある）。
+- 根拠を確かめられない規則は、推測で決めずに印（Runtime）か診断（生成器）にする。
+
+## 宣言のない裸の名前の一覧（`script-globals.txt`）
+
+AS3 の裸の名前のうち、ローカル・自クラスと基底のメンバー・型・最上位の名前のどれにも解決できないものは、ABC ではスクリプトのグローバルオブジェクトの動的なプロパティになる（設計 §4.7）。生成器は、それを Runtime に足りない Flash のメンバーと見分けられないので、原作 SWF の命令で確かめた名前だけを一覧に書いて入力にする。
+
+- 形: 1 行に「ファイル 名前」（空白区切り。ファイルは入力ルートからの相対パス）。`#` から行末はコメント。行を足す条件と p-code の書き出し方は、ファイルの先頭に書いてある。
+- 中身: `AccessClass.as` の `temp0`・`temp1`・`temp2`・`temp3`・`areaNL`・`flag` の 6 行（原作 SWF の p-code で、代入 22・読取り 141）。
+- 一覧にある名前は `AsOps.GetLex(グローバル, "名前")`・`AsOps.SetLex(グローバル, "名前", 値)`（グローバルは `this.__as3_environment.__as3_global("クラス名")`）。一覧に無い名前は、代入があっても診断。
+- 一覧と入力が合わない行は、入力の誤り `Input.ScriptGlobals`（全体が失敗）: 行の形の誤りと重複、一覧のファイルが入力に無い（または変換の対象外）、生成に成功したファイルで一覧の名前が宣言のない裸の名前として 1 回も使われない。
+- `diagnose.py` は既定でこのファイルを渡し、指紋（`scriptGlobalsSha256`）を結果と進捗表に出す。`regenerate.py` は渡さない（MTrandom に該当の名前は無い）。テストは自分の一覧を渡す（`tests/diagnose/script-globals.txt`）。
+
+## 入力の差分の一覧（`source-fixes.txt`）
+
+FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユーザーが決めた意図差分を、入力（`ffdec_export`。手書き版と共有）を変えずに、機械変換の側だけで当てる（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §5）。道具は `source_fixes.py`。
+
+- 形（1 件。行頭〔空白の後〕が `#` の行と空行は読まない）:
+
+  ```
+  <種類> <ファイル>:<行>
+  根拠: <文>
+  - <FFDec の文>      … <行> から続く入力の行（前後の空白を除いて一致すること）。1 行以上
+  + <直した文>        … - と同じ数の行
+  ```
+
+  種類は `fix`（FFDec の文の差。直した文は原作の命令の意味。根拠は p-code の命令の行）か `intent`（ユーザーが決めた意図差分。根拠はユーザーの決定）。ファイルは入力ルートからの相対パス（`/` 区切り）、行は FFDec の文の最初の行。p-code の書き出し方はファイルの先頭に書いてある。
+- 当て方: `diagnose.py` は入力の全部の `*.as` を Temp の写しへ写して全部の差分を当て、その写しを frontend で解析する（原文マニフェストは写しのもの。一覧の指紋 `sourceFixesSha256` と差分の表を、結果と進捗表に出す）。`regenerate.py` は生成元のファイル（`MTrandom.as`）を写して、そのファイルの差分だけを当てる。全数一覧（`tools/As3Inventory`）は当てない（手書き版と FFDec の文を比べる道具なので）。当てた行は、入力の行の字下げと行末（CRLF・LF）を保ち、行の数を変えない（生成物の `#line` と診断の位置は入力の行を指したまま）。差分の無いファイルはバイトのまま写す。
+- 生成物のヘッダの指紋（「原文: … / LF正規化テキストSHA256」と全ファイルの「入力集合指紋SHA256」）と進捗表の原文マニフェストは、差分を当てた写しの値になる（差分のあるファイルの指紋は、入力〔`ffdec_export`〕の原文の指紋と違う。例 `FontClass.g.cs`）。生成物の指紋を入力の原文と照らす道具は、差分を当てた写しと照らす。
+- 入力の誤り（解析の前に止まり、何も書かない。`diagnose.py`・`regenerate.py` とも終了 1。文言は「一覧の名前:行: …（入力の差分の一覧の誤り）」で、行は差分の全体の誤り〔`-`・`+` の数・重なり・入力と合わない〕では見出しの行、1 行の形の誤りではその行）: 形の誤り（見出し・根拠・`-`・`+` の順と数、直した文が FFDec の文と同じ、行が ASCII の数字でない）、同じファイルの行の重なり（同じ行の重複）、一覧のファイルが入力に無い（`diagnose.py`。`regenerate.py` は生成元のファイルの差分だけを見る）、当てる文が入力に無い（文が違う・行が入力の外。FFDec の出力が変わった）、UTF-8 で読めない一覧・当てる入力。存在しない一覧は引数の誤り（終了 2）。
+- 中身: `fix` 15 件（段1 plan §6 の Task 5 の未決 6: FFDec が複合代入の文を 2 回出す 13 か所と、`EndingImage.sepiaTone` の `_loc5_`〜`_loc7_` の宣言の型。Godot での起動の plan の Task 6 で見つけた、`PlayScreen.mainFunc` の `while(true)` の本体の終わりの `return` の落ち〔設計 §5〕）と、`intent` 1 件（`Sounds.bgmLoad` の 2 つの `new BGM0()` を、作った URL を読む `new Sound(url)` にする。設計 §4.5）。1 か所ずつの確かめは [Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §6 の Task 2 の記録（15 件目は Task 6 ラウンド1 の記録）。`new Sound(url)` は、Runtime の `Sound` の `URLRequest` を取る構築（同 plan の Task 5）で生成する。
+- CLI（写しを見るとき）: `py tools/As3Transpiler/source_fixes.py apply --fixes <一覧> --source-dir <入力> --output <無い置き場> [<ファイル> ...]`（ファイルを渡すと、そのファイルの差分だけを当てる）。
+- テストは自分の一覧を渡す（`tests/diagnose/source-fixes.txt`）。当てた生成物の意味は `SourceFixTests`（原作の一覧を当てた原作の関数を小さいクラスへ入れて、生成・コンパイル・実行する）。
+
+## 診断
+
+- 診断は、コード・原文の位置（source・行・列）・詳細・文言を持つ（`Translation/Diagnostics.cs`）。生成器は、未対応の構文・解決できない名前・Runtime に無い Flash のメンバーを診断にし、文の単位で回復して残りの診断を集める。診断のあるファイルは生成物を持たない。
+- 入力の誤り（`Input.*`）は回復せず、全体を失敗にする（即時失敗）。
+- Runtime に無い型は、使った箇所（宣言型・基底・`new`）だけを `ExternalApi.UnregisteredType` で診断し、その宣言を動的な値として扱う（その先のメンバーを 1 つずつ診断しない）。
+
+### 診断コードの一覧
+
+設計 §4.8 の表と同じ（正本は `Translation/Diagnostics.cs` の `DiagnosticCodes`。`DiagnosticCodeTests` が設計の表との一致を確かめる）。「※即時」は、回復せずに全体を失敗にするコード。
+
+| 大分類 | コード | 文言（X は名前） | 詳細 | 備考 |
+|---|---|---|---|---|
+| 入力の誤り | `Input.SourcePath` | ※即時。sourceには相対パスが必要です。／sourceの文字を扱えません。 | source | — |
+| 入力の誤り | `Input.AstContract` | ※即時。AST契約が異なります。（`schemaVersion`・`functionBodies`・`sourceLineCount`） | — | — |
+| 入力の誤り | `Input.ParserDiagnostic` | ※即時。frontend（Royale）の診断の文言（全件）／診断付きASTは生成できません。 | Royale の問題クラス名 | — |
+| 入力の誤り | `Input.SourceHash` | ※即時。原文SHA256が不正です。／sourceTextSha256が欠落または不正です。原文を再解析してください。 | 項目名 | — |
+| 入力の誤り | `Input.DuplicateClass` | ※即時。クラス名が重複しています: X | クラス名 | — |
+| 入力の誤り | `Input.DuplicateOutputName` | ※即時。出力ファイル名が大文字小文字を区別せずに重複します: X.g.cs | 出力名 | — |
+| 入力の誤り | `Input.InheritanceCycle` | ※即時。継承が循環しています: X | クラス名 | — |
+| 入力の誤り | `Input.ScriptGlobals` | ※即時。宣言のない裸の名前の一覧の行は「ファイル 名前」の 2 語です。／…一覧に同じ行が重複しています: F X／…一覧のファイルが、入力（変換の対象）にありません: F／…一覧の名前が、宣言のない裸の名前として使われていません: F の X | 行の語・`ファイル`・`ファイル 名前` | 位置は一覧のファイル名と行（§4.7。段1 Task 4 ラウンド5） |
+| 宣言 | `Declaration.SingleClass` | 単一クラスが必要です。 | クラスの数 | クラスを取り出せないファイルは生成物を持たない |
+| 宣言 | `Declaration.NamedPackage` | 名前付きpackageは未対応です。 | package 名 | 原作では `mx/` だけ（分類 Flex は診断しない） |
+| 宣言 | `Declaration.PackageItem` | import 以外のパッケージ直下の宣言は未対応です。 | NodeID | — |
+| 宣言 | `Declaration.Inheritance` | 未対応の基底指定です。（基底が識別子でない） | NodeID | — |
+| 宣言 | `Declaration.NonPublicClass` | publicクラスだけ対応します。 | 名前空間 | — |
+| 宣言 | `Declaration.FileName` | クラス名とファイル名が一致しません: X（ファイル名） | クラス名 | — |
+| 宣言 | `Declaration.Metadata` | Embed 以外のメタデータは未対応です。／メンバーのメタデータは未対応です。 | タグ名 | クラスの Embed は生成物へ含めず、ヘッダに記録する |
+| 宣言 | `Declaration.NameConflict` | クラス名と同名のメンバーは未対応です: X | 名前 | C# は、型と同じ名前のメンバーを持てない |
+| 宣言 | `Declaration.Const` | constは未対応です。 | 名前 | 原作に 0 件 |
+| 宣言 | `Declaration.DuplicateMember` | 同名のメンバーが重複しています: X | 名前 | — |
+| 宣言 | `Declaration.DuplicateLocal` | 同じ名前のローカルの宣言型が違います: X（A と B）／引数の名前が重複しています: X | 名前 | 同じ宣言型の同名の var は1つにする |
+| 宣言 | `Declaration.UnsupportedMember` | 未対応のメンバーです。 | NodeID | — |
+| 宣言 | `Declaration.NoBody` | 本体のない関数は未対応です。 | 名前 | — |
+| 宣言 | `Declaration.Access` | 未対応のアクセス修飾です。 | 名前空間 | public・private・protected・internal 以外 |
+| 宣言 | `Declaration.Override` | overrideする基底メソッドがありません: X | 名前 | 基底が Runtime の型のときは、上書きできる（virtual の）公開のメソッドが要る |
+| 言語規則 | `LanguageRule.UnsupportedNode` | 未対応ノード: X | NodeID | 受理する NodeID は、原作の集計の全種（E4X の `E4XFilterID`・`Op_AtID` を含む。段1 Task 4 ラウンド3）に、`FinallyID` を足したもの（可変長の引数 `ArgumentRestID` は入らない）。出現ごとに報告し、それを含む文は追加の診断なしに捨てる |
+| 言語規則 | `LanguageRule.AstShape` | 未対応のAST形状: X（期待: Y）／式の位置では未対応のノードです: X ほか | NodeID・宣言型 | 受理する NodeID の、想定していない形 |
+| 言語規則 | `LanguageRule.Identifier` | 未対応の識別名: X | 名前 | 文字・数字・下線以外を含む名前、`__as3_` で始まる名前、`_` だけの名前（生成物は式文の値を C# の破棄 `_ = 式;` へ捨てる。同じ名前の変数があると代入になる） |
+| 言語規則 | `LanguageRule.OptionalParameter` | 引数の既定値は、C# の定数にできるリテラルだけ対応します。／省略できる引数の後の必須の引数は未対応です。／override の引数の既定値が基底と違います: X | `宣言型 NodeID`・引数名・メソッド名 | 原作の既定値は int の引数の整数リテラルだけ。既定値の違う override は原作に 0 件（§4.5） |
+| 言語規則 | `LanguageRule.SuperCall` | super() はコンストラクターの本体だけ対応します。／super.メソッド() の呼出しは未対応です。 | 名前 | 原作に 0 件 |
+| 言語規則 | `LanguageRule.FieldInitializer` | 定数リテラル以外のフィールド初期化式は未対応です。 | `宣言型 NodeID` | 原作は定数だけ（§4.5） |
+| 言語規則 | `LanguageRule.AssignmentTarget` | 代入できる左辺が必要です。／メソッドへは代入できません: X／型・最上位の名前へは代入できません: X | NodeID・名前 | 型・最上位の名前への代入は、宣言のない裸の名前の一覧に同じ名前があっても診断（代入先は読取りと同じ順で引く。§4.7。段1 Task 5 修正ラウンド1） |
+| 言語規則 | `LanguageRule.Literal` | 不正な数値です。／不正なBooleanです。 | リテラルの値 | — |
+| 言語規則 | `LanguageRule.ArgumentCount` | 引数の個数が一致しません（X: a〜b個に c個）。／変換の関数は引数1個だけ対応します: X ほか | 呼出し先の名前 | 入力のクラスのメソッド・コンストラクター |
+| 言語規則 | `LanguageRule.ClassCast` | この型の名前の呼出し（変換）は未対応です: X | 型名 | 最上位の型（Array・Date・XML ほか）の呼出しは型ごとに意味が違う。原作のキャストは数値・String・Boolean・入力のクラスだけ |
+| 言語規則 | `LanguageRule.UnsupportedExpression` | 原作に無く、規則を置いていない式の形（入力のクラスの静的アクセス・静的メソッドの値・数値でない型の増減・値として使う int と uint の格納先の前置の増減〔§4.3〕・is の右辺がクラスでない・フィルターの述語の中のローカルでない名前と匿名関数・入れ子のフィルター・述語の外の `@名前`・宣言のない裸の名前の増減と呼出しと for-in の変数 ほか） | 形の名前 | — |
+| 外部 API | `ExternalApi.UnregisteredType` | Runtime に無い型です: X | AS3 の単純名 | 使った箇所（宣言型・基底・new）で数える |
+| 外部 API | `ExternalApi.UnregisteredMember` | Runtime に無いメンバーです: T.X／Runtime に無い静的メンバーです: T.X／Runtime に、この引数の数で呼べるものがありません: T.X（引数 n 個） | `型.名前`（引数の数が合わないときは `型.名前/n`） | 解決できない裸の名前（Runtime の `AsGlobal` に無い最上位の関数・別の関数で `var` 宣言された名前を含む。宣言のない裸の名前の確認済みの一覧にある名前は、診断にせずスクリプトのグローバルとして生成する。一覧に無い名前は、代入があっても診断で、代入先の診断は詳細の末尾に「（裸の名前への代入）」が付く。dynamic なクラスの裸の名前も同じ。§4.5・§4.7）と、dynamic でない入力のクラスの実体の宣言のない名前は、継承の鎖の先に Runtime の型があれば、その型のメンバーとして数える（段1 Task 4 ラウンド2 で、名前の一覧と「ファイルのどこかに `var` があるか」による分類をやめた） |
+| 外部 API | `ExternalApi.UnregisteredConstructor` | Runtime に、この引数の数で呼べるものがありません: T（引数 n 個）／継承する Runtime の型に初期化の本体がありません ほか | `型/n`・`型.__as3_construct/n`・`型(FlashEnvironment)` | 構築の分離（plan §3 の契約 6・7）を含む |
+| 外部 API | `ExternalApi.AmbiguousMember` | Runtime の同じ名前のメンバーから選べません: T.X | `型.名前` | 引数の数が同じ多重定義 |
+| 外部 API | `ExternalApi.WriteOnly` | 書込み専用のメンバーは読み取れません: X | `型.名前` | — |
+| 外部 API | `ExternalApi.ReadOnly` | 読取り専用のメンバーへは代入できません: T.X | `型.名前` | — |
+| 外部 API | `ExternalApi.UnresolvedIdentifier` | 解決できない名前です: X／解決できないメンバーです: T.X | 名前（代入先は末尾に「（裸の名前への代入）」） | ローカル・メンバー・型・最上位の名前のどれでもなく、宣言のない裸の名前の確認済みの一覧にも無く、継承の鎖の先に Runtime の型もない（鎖の先に Runtime の型があるクラスの、一覧に無い宣言のない裸の名前は、`UnregisteredMember` の `基底.名前` に出る） |
+
+## 全ソースの診断と進捗表（`diagnose.py`）
+
+1. 原作の全ソースの写しに入力の差分の一覧を当て（「入力の差分の一覧」）、写しを fresh に解析する（frontend の `survey`）。
+2. 生成器の `diagnose`（一覧つき）で全ファイルの全診断を集め、生成に成功したファイルの C# を `GeneratedAll/` へ書く。
+3. **コンパイル閉包**（生成成立のうち、参照する入力クラスのファイルが推移的に全部生成成立のもの）だけを、Runtime と一緒に 1 回ビルドする（`GeneratedAll/As3Transpiler.GeneratedAll.csproj`。閉包の外の生成物の一覧 `outside-closure.txt` を csproj が読んでビルドから外す）。C# のコンパイラーは、宣言の段階のエラーが 1 件でもあるとメソッドの本体のエラーを報告しないので、閉包の外を入れない。
+4. 生成器の `stubs` で未実装の印を集める。
+5. 機械可読の結果（`schemaVersion = 2`）と進捗表を書く（失敗したときは、どちらも書かない）。
+
+結果の JSON:
+
+| 項目 | 内容 |
+|---|---|
+| `fingerprints` | 入力の指紋: `sourceManifestSha256`・`sourceFileCount`・`sourceLineCount`（差分を当てた写しのもの）、`frontendBridgeSha256`・`frontendDependenciesSha256`・`frontendDriverSha256`、`generatorSourceSha256`・`runtimeSourceSha256`・`aggregationSourceSha256`（`diagnose.py`・`source_fixes.py`・生成物の csproj）、`scriptGlobalsSha256`（生成器へ渡した一覧）、`sourceFixesSha256`（当てた入力の差分の一覧） |
+| `sourceFixes` | 当てた差分（一覧の順）: `kind`・`source`・`line`・`lines`（行の数） |
+| `files` | 生成器の `diagnose` のファイルごとの項目（`scriptGlobals` を含む）に、`closure`（コンパイル閉包か）・`compiled`（コンパイル成立か）を足したもの。`diagnostics` には、ビルドのエラー（コード `Compile.Error`）が生成器の診断の後に続く |
+| `stubs`・`partialStubs` | 生成器の `stubs` の結果（完全な印: 型・メンバー・理由、部分の印: 型・メンバー・形） |
+
+進捗表（`docs/coverage/As3Transpiler.md`。手編集しない）の節: 入力の指紋、分類ごとの集計（Logic・資産・AccessClass を別の行）、診断コードごとの集計と詳細の上位、コンパイルのエラー（閉包の外の生成物・CS の番号ごと・文言の上位）、未実装の印（完全・部分。型ごと）、Embed、宣言のない裸の名前、入力の差分、定義、限界。同じ入力と同じ版から同じ内容になる（日付・時間は入れない）。
+
+- **生成成立:** 生成器の診断が 0 件で、生成物がある。
+- **コンパイル成立:** コンパイル閉包のうち、自分と推移的な参照先にビルドのエラーがない。
+
+## 追跡生成物（`Generated/`）
+
+git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1）。`As3Transpiler.Generated.csproj` が、Runtime（`As3Transpiler.Runtime`）を参照する別のアセンブリ `As3Transpiler.Generated` へコンパイルし（`ProjectLayoutTests`）、ゲーム本体のテスト `tests/InishieDungeon.Tests/Map/Mt19937MapRandomOriginalParityTests.cs` が、原作の MTrandom と手書きの `Mt19937MapRandom` を同じ種で並べて比べるのに使う。手で編集しない（`regenerate.py check` が fresh 再生成とのバイトの一致を確かめる）。
+
+## Probe
+
+原作3クラス（`Effect`・`CloseButton`・`WindowBase`）の生成物を、原作の所有者（`PlayScreen.mainFunc`）の順で駆動して意味を確かめる回帰（[試作の設計書](../../docs/superpowers/specs/2026-10-06-as3-window-poc-design.md)・[経路調査](../../docs/superpowers/references/2026-10-06-as3-window-poc-route.md)）。期待値（座標列・記録の順・画素の指紋）は、原作の式と経路調査の格納規則を別実装（Python）で計算したもの。
+
+### 生成物と親
+
+- 3クラスの生成物は追跡しない。テストは、原文を fresh に解析 → 生成 → メモリ上でコンパイルする（`tests/WindowProbeFixture.cs`）。3クラスが参照する入力クラスは、互いのほかは `PlayScreen` だけ（クラスの値 `myparent.constructor == PlayScreen`）なので、Probe の代わりの型 `As3Transpiler.Generated.PlayScreen`（`[As3Package("")]`）を、生成器へ Runtime より先に渡して解決する（`new Translator(Probe のアセンブリ, Runtime のアセンブリ)`）。
+- 親（`ProbeParent`）は動的な値として生成物へ渡す。生成物は名前でメンバーを解決する（`img`・`mouse_flag`・`Main.imgs.effect`・`myPC.mouse_x`・`myPC.die_flag`・`myPC.button_flag`・`snds.sndPlay`・`myFont.TextBmp`）。親が PlayScreen かどうかは、実体の型のクラスの値で決まる（代わりの型 `PlayScreen` か、別親 `ProbeOtherParent`）。
+- ホスト（`WindowProbe`）は生成物を静的に参照しない。`WindowProbeOptions.WindowClass` で WindowBase のクラスの値を受け取り、`AsOps.Construct`・`Set`・`Call` で駆動する（構築は `MenuWindow.as:18-25` の順: 構築 → `myparent` → `windowSet`）。
+
+### 所有者契約（1 ロジックフレーム。`WindowProbe.RunFrame`）
+
+原作 `PlayScreen.mainFunc` の 1 反復（play_speed = 1）のうち、共通窓の所有者に必要な順序だけを持つ。
+
+| 順 | ホストの処理 | 原作 | 記録 |
+|---|---|---|---|
+| 1 | フレーム番号を進める | — | `FrameBegan` |
+| 2 | `mouse_x:int = stage.mouseX`・`mouse_y`、over = false、`mouse_flag = ms_flag` | `PlayScreen.as:1289-1292` | `InputCaptured` |
+| 3 | 親 img を固定色で塗る（ホスト独自） | マップ描画 `:1469`・`:1489` の位置 | `FillRectCall` |
+| 4 | PC へ座標を転記 → `button_flag = true` | `PlayerChara.as:62-63` → `PlayScreen.as:1647` | `PcInputTransferred`・`ButtonFlagWritten(true)` |
+| 5 | 先行 UI の over を加算 | `:2151` | `OverAggregated(PrecedingUi, …)` |
+| 6 | 窓が無ければ要求で生成（その回は更新しない）。有れば `moveBase` を呼び、true なら窓の over を加算、false ならその回に参照を外す | `:2153-2165`、menuFrame `:2236-2249` | `WindowCreated`、または（`WindowRequestIgnored`）→ `MoveBaseCalled` → 生成物の描画ほか → `MoveBaseReturned` →（`OverAggregated(Window, …)`・`WindowReleased`） |
+| 7 | 生成要求を消す | `:2166-2168` | — |
+| 8 | over なら `button_flag = false` | `:2196-2199` | `ButtonFlagWritten(false)` |
+| 9 | カーソルを over なら BUTTON、そうでなければ AUTO | `:2211-2220` | `CursorWrite` |
+| 10 | — | — | `FrameEnded` |
+
+所有者は `moveBase` の戻り値だけで窓の継続と参照の解除を決め、押離判定・移動・閉鎖条件・描画は生成物に任せる。記録（`Probe/ProbeRecords.cs`）は、Runtime の記録と同じ環境の 1 列に発生順で並び、フレームごとに `TakeRecords` で取り出す。
+
+ホスト独自の処理（登録簿 #475）: 描画前の親 img の固定色塗り（`0xFF204060`。原作ではマップ描画が先行する位置）、存在中の窓への生成要求の無視、素材の格納値への戻し（非乗算 RGBA8 から `ceil(p*a/255)`）、`snds` は要求の記録だけ、`myFont` は供給した固定画像から呼出しごとに新しい画像を返す。持たないもの: リプレイによる入力の上書き、`deadEffect` による窓処理の停止、`Main.out_flag`、MenuWindow の項目。
+
+## GodotHost（Godot）
+
+`GodotHost/` は、全ファイルの生成物（`GeneratedAll/`）の `Main` を、Host（Flash Player の役。純粋 .NET）で Godot 4.6.3 .NET の上に動かすプロジェクト（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6・[plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) の Task 7）。ゲーム本体（ルートの `project.godot`・`Scripts/**`）とは別のプロジェクトで、手書き版のファイルへリンクしない。
+
+| 場所 | 内容 |
+|---|---|
+| `project.godot`・`Main.tscn`・`As3Transpiler.GodotHost.csproj` | 窓 960×720（ステージ 480×360 の 2 倍）・物理 30Hz・補間なし。C# は Host・Runtime・`GeneratedAll` をプロジェクトで参照する（生成物は静的に参照せず、`Main` を名前で引く: 生成物が無くてもビルドでき、起動で案内して止まる） |
+| `HostMain.cs` | 時計（物理の 1 回 = `HostTick.Run` 1 回）・Godot の入力と窓の信号の取り込み（`InputQueue` へ）・画面（合成の画素の Texture・文字・カーソル・止まった所）・保存（`FileSave`）・終わり方 |
+| `GodotAudio.cs` | 音の口の Godot の側（`AudioSchedule` の更新を `AudioStreamPlayer` へ写す） |
+| `TextLayer.cs` | `ComposedText`（Runtime が描かない TextField の文字）を画素の上に描く |
+| `Logic/*.cs` | Godot に依らない部分（`StageView`・`FlashKeys`・`InputQueue`・`HostTick`・`HostArgs`・`AudioSchedule`・`StageOutput`・`StageReport`）。tests も同じソースをコンパイルする |
+| `prepare_assets.py` | 資産の配置の道具 |
+
+```powershell
+py tools/As3Transpiler/diagnose.py                                           # GeneratedAll/ の生成物（追跡しない）を作る
+py tools/As3Transpiler/GodotHost/prepare_assets.py                           # 資産の配置（audio/se の SE が要る）
+godot --headless --path tools/As3Transpiler/GodotHost --import               # 資産の配置の後に 1 回
+dotnet build tools/As3Transpiler/GodotHost/As3Transpiler.GodotHost.csproj    # C#・生成物の変更の後に 1 回
+godot --path tools/As3Transpiler/GodotHost                                   # 窓で起動（× で閉じる）
+godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=400 --shot-at=300   # ヘッドレスの判定
+```
+
+- **資産の配置:** `prepare_assets.py` が、画像 `ffdec_export/assets/images/{ID}_{クラス名}.png`（66 枚）を `GodotHost/assets/images/` へ、SE `audio/se/Snd0〜Snd175.wav|.mp3`（AGENTS.md「SE音声アセットの再生成」で直したもの。git 管理外）を `GodotHost/assets/sounds/` へ写し（写す前に `images/`・`sounds/` を空にする）、`assets/.gdignore` を置く（Host の `FileAssets` が import を通さずに読む形。`assets/` は追跡しない）。SE は、この worktree の `audio/se` に全部があればそれを、無ければ main の作業ツリーの `audio/se` を使う（`--se-source` で指定もできる）。どれにも全部が無ければ、再生成の 2 段階を示して失敗し、何も写さない。BGM はリポジトリの `bgm/audiostock_*.mp3`（追跡している）をそのまま読む。
+- **毎 Tick（物理 30Hz の 1 回。`HostTick`）:** 溜めた入力の列で `RunFrame` → そのフレームの Error・trace をログへ → 音の口の更新 → カーソル（`Mouse.cursor` の auto は矢印、button は手）→ 表示リストの変化をログへ → `DisplayComposition.ComposeStageWithTexts`。HostMain が音の再生・カーソル・画素の `ImageTexture`・文字を写す。Runtime の合成は `stage.quality` が low のときだけ実装してあるので、low になる前（`Main` の構築が `Main.as:212` より前で AS3 の Error で抜けたとき）は、その部分の印で止まる（ホストで飛ばさない）。AS3 の delta を掛けない。
+- **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒（最小はステージの 1 倍）。
+- **入力（`InputQueue`）:** マウスの位置は窓の座標を拡大の逆の floor でステージの整数へ戻して `PointerMoveInput`（ステージの外も寄せない。前に溜めた位置と同じなら足さない）、左ボタンの押離はその位置を先に足してから `PointerButtonInput`、窓へ入る・出るを `PointerPresenceInput`、キーを Flash の keyCode の `KeyInput`（`FlashKeys`。原作が見るキーは原作の keyCode、ほかは 0〔手書き版の表と同じく Shift・Ctrl・Enter・Tab も写すが、原作は見ない〕。OS の自動リピートも KEY_DOWN。charCode は原作が読まないので 0）、窓のフォーカスを `ActivationInput`。届いた順に溜め、次の `RunFrame` の Idle の段で Host が配る。
+- **文字:** `ComposedText` を、枠の内側の余白 2 px（Ruffle `edit_text.rs` の GUTTER）・揃え・行の間・折り返しで描く。改行は `\n`・`\r` の 1 文字ずつ（`\r\n` は 2 つ。Ruffle の配置と同じ）。原作のフォント 6（ＭＳ ゴシック。機器のフォント）は Windows の `MS Gothic` を `SystemFont` で引き（字形の埋込みのビットマップを使う）、1 倍の大きさの字形を最近傍で拡大する。無ければ起動のログに書き、Godot の既定のフォントで描く。
+- **音（`AudioSchedule`）:** `Length` は `HostSound.LengthMilliseconds`（Godot の流れの長さを使わない。ヘッドレスの口と SOUND_COMPLETE のフレームを同じにする）、`Load` は `./bgm/` をリポジトリの `bgm/` の mp3 へ（`RecordingAudio` と同じ）。Godot の再生は、`Play` を受けたフレームの後に、そのフレームの最後の音量で始める。終わりは Runtime と同じ時計と式（`始めた時刻 + 回数 × (長さ − 開始)`）で口が持ち、時計がそこに達したフレームで止める（Runtime が SOUND_COMPLETE を配るフレーム。Tick が実時間より進んでも口の再生が残らず、遅れても回数を超えて鳴らし直さない）。繰り返し（BGM の `play(50,99)`）は開始の位置からの繰り返しの流れで鳴らす。`BGM0`（FFDec は `.flv` に書き出す）は鳴らさない（無音）。左右（pan）は鳴らし分けない（「限界」）。
+- **保存:** `FileSave(user://save)`（`--save-dir` で変えられる）。
+- **種:** `Math.random` の種は起動の時刻（`--seed` で固定できる）。
+- **ヘッドレスの判定（`godot --headless … -- <引数>`）:** `--quit-at=N`（フレーム N の後に音を止めて自前で終える。`--quit-after` で代えない）・`--shot-at=N`（フレーム N の合成の画素を PNG へ書く。Godot の描画を通さないので文字は入らず、文字の一覧をログに書く）・`--shot-path=P`（既定 `user://shot-F<N>.png`）・`--seed=N`・`--save-dir=D`。ログ（標準出力。PowerShell では先に `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`）は、`[起動]`（資産・フォント・種・保存）、`[画面] F<n> <表示リストの上の 2 段>`（変わったときだけ）、`[trace]`、`[AS3 の Error]`（捕まえられなかった AS3 の Error）、`[写し]`、`[終了]`（画面の型〔TitleScreen・PlayScreen〕・表示リスト・Error の数）。止まった（未実装か AS3 でない例外）ときは `[止] F<n>` と原作の位置・Runtime の位置を書き、画面にも出す（`--quit-at` があれば終了コード 1 で終える）。終了コードは、最後まで回った 0、止まった 1、起動の誤り（生成物・資産が無い・引数の誤り）2。
+- **限界:** 左右（pan。原作の `sndPlay2` の `(x − 480) / 480`）を鳴らし分けない（Godot の `AudioStreamPlayer` に左右が無い）。TextField の枠での切り取りをしない。窓へ入る・出るは窓の全体で決める（ステージの外の余白を含む）。ヘッドレスの判定で確かめるのは、表示リスト・Error・止まり・合成の画素で、Godot の描画（Texture・文字）・音・入力の配線は実機確認（plan の Task 8）。
+
+## テスト
+
+- 生成器の規則: 小さい AS3 の入力（`tests/GeneratorCorpus.cs`）を、1 回の frontend の起動で fresh に解析 → 生成 → 実コンパイル（あふれの検査を有効・警告 0）→ 実行して期待値と比べる（`GeneratorRuleTests`・`GeneratorDiagnosticTests`・`GenerationTests`〔原作の MTrandom・MyMath〕）。Flash の型の代わり（`GeneratorStandIn.cs`）を Runtime より先に渡す。期待値は ES3 の節・AS3 の言語仕様・読んだ avmplus の行から作る。
+- Runtime: 値の変換・演算子・動的な解決・`AsArray`・`AsVector<T>`・例外と印（`Core*Tests`）、Flash API（`BitmapDataTests`・`GeometryTests`・`DisplayListTests`・`SpriteTests`・`ByteArrayTests`・`RegExpTests`・`HostTypeTests`・`RuntimeBuiltinTests`・`EnvironmentTests`）、集計との突き合わせ（`RuntimeContractTests`: 集計の JSON の型・メンバー・引数の数を反射で比べ、全部の完全な印が未実装の例外になることを確かめる）。
+- CLI と診断コード: `DiagnoseCommandTests`・`DiagnosticCodeTests`（設計 §4.8 の表との一致）。
+- 入力の差分の一覧（Godot での起動の設計 §5）: `SourceFixTests`（一覧の 15 か所の `fix` を当てた原作の関数の意味。期待値は p-code の命令から）と `test_source_fixes.py`（一覧の形・当て方・入力の誤り・原作の一覧が原作の全ソースに当たること）。
+- Host と駆動・環境の口（Godot での起動の設計 §4.1・§4.2）: `HostDrivingTests`（文書クラスの構築・1 フレームの中の順・enterFrame の broadcast・タイムライン・リスナーの中の例外・記録・入力）・`EnvironmentPortTests`（`SharedObject`・`URLLoader`・`Security`・`Capabilities`・`IME`・`loaderInfo`・`Math.random`・`getTimer`）・`HostPortTests`（SWF の表・ファイルの口・ヘッドレスの台本）。
+- E4X と for-in（同 §4.3）: `E4XTests`（形ごとの規則と、原作の `data/inishie*.xml` を原作の式で読む値）。
+- 描画と表示物（同 §4.4）: `DrawingTests`（中間αの格納・寸法・`copyPixels` の alpha の画像・`draw`・`threshold`）・`DisplayCompositionTests`（原作の SWF の値の読込み画面の合成と文字の一覧・`scaleX`・`z`）・`SparseIndexTests`（長い配列・Vector の文字列の添字）。
+- 音（同 §4.5）: `SoundTests`（再生・停止・音量・SOUND_COMPLETE の時機・URL からの読込み・Host の音の口）・`SoundGenerationTests`（BGM の意図差分を当てた `bgmLoad` を生成・実行）。
+- Probe: `WindowProbeTests`・`WindowProbeDrawingTests`。
+- GodotHost の Godot に依らない部分: `GodotHostLogicTests`（窓の拡大と座標の戻し・キーの表・入力の列・毎 Tick の順〔low でない合成は部分の印で止まる〕・引数・音の口の段取り〔Runtime が SOUND_COMPLETE を配るフレームで止める・終わった再生の音量は渡さない・BGM0 は止める再生に入れない〕・画面への出し方・判定ログ）と `test_godot_host_assets.py`（資産の配置の道具）。
+- frontend を起動するテストクラスは、同じコレクション（`FrontendCollection`）で直列に実行する。
+
+## 限界
+
+- **意味の一致は未検証。** 生成成立・コンパイル成立は、原作との意味の一致を示さない。自動テストが確かめているのは、規則ごとの小さい入力と、原作の MTrandom・MyMath・3クラス（Probe）だけ。全体の実行時の検証は段2（ヘッドレス実行と手書き版との比較）。原作 Flash との実機の比較はしていない。
+- **未実装の印が残っている**（進捗表）。テキスト（TextField の文字の描画はホスト）・音の原作に無い形・`Loader`・描画の一般の回転・曲線・縮小・E4X の部分集合の外の形（Godot での起動の設計 §4.3 の部分の印）・`Date`・for-in の整数の名前ほか。実行して印を踏むと `AsNotImplementedException`。Host のヘッドレスの実行（`dotnet run --project tools/As3Transpiler/Host/Run -- --frames N`）で、生成物の `Main` が最初に止まる所は Godot での起動の plan §6 の記録にある。
+- **原作に無い形は規則を置いていない**（診断）。入力を原作のほかの AS3 へ広げると診断になる形がある（「生成の規則」の末尾・設計 §4.8 の表）。
+- **avmplus の手順を移していない所**（Number の文字列化〔1e21 以上は 15 桁までで切り捨て、末尾の 0 を残す・ちょうど中間の最後の桁は切り上げ〕・16 桁以上か 10 の 23 乗以上の指数の文字列の数値化・整数の指数の `Math.pow`〔`powInt`〕・2^32 以上の deleteCount の `splice`〔部分の印〕・RegExp の split・replace の結果の対にならないサロゲート〔avmplus は U+FFFD〕）は、印の無い所も含めて、Runtime の結果が Flash Player と違いうる。読んだ avmplus の行と違いうる形は plan §6 の「Task 5 修正ラウンド1」の記録（「観測でなく、読めば決まるもの」）。移すのは段2。
+- **根拠が Flash Player の観測に依る所**（`Math.sin`・`cos` と整数でない指数の `Math.pow` の最下位の桁・エラーの文言・`deflate` のバイト列・イベントのリスナーの中の例外ほか）は、仕様か avmplus・Ruffle の実装で決めていて、観測していない。一覧は plan §6 の「Task 5」の記録の観測の表。
+- `ByteArray.deflate` のバイト列は、実行する .NET の `System.IO.Compression` が使う zlib の実装に依る（Runtime の対象は net8.0。手元の .NET 8.0.34〔Windows〕の `DeflateStream`〔`SmallestSize`〕は、3 つの入力で zlib 1.3.1 の `compressobj(9, DEFLATED, -15, 8)` と同じバイト列だった。.NET 9.0.23 の `System.IO.Compression.Native.dll` は zlib-ng 2.2.1 を持つ）。原作は結果を inflate するだけで、ゲームの挙動はバイト列に依らない。
+- 入力は FFDec の逆コンパイルの文で、原作 SWF の命令と違う文がある。見つけた 15 か所（値を使う複合代入を 2 回出す 13 か所と `EndingImage.sepiaTone` の宣言の型〔段1 plan §6 の「Task 5 修正ラウンド1」・段2 の入口の未決 6〕と、`PlayScreen.mainFunc` の `while(true)` の本体の終わりの `return` の落ち〔Godot での起動の設計 §5。原作のほかの `while(true)` 3 つは同じ落ちでない〕）は、入力の差分の一覧で原作の命令の意味に直して解析する。値を使わない代入・増減ほか、ほかの形に FFDec の文が命令と違う所があるかは調べていない（調べるには、FFDec の文と p-code を全クラスで突き合わせる道具が要る）。生成器は入力の文を AS3 として訳すので、そういう所の生成物は原作と違う結果になる。
+- 反射の経路では `Object` と `*` を区別できない（設計 §4.2）。関数の値の追加の名前（`Function` の dynamic）、受け手なしで呼んだ匿名関数の `this`（グローバルオブジェクト）は未対応（原作の露出は 0。設計 §4.4・§4.5）。
+- 生成物のヘッダは Runtime の公開面の指紋を持たない（同じ AST でも Runtime が変わると生成物が変わりうる。進捗表の指紋は Runtime のソースの指紋を持つ）。
+- 実行の速さは測っていない（動的な解決は反射で、型と名前ごとに結果を覚える）。
+- frontend は構文解析だけで、意味検査をしない。診断がないことは、未解決のシンボルがないことを意味しない（解決は生成器が行う）。

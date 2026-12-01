@@ -1,0 +1,32 @@
+; Engine Configuration File
+; AS3 機械変換の生成物（原作の全クラス）を動かす Godot のホスト（Godot での起動の設計 §6・plan 2026-12-01-as3-transpiler-godot-launch の Task 7）。
+; Godot IDE を使わず手で管理する。ルートのゲーム本体（手書き版）とは別のプロジェクト（ルートの Godot は project.godot を含むディレクトリを取り込まない）。
+
+config_version=5
+
+[application]
+
+config/name="AS3 Transpiler GodotHost"
+config/features=PackedStringArray("4.6", "C#")
+run/main_scene="res://Main.tscn"
+
+[display]
+
+; ステージ 480×360 の 2 倍で開く。窓の大きさを変えると、収まる最大の整数倍で中央に置く（HostMain・Logic/StageView.cs）。
+window/size/viewport_width=960
+window/size/viewport_height=720
+
+[dotnet]
+
+project/assembly_name="As3Transpiler.GodotHost"
+
+[physics]
+
+; 原作の 30 fps。物理の 1 回 = Host の RunFrame 1 回。
+common/physics_ticks_per_second=30
+
+[rendering]
+
+; 画面の画素は補間しない（最近傍）。余白は黒。
+textures/canvas_textures/default_texture_filter=0
+environment/defaults/default_clear_color=Color(0, 0, 0, 1)

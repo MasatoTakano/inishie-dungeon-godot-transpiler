@@ -1,0 +1,477 @@
+using System.Security.Cryptography;
+using System.Text;
+
+namespace As3Transpiler.Runtime;
+
+// flash.display.BitmapData の対象限定の純粋.NET画素面。格納は Flash と同じく乗算済み（AIR仕様の
+// 「All pixels in a BitmapData object are stored as premultiplied color values」）。
+// 規則は Godot での起動の設計 §4.4 の表。根拠は Ruffle f442d833（原作Flashの実測ではない）:
+//   格納   core/src/bitmap/bitmap_data.rs:98-110  to_premultiplied_alpha（各成分 (c × α + 127) ÷ 255）
+//   合成   core/src/bitmap/bitmap_data.rs:164-175 blend_over: c=src+((dst*(256-srcA))>>8)
+//   矩形   core/src/avm2/globals/flash/display/bitmap_data.rs:40-66 x,y,x+width,y+height を round_to_even
+//   座標   同 :243-249 destPoint は coerce_to_i32（ToInt32）
+//   寸法   core/src/bitmap.rs:26-49 is_size_valid（SWF 13 以上の枝）
+//   copyPixels core/src/bitmap/operations.rs:1044-1081（透過元→不透明先は mergeAlpha によらず合成）・:1083-1232（alpha の画像）、
+//              core/src/bitmap/operations/copy_on_cpu.rs:6-93
+//   draw   core/src/bitmap/operations.rs:1375-1567（行列の線形部が単位なら CPU の複写、ほかは画素の中心の最近傍。DisplayComposition）
+//   threshold core/src/bitmap/operations.rs:533-625
+//   setPixel・getPixel32・floodFill・lock は、各メンバーのコメント。
+//
+// 構築の形（plan §3 の契約 6・7）: 割当て専用の `BitmapData(FlashEnvironment)`（画素をまだ持たない）と、AS3 のコンストラクターの
+// 本体 `__as3_construct_BitmapData(width, height, transparent, fillColor)`。公開のコンストラクターは両方を続けて行う。
+// 原作の資産のクラス 66（`img_*` ほか）が継承し、自分のコンストラクター（既定値つきの 2 引数）から `super(param1,param2)` で呼ぶ。
+// 原作が資産のクラスを作る形は `new 資産のクラス(0,0)` が 89 件、`()` が 1 件（寸法は既定値）。資産の口が画像を返さないと、
+// 引数の寸法で作るので、(0,0) は ArgumentError #2015 になる（下の Fill）。
+//
+// 対象の形の外（中間αの読戻し・一般の回転の draw・同じ画像の中の copyPixels ほか）は、未実装の例外（AsNotImplementedException。
+// 形ごとに [As3PartialStub]）で失敗させる。生成物の catch (e:Error) はこの例外を受けない（AsError.TryWrap。設計 §4.6）。
+[As3Package("flash.display")]
+public class BitmapData : IBitmapDrawable
+{
+    // SWF 13 の寸法の上限（core/src/bitmap.rs:42-46: 一辺が 0x6666666 を超えるか、画素の数が 0x20000000 以上は無効）。
+    private const int MaxSide = 0x6666666;
+    private const long MaxPixels = 0x20000000;
+    private uint[] _stored = [];
+    private int _width;
+    private int _height;
+
+    // 割当て専用（契約 7）。画素は __as3_construct_BitmapData が作る。
+    protected BitmapData(FlashEnvironment environment) => __as3_environment = environment;
+
+    // FlashEnvironment 引数はAS3の引数ではなく、生成コードが自身の環境を渡す。
+    public BitmapData(FlashEnvironment environment, int width, int height, bool transparent = true, uint fillColor = 0xFFFFFFFF) : this(environment) =>
+        __as3_construct_BitmapData(width, height, transparent, fillColor);
+
+    // AS3 のコンストラクターの本体。
+    // クラスに埋込み画像のシンボルがあれば、引数を見ずにその画像になる（Ruffle bitmap_data.rs:91-150 init: インスタンスのクラスの
+    // シンボルが画像なら fill_bitmap_data_from_symbol、無ければ引数で作る）。シンボルの有無は資産の口に聞く。BitmapData そのものは
+    // シンボルを持たない。埋込み画像は、元の画像の α の有無（BitmapAsset.SourceHasAlpha）によらず透過（:73-89 の
+    // new_with_pixels(…, true, …)。設計 §4.4）。
+    // 引数で作るときの順序は、寸法検査（同 init と同じく先に検査）→ 塗り色の格納値 → 塗り → 識別子の払出し
+    // （失敗した構築で環境の連番を進めない）。
+    [As3PartialStub("資産の口（FlashEnvironment.Assets）が未設定のときの、派生のクラスの構築")]
+    protected void __as3_construct_BitmapData(int width, int height, bool transparent = true, uint fillColor = 0xFFFFFFFF)
+    {
+        if (GetType() != typeof(BitmapData) && __as3_environment.RequireAssets(GetType().Name).Bitmap(GetType().Name) is { } asset)
+        {
+            CheckPremultiplied(asset.Width, asset.Height, asset.PremultipliedArgb);
+            Fill(asset.Width, asset.Height, transparent: true, fillColor: 0);
+            asset.PremultipliedArgb.CopyTo(_stored, 0);
+            return;
+        }
+        Fill(width, height, transparent, fillColor);
+    }
+
+    private void Fill(int width, int height, bool transparent, uint fillColor)
+    {
+        // 無効な寸法は ArgumentError #2015（Ruffle f442d833 core/src/avm2/globals/flash/display/bitmap_data.rs:126-139 → core/src/bitmap.rs:26-49
+        // is_size_valid の SWF 13 以上の枝。0 は :30-32「width and height of 0 are invalid in all versions」。負の寸法は引数を u32 で読む
+        // 〔:128 get_u32〕ので、2^32 の剰余の大きい数になり一辺の上限を超える）。原作の SWF の版は 13。ActionScript 3.0 Reference の
+        // BitmapData() の Throws は「width and/or height exceed the maximum dimensions」の ArgumentError だけで、0 以下の寸法は書いていない。
+        if (width < 1 || height < 1 || width > MaxSide || height > MaxSide || (long)width * height >= MaxPixels)
+            throw new AsArgumentError("Error #2015: Invalid BitmapData.", 2015);
+        uint storedFill = Store(fillColor, transparent);
+        _width = width;
+        _height = height;
+        Transparent = transparent;
+        _stored = new uint[width * height];
+        Array.Fill(_stored, storedFill);
+        Id = __as3_environment.NextBitmapId();
+    }
+
+    // 埋込み画像シンボル（`new img_xxx(0,0)`）。SWFの格納値（乗算済みARGB）をそのまま持つ透過画像
+    // （Ruffle core/src/avm2/globals/flash/display/bitmap_data.rs:73-89 fill_bitmap_data_from_symbol）。
+    [As3Hidden]
+    public static BitmapData FromEmbeddedSymbol(FlashEnvironment environment, int width, int height, uint[] premultipliedArgb)
+    {
+        CheckPremultiplied(width, height, premultipliedArgb);
+        var bitmap = new BitmapData(environment, width, height, transparent: true, fillColor: 0);
+        premultipliedArgb.CopyTo(bitmap._stored, 0);
+        return bitmap;
+    }
+
+    private static void CheckPremultiplied(int width, int height, uint[] premultipliedArgb)
+    {
+        if (premultipliedArgb.Length != (long)width * height) throw new ArgumentException("画素数が寸法と一致しません。", nameof(premultipliedArgb));
+        foreach (uint pixel in premultipliedArgb)
+            if (Channel(pixel, 16) > pixel >> 24 || Channel(pixel, 8) > pixel >> 24 || Channel(pixel, 0) > pixel >> 24)
+                throw new ArgumentException($"乗算済みARGBではありません: 0x{pixel:X8}", nameof(premultipliedArgb));
+    }
+
+    // 構築のときに受け取った環境（契約 6）。
+    public FlashEnvironment __as3_environment { get; }
+
+    // ホスト・テスト用の補助（AS3 の API ではない。plan §3 の契約 10）。
+    [As3Hidden] public int Id { get; private set; }
+    [As3Hidden] public bool Transparent { get; private set; }
+    public int width => _width;
+    public int height => _height;
+    public Rectangle rect => new(0, 0, width, height);
+
+    // 表示リストの合成（DisplayComposition）が読み書きする格納値の列（行優先）。
+    internal uint[] StoredPixels => _stored;
+
+    // 非乗算RGB（αなし）。範囲外は0（operations.rs:129-137）。中間αの非乗算はFlash実測由来の丸め表
+    // （bitmap_data.rs:112-153）を要するため実装せず、対象外として失敗させる。α=0/255は表に依らず恒等。
+    [As3PartialStub("中間α（1〜254）の画素の読戻し")]
+    public uint getPixel(int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+        uint stored = _stored[y * width + x];
+        if (stored >> 24 is not (0 or 255)) throw new AsNotImplementedException($"中間α({stored >> 24})の読戻しは対象外です。");
+        return stored & 0xFFFFFF;
+    }
+
+    [As3PartialStub("負の幅・高さの矩形")]
+    [As3PartialStub("非有限・int32 の範囲外の矩形の値")]
+    public void fillRect(Rectangle rect, uint color)
+    {
+        var (x, y, xMax, yMax) = PixelRect(rect);
+        if (xMax < x || yMax < y) throw new AsNotImplementedException("負の幅・高さのfillRectは対象外です。");
+        uint value = Store(color, Transparent);
+        for (int row = Math.Max(y, 0); row < Math.Min(yMax, height); row++)
+            for (int column = Math.Max(x, 0); column < Math.Min(xMax, width); column++)
+                _stored[row * width + column] = value;
+        __as3_environment.Record(new FillRectCall(Id, rect.Snapshot(), color));
+    }
+
+    [As3PartialStub("同じ画像の中の複写（元か alpha の画像が先と同じ画像）")]
+    [As3PartialStub("別の環境の画像")]
+    [As3PartialStub("非有限・int32 の範囲外の矩形の値")]
+    public void copyPixels(BitmapData sourceBitmapData, Rectangle sourceRect, Point destPoint,
+        BitmapData? alphaBitmapData = null, Point? alphaPoint = null, bool mergeAlpha = false)
+    {
+        var (sx, sy, sxMax, syMax) = PixelRect(sourceRect);
+        int dx = AsNumber.ToInt32(destPoint.x);
+        int dy = AsNumber.ToInt32(destPoint.y);
+        // null・undefined の alphaPoint は (0, 0)（avm2 bitmap_data.rs:254-268）。
+        int ax = alphaPoint is null ? 0 : AsNumber.ToInt32(alphaPoint.x);
+        int ay = alphaPoint is null ? 0 : AsNumber.ToInt32(alphaPoint.y);
+        if (ReferenceEquals(sourceBitmapData, this) || ReferenceEquals(alphaBitmapData, this))
+            throw new AsNotImplementedException("同一画像内のcopyPixelsは対象外です。");
+        // 識別子と記録は環境ごと。
+        if (sourceBitmapData.__as3_environment != __as3_environment || alphaBitmapData is not null && alphaBitmapData.__as3_environment != __as3_environment)
+            throw new AsNotImplementedException("別環境の画像からのcopyPixelsは対象外です。");
+        // alpha の画像が元と同じ画像で、原点が元の矩形の左上なら通常の形（operations.rs:1093-1105）。
+        if (alphaBitmapData is not null && !(ReferenceEquals(alphaBitmapData, sourceBitmapData) && ax == sx && ay == sy))
+            CopyWithAlphaSource(sourceBitmapData, sx, sy, sxMax - sx, syMax - sy, dx, dy, alphaBitmapData, ax, ay, mergeAlpha);
+        else
+        {
+            // operations.rs:1044-1081: 先の全体と元の全体と元の矩形の大きさを交わらせて、copy_on_cpu の合成の条件は
+            // `(元透過 && !先透過) || mergeAlpha`（copy_on_cpu.rs:15-18 が不透明元の合成を止める）。
+            var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
+                (sx, sy), ((long)sxMax - sx, (long)syMax - sy));
+            CopyOnCpu(sourceBitmapData, sourceRegion, destRegion, sourceBitmapData.Transparent && !Transparent || mergeAlpha);
+        }
+        __as3_environment.Record(new CopyPixelsCall(Id, sourceBitmapData.Id, sourceRect.Snapshot(), destPoint.Snapshot(),
+            alphaBitmapData?.Id, alphaPoint?.Snapshot(), mergeAlpha));
+    }
+
+    // operations.rs:1083-1232 copy_pixels_with_alpha_source の画素の手順（設計 §4.4）。元の矩形の各画素を、先・元・alpha の画像の
+    // 範囲外は飛ばして、alpha の画像の α で乗算し直してから、mergeAlpha か不透明な先なら blend_over で合成する（α を 255 にしない）。
+    private void CopyWithAlphaSource(BitmapData source, int sx, int sy, long sourceWidth, long sourceHeight, int dx, int dy,
+        BitmapData alpha, int ax, int ay, bool mergeAlpha)
+    {
+        for (long sourceY = sy; sourceY < sy + sourceHeight; sourceY++)
+            for (long sourceX = sx; sourceX < sx + sourceWidth; sourceX++)
+            {
+                long destX = sourceX - sx + dx, destY = sourceY - sy + dy;
+                if (!InBounds(this, destX, destY) || !InBounds(source, sourceX, sourceY)) continue;
+                uint sourceColor = source._stored[sourceY * source.width + sourceX];
+                uint sourceAlpha = sourceColor >> 24;
+                uint finalAlpha;
+                if (alpha.Transparent)
+                {
+                    long alphaX = sourceX - sx + ax, alphaY = sourceY - sy + ay;
+                    if (!InBounds(alpha, alphaX, alphaY)) continue;
+                    uint a = alpha._stored[alphaY * alpha.width + alphaX] >> 24;
+                    finalAlpha = !source.Transparent ? a : a == 255 ? sourceAlpha : (a * sourceAlpha) >> 8;
+                }
+                else finalAlpha = source.Transparent ? sourceAlpha : 255;
+                // 非乗算へ戻す: (c ÷ (α ÷ 255)).round() as u8（Rust の round は 0.5 を 0 から遠い方へ、as u8 は NaN を 0、範囲外を端へ）。
+                double factor = sourceAlpha / 255.0;
+                uint Unmultiply(int shift)
+                {
+                    double value = Channel(sourceColor, shift) / factor;
+                    return double.IsNaN(value) ? 0 : (uint)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
+                }
+                uint intermediate = Store(finalAlpha << 24 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0), transparent: true);
+                long index = destY * width + destX;
+                _stored[index] = mergeAlpha || !Transparent ? BlendOver(_stored[index], intermediate, opaque: false) : intermediate;
+            }
+    }
+
+    private static bool InBounds(BitmapData bitmap, long x, long y) => x >= 0 && x < bitmap.width && y >= 0 && y < bitmap.height;
+
+    // copy_on_cpu.rs:6-93（別の画像どうし）。合成しないなら格納値の複写、合成するなら blend_over（先が不透明なら α を 255）。
+    // 不透明な元は合成しない（α = 255 で結果が複写と同じ。:15-18）。透過の元を合成せずに不透明な先へ写す枝（:54-63）は、呼び手
+    // （copyPixels・draw）の条件では通らない。
+    private void CopyOnCpu(BitmapData source, Region sourceRegion, Region destRegion, bool blend)
+    {
+        blend &= source.Transparent;
+        for (int y = 0; y < destRegion.Height; y++)
+            for (int x = 0; x < destRegion.Width; x++)
+            {
+                uint color = source._stored[(sourceRegion.YMin + y) * source.width + sourceRegion.XMin + x];
+                int index = (destRegion.YMin + y) * width + destRegion.XMin + x;
+                _stored[index] = blend ? BlendOver(_stored[index], color, opaque: !Transparent) : color;
+            }
+    }
+
+    // 画素の矩形（半開区間）。
+    internal readonly record struct Region(int XMin, int YMin, int XMax, int YMax)
+    {
+        public int Width => XMax - XMin;
+        public int Height => YMax - YMin;
+    }
+
+    // Ruffle render/src/bitmap.rs:619-674 clamp_with_intersection（self は先の全体、other は元の全体）。両方を自分の点の座標へ移して交わらせ、
+    // さらに (0, 0, size) と交わらせて戻す。空なら両方とも空。
+    internal static (Region Dest, Region Source) ClampWithIntersection(int destWidth, int destHeight, (long X, long Y) destPoint,
+        int sourceWidth, int sourceHeight, (long X, long Y) sourcePoint, (long Width, long Height) size)
+    {
+        static (long, long, long, long) Intersect((long X0, long Y0, long X1, long Y1) r1, (long X0, long Y0, long X1, long Y1) r2)
+        {
+            long x0 = Math.Max(Math.Min(r1.X0, r1.X1), Math.Min(r2.X0, r2.X1)), y0 = Math.Max(Math.Min(r1.Y0, r1.Y1), Math.Min(r2.Y0, r2.Y1));
+            long x1 = Math.Min(r1.X1, r2.X1), y1 = Math.Min(r1.Y1, r2.Y1);
+            return (Math.Min(x0, x1), Math.Min(y0, y1), x1, y1);
+        }
+        var (x0, y0, x1, y1) = Intersect(Intersect((-destPoint.X, -destPoint.Y, destWidth - destPoint.X, destHeight - destPoint.Y),
+            (-sourcePoint.X, -sourcePoint.Y, sourceWidth - sourcePoint.X, sourceHeight - sourcePoint.Y)), (0, 0, size.Width, size.Height));
+        if (x0 == x1 || y0 == y1) return (default, default);
+        return (new Region((int)(x0 + destPoint.X), (int)(y0 + destPoint.Y), (int)(x1 + destPoint.X), (int)(y1 + destPoint.Y)),
+            new Region((int)(x0 + sourcePoint.X), (int)(y0 + sourcePoint.Y), (int)(x1 + sourcePoint.X), (int)(y1 + sourcePoint.Y)));
+    }
+
+    // 規則は Godot での起動の設計 §4.4 の draw の行（Ruffle operations.rs:1375-1567）。行列の a・b・c・d は f32、tx・ty は twips へ 0 の方へ
+    // 切り捨てる（avm2 geom/transform.rs:240-249・swf/src/types/twips.rs:102-104）。clipRect は偶数丸めの整数の px（avm2 display_object.rs:
+    // 919-939 object_to_rectangle）で、行列を掛けない。
+    //  (1) 元が BitmapData で a・b・c・d が 1・0・0・1: CPU の複写（:1397-1460。平行移動は px の floor、clip は先の全体の代わり）。
+    //  (2) ほか: 元を行列で写して画素の中心で最近傍に引き、blend_over で合成する（DisplayComposition。:1462-1567）。DisplayObject の元は、
+    //      根の自分の行列を使わない（:1513-1518）。最近傍の根拠は ActionScript 3.0 Reference の StageQuality.LOW（Ruffle の wgpu は品質に
+    //      よらず smoothing の旗で引く）。Reference の但し書きの mip-mapping を写していないので、縮小は部分の印。
+    // 第 1 仮引数は、AS3 の宣言のとおり IBitmapDrawable（ActionScript 3.0 Reference の BitmapData.draw
+    // `draw(source:IBitmapDrawable, matrix:Matrix = null, …)`）。IBitmapDrawable でない値（数値ほか）は、呼出しの引数の変換で
+    // TypeError #1034（動的な呼出しは AsMembers.Invoke、型付きの呼出しは生成物の AsOps.Coerce<IBitmapDrawable>）。仮引数を BitmapData に
+    // すると、DisplayObject を渡した呼出しが TypeError #1034 になり、原作の catch(err:Error) が未実装を受けてしまう（原作 TitleScreen.as:2740
+    // `this.Main.temp_img.draw(this)` → :698 の catch。段1 Task 4 ラウンド4）。
+    // null の source は、Reference が ArgumentError（「The source is null or not a valid IBitmapDrawable object」）、Ruffle f442d833
+    // が TypeError #2007（core/src/avm2/globals/flash/display/bitmap_data.rs:948 `args.get_object(activation, 0, "source")`）で
+    // 食い違うので、未実装にする。
+    // 記録（DrawCall）の Source は、元の BitmapData の識別子（DisplayObject の元は 0。識別子は 1 から）。
+    [As3PartialStub("一般の回転・傾きの Matrix（線形部が対角でも反対角でもない）")]
+    [As3PartialStub("縮小する Matrix（mip-mapping）")]
+    [As3PartialStub("恒等以外の ColorTransform")]
+    [As3PartialStub("NORMAL 以外の blendMode")]
+    [As3PartialStub("BitmapData の元の smoothing が true")]
+    [As3PartialStub("非有限・int32 の範囲外の clipRect の値、行列のある描画の負の幅・高さの clipRect")]
+    [As3PartialStub("同じ画像への描画・先の画像を表示する Bitmap を含む元")]
+    [As3PartialStub("別の環境の画像・表示物")]
+    [As3PartialStub("stage.quality が low でないときの、DisplayObject の元と、辺が整数の px に乗らない画像")]
+    [As3PartialStub("文字のある TextField を含む DisplayObject の元")]
+    [As3PartialStub("null の source（Reference は ArgumentError、Ruffle は TypeError #2007）")]
+    public void draw(IBitmapDrawable source, Matrix? matrix = null, ColorTransform? colorTransform = null,
+        string? blendMode = null, Rectangle? clipRect = null, bool smoothing = false)
+    {
+        if (source is null) throw new AsNotImplementedException("null の source の draw は対象外です。");
+        if (colorTransform != null && colorTransform.Snapshot() != new ColorTransform().Snapshot())
+            throw new AsNotImplementedException("恒等以外のColorTransformは対象外です。");
+        if (blendMode is not (null or BlendMode.NORMAL)) throw new AsNotImplementedException($"対象外のblendModeです: {blendMode}");
+        var transform = matrix is null ? RenderMatrix.Identity : RenderMatrix.FromAs3(matrix);
+        Region? clip = clipRect is null ? null : ClipRegion(clipRect);
+        switch (source)
+        {
+            case BitmapData bitmap:
+                if (smoothing) throw new AsNotImplementedException("smoothing=trueは対象外です。");
+                if (ReferenceEquals(bitmap, this)) throw new AsNotImplementedException("同一画像へのdrawは対象外です。");
+                if (bitmap.__as3_environment != __as3_environment) throw new AsNotImplementedException("別環境の画像からのdrawは対象外です。");
+                if (transform is { A: 1, B: 0, C: 0, D: 1 }) DrawTranslated(bitmap, transform, clip);
+                else DisplayComposition.DrawBitmapData(this, bitmap, transform, clip);
+                break;
+            case DisplayObject displayObject:
+                if (displayObject.__as3_environment != __as3_environment) throw new AsNotImplementedException("別環境の表示物からのdrawは対象外です。");
+                DisplayComposition.DrawDisplayObject(this, displayObject, transform, clip);
+                break;
+        }
+        __as3_environment.Record(new DrawCall(Id, (source as BitmapData)?.Id ?? 0, matrix?.Snapshot(), colorTransform?.Snapshot(), blendMode,
+            clipRect?.Snapshot(), smoothing));
+    }
+
+    // clipRect の偶数丸め（avm2 display_object.rs:919-939。twips へ ×20 するので、その範囲に収まる値だけ）。
+    private static Region ClipRegion(Rectangle clipRect)
+    {
+        var (x, y, xMax, yMax) = PixelRect(clipRect);
+        const int limit = int.MaxValue / 20;
+        if (Math.Abs((long)x) > limit || Math.Abs((long)y) > limit || Math.Abs((long)xMax) > limit || Math.Abs((long)yMax) > limit)
+            throw new AsNotImplementedException($"twips の範囲外の clipRect です: {x},{y},{xMax},{yMax}");
+        return new Region(x, y, xMax, yMax);
+    }
+
+    // operations.rs:1397-1460（a・b・c・d が 1・0・0・1）: 平行移動は px の floor、clip は x・y の floor と幅・高さの ceil（偶数丸めの整数なので
+    // そのまま）で、先の全体と元の全体と clip を交わらせ、元が透過なら合成する。
+    private void DrawTranslated(BitmapData source, RenderMatrix transform, Region? clip)
+    {
+        long tx = (long)Math.Floor(transform.Tx / 20.0), ty = (long)Math.Floor(transform.Ty / 20.0);
+        var (cx, cy, cw, ch) = clip is { } c ? (c.XMin, c.YMin, (long)c.XMax - c.XMin, (long)c.YMax - c.YMin) : (0, 0, width, height);
+        var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (cx, cy), source.width, source.height, (cx - tx, cy - ty), (cw, ch));
+        CopyOnCpu(source, sourceRegion, destRegion, blend: source.Transparent);
+    }
+
+    // ARGB（非乗算）。範囲外は0。不透明画像は格納値そのまま（α=255）。透過画像は非乗算へ戻す（operations.rs:93-103 get_pixel32）。
+    // 中間αの非乗算は getPixel と同じ理由で対象外。α=0 の画素の格納値は 0 なので 0。
+    [As3PartialStub("中間α（1〜254）の画素の読戻し")]
+    public uint getPixel32(int x, int y)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height) return 0;
+        uint stored = _stored[y * width + x];
+        if (stored >> 24 is not (0 or 255)) throw new AsNotImplementedException($"中間α({stored >> 24})の読戻しは対象外です。");
+        return stored;
+    }
+
+    // RGB を書き、画素のαは保つ（ActionScript 3.0 Reference の setPixel: 「The current alpha channel value of the image pixel is
+    // preserved, and the value of the RGB color parameter is treated as an unmultiplied color value」）。範囲外は何もしない。
+    // 透過画像は、今のαで乗算して格納する（operations.rs:105-127 set_pixel → to_premultiplied_alpha）。不透明画像は α=255 と色。
+    // 座標は u32 で受ける（bitmap_data.rs:431-453）ので、負の座標は範囲外。
+    // 描画要求の記録（FlashRecord）は足していない（記録は検証ホスト〔Probe〕が照合に使う3つの操作だけ）。
+    public void setPixel(int x, int y, uint color)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height) return;
+        int index = y * width + x;
+        _stored[index] = Store((Transparent ? _stored[index] & 0xFF000000 : 0xFF000000) | (color & 0xFFFFFF), Transparent);
+    }
+
+    // 同じ格納値でつながる領域（上下左右）を塗る（operations.rs:139-185 flood_fill）。範囲外の始点と、始点の格納値が塗り色の
+    // 格納値と同じときは何もしない。色は透過画像なら乗算して格納する。
+    public void floodFill(int x, int y, uint color)
+    {
+        if (x < 0 || y < 0 || x >= width || y >= height) return;
+        uint expected = _stored[y * width + x];
+        uint replacement = Store(color, Transparent);
+        if (expected == replacement) return;
+        var pending = new Stack<(int X, int Y)>();
+        pending.Push((x, y));
+        while (pending.TryPop(out var at))
+        {
+            if (_stored[at.Y * width + at.X] != expected) continue;
+            _stored[at.Y * width + at.X] = replacement;
+            if (at.X > 0) pending.Push((at.X - 1, at.Y));
+            if (at.Y > 0) pending.Push((at.X, at.Y - 1));
+            if (at.X < width - 1) pending.Push((at.X + 1, at.Y));
+            if (at.Y < height - 1) pending.Push((at.X, at.Y + 1));
+        }
+    }
+
+    // lock・unlock は、この画像を表示している Bitmap の再描画を遅らせるだけで、画素の読み書きには影響しない
+    // （ActionScript 3.0 Reference の lock。Ruffle bitmap_data.rs:748-774 も何もしない）。
+    public void @lock() { }
+    public void unlock(Rectangle? changeRect = null) { }
+
+    // merge は、画素ごとの式（乗算済みの格納値に対する丸め）を Flash Player と合わせる根拠がない。
+    // 調べた箇所: ActionScript 3.0 Reference の merge（[(src * 乗数) + (dst * (256 - 乗数))] / 256）。
+    // 確定できない理由: 式は非乗算の値で書かれていて、中間αの格納値との行き来の丸めが未確定（getPixel と同じ）。
+    // 確かめる手段: 原作 Flash での画素の観測。原作の呼出しは merge 3 件。
+    [As3Stub("BitmapData.merge: 画素の式の丸めが未確定")]
+    public void merge(BitmapData sourceBitmapData, Rectangle sourceRect, Point destPoint, uint redMultiplier, uint greenMultiplier,
+        uint blueMultiplier, uint alphaMultiplier) => throw new AsNotImplementedException("BitmapData.merge");
+
+    // operations.rs:533-625 threshold（引数は avm2 bitmap_data.rs:1361-1420）。元と先の範囲を交わらせ、元の格納値（乗算済みの ARGB）& mask を
+    // threshold & mask と比べ、合えば color を透過として乗算した値を置いて数え（不透明な先にも中間αが入る。Ruffle の注記「Yay flash」）、
+    // 合わなければ copySource のときだけ元の格納値を置く。元が先と同じ画像なら、書いた後の値を読む。戻りは置いた数。
+    [As3PartialStub("6 つの演算子（== != < <= > >=）でない operation")]
+    [As3PartialStub("別の環境の画像")]
+    [As3PartialStub("非有限・int32 の範囲外の矩形の値")]
+    public uint threshold(BitmapData sourceBitmapData, Rectangle sourceRect, Point destPoint, string operation, uint threshold,
+        uint color = 0, uint mask = 0xFFFFFFFF, bool copySource = false)
+    {
+        int dx = AsNumber.ToInt32(destPoint.x), dy = AsNumber.ToInt32(destPoint.y);
+        Func<uint, uint, bool> matches = operation switch
+        {
+            "==" => (value, limit) => value == limit,
+            "!=" => (value, limit) => value != limit,
+            "<" => (value, limit) => value < limit,
+            "<=" => (value, limit) => value <= limit,
+            ">" => (value, limit) => value > limit,
+            ">=" => (value, limit) => value >= limit,
+            // Ruffle は ArgumentError #2005（avm2 bitmap_data.rs:1390-1394。「It's wrong but this is what Flash says」）。原作は "==" だけ。
+            _ => throw new AsNotImplementedException($"threshold の operation: {operation}"),
+        };
+        var (sx, sy, sxMax, syMax) = PixelRect(sourceRect);
+        if (sourceBitmapData.__as3_environment != __as3_environment) throw new AsNotImplementedException("別環境の画像からのthresholdは対象外です。");
+        uint maskedThreshold = threshold & mask;
+        uint replacement = Store(color, transparent: true);
+        var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
+            (sx, sy), ((long)sxMax - sx, (long)syMax - sy));
+        uint count = 0;
+        for (int y = 0; y < destRegion.Height; y++)
+            for (int x = 0; x < destRegion.Width; x++)
+            {
+                uint sourceColor = sourceBitmapData._stored[(sourceRegion.YMin + y) * sourceBitmapData.width + sourceRegion.XMin + x];
+                int index = (destRegion.YMin + y) * width + destRegion.XMin + x;
+                if (matches(sourceColor & mask, maskedThreshold))
+                {
+                    count++;
+                    _stored[index] = replacement;
+                }
+                else if (copySource) _stored[index] = sourceColor;
+            }
+        return count;
+    }
+
+    // ホスト・テスト用: 格納値（透過画像は乗算済みARGB、不透明画像はα=255のARGB）。
+    [As3Hidden]
+    public uint ReadStored(int x, int y) =>
+        x < 0 || y < 0 || x >= width || y >= height ? throw new ArgumentOutOfRangeException(nameof(x), $"({x},{y})") : _stored[y * width + x];
+
+    // ホスト・テスト用: UTF-8 "{width}x{height}:{透過1/0}:" に各格納値のbig-endian 4byteを続けたSHA256。
+    [As3Hidden]
+    public string Fingerprint()
+    {
+        var bytes = new List<byte>(Encoding.UTF8.GetBytes($"{width}x{height}:{(Transparent ? 1 : 0)}:"));
+        foreach (uint pixel in _stored) bytes.AddRange(new[] { (byte)(pixel >> 24), (byte)(pixel >> 16), (byte)(pixel >> 8), (byte)pixel });
+        return Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
+    }
+
+    private static uint Channel(uint argb, int shift) => (argb >> shift) & 0xFF;
+
+    // Ruffle bitmap_data.rs:98-110 to_premultiplied_alpha: 透過なら α はそのまま、各成分 (c × α + 127) ÷ 255（整数の割り算）。不透明なら
+    // α = 255 で色はそのまま（(c × 255 + 127) ÷ 255 = c）。Ruffle 自身が「This has some accuracy issues with some alpha values」と注記する
+    // 式で、Flash Player の観測では確かめていない（観測の一覧 #11）。
+    internal static uint Store(uint argb, bool transparent)
+    {
+        uint alpha = transparent ? argb >> 24 : 255;
+        uint Premultiply(int shift) => (Channel(argb, shift) * alpha + 127) / 255;
+        return alpha << 24 | Premultiply(16) << 16 | Premultiply(8) << 8 | Premultiply(0);
+    }
+
+    // bitmap_data.rs:164-175 blend_over（先 = target、元 = source。どちらも乗算済み）。opaque なら α を 255 にする（copy_on_cpu.rs:72-75）。
+    internal static uint BlendOver(uint target, uint source, bool opaque)
+    {
+        uint inverse = 256 - (source >> 24);
+        uint Blend(int shift) => Channel(source, shift) + ((Channel(target, shift) * inverse) >> 8);
+        return (opaque ? 255 : Blend(24)) << 24 | Blend(16) << 16 | Blend(8) << 8 | Blend(0);
+    }
+
+    private static (int X, int Y, int XMax, int YMax) PixelRect(Rectangle rect) =>
+        (RoundToEven(rect.x), RoundToEven(rect.y), RoundToEven(rect.x + rect.width), RoundToEven(rect.y + rect.height));
+
+    // Ruffle core/src/ecma_conversions.rs:64-72 round_to_even。範囲外の i32::MIN 置換は採らず失敗させる。
+    private static int RoundToEven(double value)
+    {
+        double rounded = Math.Round(value, MidpointRounding.ToEven);
+        if (!double.IsFinite(rounded) || rounded < int.MinValue || rounded > int.MaxValue)
+            throw new AsNotImplementedException($"矩形の値が非有限またはint32範囲外です: {value}");
+        return (int)rounded;
+    }
+}
+
+// flash.display.IBitmapDrawable（BitmapData.draw の source の型。ActionScript 3.0 Reference: 「The DisplayObject and BitmapData
+// classes implement the IBitmapDrawable interface」）。メンバーを持たない。原作は名前で参照しない（draw の仮引数の型としてだけ要る）。
+[As3Package("flash.display")]
+public interface IBitmapDrawable;
+
+// flash.display.BlendMode の定数（AIR仕様: NORMAL="normal"）。
+[As3Package("flash.display")]
+public static class BlendMode
+{
+    public const string NORMAL = "normal";
+}

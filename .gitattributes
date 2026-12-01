@@ -1,0 +1,18 @@
+# 改行コードを LF へ統一（クロスプラットフォーム対応・core.autocrlf 警告抑制）
+* text=auto eol=lf
+
+# バイナリファイルは正規化しない
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.bmp binary
+*.ogg binary
+*.wav binary
+*.mp3 binary
+*.webp binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.exe binary
+*.dll binary
+*.import binary

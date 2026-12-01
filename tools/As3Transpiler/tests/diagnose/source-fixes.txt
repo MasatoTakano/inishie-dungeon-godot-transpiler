@@ -1,0 +1,13 @@
+# 小コーパス（tests/diagnose/corpus）の入力の差分の一覧（test_diagnose.py が diagnose.py の --source-fixes に渡す）。
+# Tally の 10〜11 行目は、FFDec が複合代入の文を 2 回出す形（fix で直す役）。20 行目は意図差分（intent の役）。
+fix Tally.as:10
+根拠: p-code Tally.pcode（grow）の例: getlocal 2; pushbyte 3; add; convert_i; dup; setlocal 2; getlocal0; getproperty limit; ifngt（足すのは 1 回で、比べるのは格納した値）
+- _loc2_ += 3;
+- if(_loc2_ += 3 > this.limit)
++ _loc2_ += 3;
++ if(_loc2_ > this.limit)
+
+intent Tally.as:20
+根拠: 小コーパスの例の決定（文字列を変える）
+- return "low";
++ return "high";

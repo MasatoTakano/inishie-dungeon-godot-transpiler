@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AS3 の値モデル・動的な解決・コレクション・Flash API（設計 2026-11-30 §4）。Godot 非依存の純粋 .NET。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>As3Transpiler.Runtime</RootNamespace>
+  </PropertyGroup>
+</Project>

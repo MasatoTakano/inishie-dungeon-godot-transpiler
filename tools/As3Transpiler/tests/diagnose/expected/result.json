@@ -1,0 +1,316 @@
+{
+  "schemaVersion": 2,
+  "fingerprints": {
+    "sourceManifestSha256": "06f6f239d6381a44d94ba86db6782caef097899fbf1facfbd1ec8c9dfab17bea",
+    "sourceFileCount": 18,
+    "sourceLineCount": 337,
+    "frontendBridgeSha256": "<sha256>",
+    "frontendDependenciesSha256": "<sha256>",
+    "frontendDriverSha256": "<sha256>",
+    "generatorSourceSha256": "<sha256>",
+    "runtimeSourceSha256": "<sha256>",
+    "aggregationSourceSha256": "<sha256>",
+    "scriptGlobalsSha256": "<sha256>",
+    "sourceFixesSha256": "<sha256>"
+  },
+  "sourceFixes": [
+    {
+      "kind": "fix",
+      "source": "Tally.as",
+      "line": 10,
+      "lines": 2
+    },
+    {
+      "kind": "intent",
+      "source": "Tally.as",
+      "line": 20,
+      "lines": 1
+    }
+  ],
+  "files": [
+    {
+      "source": "AccessClass.as",
+      "classification": "Deferred",
+      "lines": 22,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": false,
+      "generated": null,
+      "references": [],
+      "closure": false,
+      "compiled": false,
+      "diagnostics": [
+        {
+          "code": "ExternalApi.UnregisteredMember",
+          "line": 19,
+          "column": 24,
+          "detail": "Sprite.temp2",
+          "message": "Runtime に無いメンバーです: Sprite.temp2"
+        }
+      ]
+    },
+    {
+      "source": "Basket.as",
+      "classification": "Logic",
+      "lines": 19,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Basket.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Cairn.as",
+      "classification": "Logic",
+      "lines": 20,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Cairn.g.cs",
+      "references": [
+        "Pebble.as"
+      ],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Crack.as",
+      "classification": "Logic",
+      "lines": 23,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": false,
+      "generated": null,
+      "references": [],
+      "closure": false,
+      "compiled": false,
+      "diagnostics": [
+        {
+          "code": "LanguageRule.UnsupportedNode",
+          "line": 16,
+          "column": 10,
+          "detail": "SwitchID",
+          "message": "未対応ノード: SwitchID"
+        }
+      ]
+    },
+    {
+      "source": "Drum.as",
+      "classification": "Logic",
+      "lines": 19,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Drum.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Flag.as",
+      "classification": "Logic",
+      "lines": 15,
+      "embeds": 1,
+      "symbolEmbeds": 1,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Flag.g.cs",
+      "references": [
+        "Drum.as"
+      ],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Gauge.as",
+      "classification": "Logic",
+      "lines": 28,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Gauge.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Glow.as",
+      "classification": "Logic",
+      "lines": 18,
+      "embeds": 1,
+      "symbolEmbeds": 1,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Glow.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Lamp.as",
+      "classification": "Logic",
+      "lines": 13,
+      "embeds": 1,
+      "symbolEmbeds": 1,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Lamp.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Moss.as",
+      "classification": "Logic",
+      "lines": 14,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Moss.g.cs",
+      "references": [
+        "img_moss.as"
+      ],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Pebble.as",
+      "classification": "Logic",
+      "lines": 25,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [
+        "loose"
+      ],
+      "success": true,
+      "generated": "Pebble.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Ridge.as",
+      "classification": "Logic",
+      "lines": 14,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Ridge.g.cs",
+      "references": [
+        "Slope.as"
+      ],
+      "closure": false,
+      "compiled": false,
+      "diagnostics": []
+    },
+    {
+      "source": "Slope.as",
+      "classification": "Logic",
+      "lines": 14,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Slope.g.cs",
+      "references": [
+        "Crack.as"
+      ],
+      "closure": false,
+      "compiled": false,
+      "diagnostics": []
+    },
+    {
+      "source": "Stick.as",
+      "classification": "Logic",
+      "lines": 19,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Stick.g.cs",
+      "references": [
+        "Drum.as"
+      ],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Tally.as",
+      "classification": "Logic",
+      "lines": 23,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Tally.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "Weave.as",
+      "classification": "Logic",
+      "lines": 23,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "Weave.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "img_moss.as",
+      "classification": "Asset",
+      "lines": 13,
+      "embeds": 1,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": "img_moss.g.cs",
+      "references": [],
+      "closure": true,
+      "compiled": true,
+      "diagnostics": []
+    },
+    {
+      "source": "mx/codec/Rune.as",
+      "classification": "Flex",
+      "lines": 15,
+      "embeds": 0,
+      "symbolEmbeds": 0,
+      "scriptGlobals": [],
+      "success": true,
+      "generated": null,
+      "references": [],
+      "closure": false,
+      "compiled": false,
+      "diagnostics": []
+    }
+  ],
+  "stubs": "<stubs>",
+  "partialStubs": "<stubs>"
+}

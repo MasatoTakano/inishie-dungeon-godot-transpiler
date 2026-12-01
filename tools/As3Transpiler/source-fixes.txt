@@ -1,0 +1,148 @@
+# 入力の差分の一覧（設計 docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md §5。形・当て方・入力の誤りは
+# tools/As3Transpiler/README.md の「入力の差分の一覧」と source_fixes.py の先頭）。
+#
+# diagnose.py・regenerate.py が、frontend で解析する前の AS3 の写しへ当てる。入力 ffdec_export は変えない（手書き版と共有）。
+# 全数一覧（tools/As3Inventory）は当てない（手書き版と FFDec の文を比べる道具なので）。
+#
+# 種類:
+#   fix     FFDec の逆コンパイルの文が、原作 SWF（inishie.swf）の命令と違う所。直した文は命令の意味。根拠は p-code の命令の行。
+#   intent  ユーザーが決めた意図差分（原作の挙動から変える所）。根拠はユーザーの決定。
+#
+# 形（1 件）:
+#   <種類> <ファイル>:<行>
+#   根拠: <文>
+#   - <FFDec の文>      <行> から続く入力の行（前後の空白を除いて一致すること）。1 行以上
+#   + <直した文>        - と同じ数の行（行番号をずらさない）。当てるときは入力の行の字下げと行末を保つ
+#
+# 根拠の p-code の行は、FFDec の CLI の書き出し（クラスごと）の行:
+#   java -jar "C:\Program Files (x86)\FFDec\ffdec.jar" -selectclass <クラス> -format script:pcode -export script <出力先> inishie.swf
+#
+# fix の 14 か所は、段1 plan（docs/superpowers/plans/2026-11-30-as3-transpiler-stage1.md）§6 の Task 5 の「段2 の入口の未決 6」:
+# 複合代入の値を使う 13 か所（命令は「複合代入を 1 回 → 変換〔convert_i・convert_b・convert_d〕→ dup → setlocal → 比較か割り算」。
+# FFDec は文を 2 回出し、2 回目を値として使う形にして、続く比較・割り算を右辺に入れる。直した文は、1 回目の文を残し、2 回目を
+# 格納した値の比較・割り算にする）と、EndingImage.sepiaTone の宣言の型（1 か所）。2026-12-01 に 1 か所ずつ p-code で確かめた
+# （Godot での起動の plan docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md §6 の Task 2 の記録）。
+# 15 か所目（PlayScreen.mainFunc の while(true) の本体の終わりの return の落ち）は、同じ plan の Task 6 ラウンド1 で、ヘッドレスの台本が
+# 止まった所から見つけて p-code で確かめた（2026-12-02）。
+
+fix Chara.as:938
+根拠: p-code Chara.pcode 1965-1980（wallEscape）: getlocal 4; …; callproperty wallCheck, 1; add; convert_b; dup; setlocal 4; pushfalse; ifne（wallCheck を 1 回呼んで Boolean へ足し、格納した値を false と比べる）
+- _loc4_ += this.map[_loc11_][_loc12_].wallCheck(this.move_category);
+- if(_loc4_ += this.map[_loc11_][_loc12_].wallCheck(this.move_category) != false)
++ _loc4_ += this.map[_loc11_][_loc12_].wallCheck(this.move_category);
++ if(_loc4_ != false)
+
+fix EndingImage.as:953
+根拠: p-code EndingImage.pcode 5033-5126（sepiaTone）: local 5〜7 へ入れる値はどれも int（5038-5043 の pushbyte 0、5062-5077 の rshift; pushshort 255; bitand、967 行の 5089-5106 の 輝度の式; convert_i; dup; setlocal 8; dup; setlocal 9; convert_i; setlocal 7; getlocal 9; kill 9; dup; setlocal 9; convert_i; setlocal 6; getlocal 9; kill 9; convert_i; dup; setlocal 5、968-970 行の 5107-5126 の convert_i; setlocal）。FFDec の宣言の * を int にすると、967 行の連鎖（格納の前の値を外へ渡す規則）も 968-970 行も命令と同じく int になる
+- var _loc5_:* = 0;
+- var _loc6_:* = 0;
+- var _loc7_:* = 0;
++ var _loc5_:int = 0;
++ var _loc6_:int = 0;
++ var _loc7_:int = 0;
+
+fix FontClass.as:158
+根拠: p-code FontClass.pcode 1258-1265（TextBmp）: getlocal 7; pushbyte 2; add; convert_i; dup; setlocal 7; pushbyte 0; ifne（2 を 1 回足し、格納した値を 0 と比べる）
+- _loc7_ += 2;
+- if(_loc7_ += 2 == 0)
++ _loc7_ += 2;
++ if(_loc7_ == 0)
+
+fix KrakenParts.as:827
+根拠: p-code KrakenParts.pcode 3089-3096（handMove2）: getlocal 5; getlocal 4; add; convert_i; dup; setlocal 5; pushshort 360; ifnge（_loc4_ を 1 回足し、格納した値を 360 と比べる）
+- _loc5_ += _loc4_;
+- if(_loc5_ += _loc4_ >= 360)
++ _loc5_ += _loc4_;
++ if(_loc5_ >= 360)
+
+fix PlayScreen.as:2222
+根拠: p-code PlayScreen.pcode 8044-8049（mainFunc の繰り返しの条件 ofs2008: p < pmax なら本体 ofs015f へ）→ 8050-8084（リプレイの表示・カーソル・img.unlock）→ 8085-8086（jump ofs2087）→ 8105-8106（returnvoid）。繰り返しの後は 1 回だけ unlock して返る。FFDec の文は while(true) の本体の終わり（:2222 の unlock の後）の return を落とし、繰り返しへ戻って止まらない。kaidan_flag の break の後の文（:2224-2226）は別の道（6220-6237: kaidan_flag = false; unlock; returnvoid）で、文のまま
+- this.img.unlock();
++ this.img.unlock(); return;
+
+fix PlayScreen.as:3603
+根拠: p-code PlayScreen.pcode 12498-12507（damageSet の反射の率）: getlocal 23; getlocal 10; getproperty REFLECTbase; subtract; convert_i; dup; setlocal 23; pushbyte 0; ifnle（1 回引き、格納した値が 0 より大きいとき入る。int なので NaN は無い）
+- _loc23_ -= _loc10_.REFLECTbase;
+- if(_loc23_ -= _loc10_.REFLECTbase > 0)
++ _loc23_ -= _loc10_.REFLECTbase;
++ if(_loc23_ > 0)
+
+fix PlayScreen.as:3703
+根拠: p-code PlayScreen.pcode 12741-12752（damageSet の吸収の量）: getlocal 42; getlocal2; getproperty OP; getproperty DRAIN; pushbyte 100; divide; multiply; convert_d; dup; setlocal 42; pushbyte 0; ifngt（率を 1 回掛け、格納した値を 0 と比べる）
+- _loc42_ *= param2.OP.DRAIN / 100;
+- if(_loc42_ *= param2.OP.DRAIN / 100 > 0)
++ _loc42_ *= param2.OP.DRAIN / 100;
++ if(_loc42_ > 0)
+
+fix PlayScreen.as:4702
+根拠: p-code PlayScreen.pcode 15974-15985（goldGet の桁の分解）: getlocal 4; getlocal 5; pushshort 1000; multiply; subtract; convert_i; dup; setlocal 4; pushbyte 100; divide; convert_i; setlocal 6（1 回引いて格納した値を 100 で割る）
+- _loc4_ -= _loc5_ * 1000;
+- _loc6_ = _loc4_ -= _loc5_ * 1000 / 100;
++ _loc4_ -= _loc5_ * 1000;
++ _loc6_ = _loc4_ / 100;
+
+fix PlayScreen.as:4704
+根拠: p-code PlayScreen.pcode 15986-15997（goldGet の桁の分解）: getlocal 4; getlocal 6; pushbyte 100; multiply; subtract; convert_i; dup; setlocal 4; pushbyte 10; divide; convert_i; setlocal 7（1 回引いて格納した値を 10 で割る）
+- _loc4_ -= _loc6_ * 100;
+- _loc7_ = _loc4_ -= _loc6_ * 100 / 10;
++ _loc4_ -= _loc6_ * 100;
++ _loc7_ = _loc4_ / 10;
+
+fix PlayScreen.as:4758
+根拠: p-code PlayScreen.pcode 16149-16160（goldGet2 の桁の分解）: getlocal 4; getlocal 5; pushshort 1000; multiply; subtract; convert_i; dup; setlocal 4; pushbyte 100; divide; convert_i; setlocal 6（1 回引いて格納した値を 100 で割る）
+- _loc4_ -= _loc5_ * 1000;
+- _loc6_ = _loc4_ -= _loc5_ * 1000 / 100;
++ _loc4_ -= _loc5_ * 1000;
++ _loc6_ = _loc4_ / 100;
+
+fix PlayScreen.as:4760
+根拠: p-code PlayScreen.pcode 16161-16172（goldGet2 の桁の分解）: getlocal 4; getlocal 6; pushbyte 100; multiply; subtract; convert_i; dup; setlocal 4; pushbyte 10; divide; convert_i; setlocal 7（1 回引いて格納した値を 10 で割る）
+- _loc4_ -= _loc6_ * 100;
+- _loc7_ = _loc4_ -= _loc6_ * 100 / 10;
++ _loc4_ -= _loc6_ * 100;
++ _loc7_ = _loc4_ / 10;
+
+fix PutLightningSC.as:41
+根拠: p-code PutLightningSC.pcode 182-189（put）: getlocal 11; pushbyte 50; subtract; convert_i; dup; setlocal 11; pushbyte 0; ifnlt（50 を 1 回引き、格納した値を 0 と比べる）
+- _loc11_ -= 50;
+- if(_loc11_ -= 50 < 0)
++ _loc11_ -= 50;
++ if(_loc11_ < 0)
+
+fix PutMeteorSC.as:41
+根拠: p-code PutMeteorSC.pcode 182-189（put）: getlocal 11; pushbyte 50; add; convert_i; dup; setlocal 11; pushshort 360; ifnge（50 を 1 回足し、格納した値を 360 と比べる）
+- _loc11_ += 50;
+- if(_loc11_ += 50 >= 360)
++ _loc11_ += 50;
++ if(_loc11_ >= 360)
+
+fix StrongHold.as:183
+根拠: p-code StrongHold.pcode 625-639（setCheck）: getlocal 8; …; callproperty putCheck, 1; not; add; convert_b; dup; setlocal 8; pushfalse; ifne（putCheck を 1 回呼んで否定を Boolean へ足し、格納した値を false と比べる）
+- _loc8_ += !map[_loc5_][_loc7_].putCheck(move_category);
+- if(_loc8_ += !map[_loc5_][_loc7_].putCheck(move_category) != false)
++ _loc8_ += !map[_loc5_][_loc7_].putCheck(move_category);
++ if(_loc8_ != false)
+
+fix Summon.as:325
+根拠: p-code Summon.pcode 1060-1067（setCheck）: getlocal 11; pushbyte 1; add; convert_i; dup; setlocal 11; pushbyte 50; ifngt（1 を 1 回足し、格納した値を 50 と比べる）
+- _loc11_ += 1;
+- if(_loc11_ += 1 > 50)
++ _loc11_ += 1;
++ if(_loc11_ > 50)
+
+# BGM の意図差分（設計 §4.5・§8 の R2）。p-code Sounds.pcode 2598-2618・2621-2645（bgmLoad）は、URLRequest を作って activation の
+# slot 2（url）へ入れてから、bgm[bgm_no] へ constructprop BGM0, 0 を入れる（FFDec の文と同じ。作った URL は読まない）。
+intent Sounds.as:619
+根拠: ユーザーの決定（2026-12-01「これは外部リソース化するべきなので、手書き版と同様に mp3 を鳴らすべき」。設計 §4.5・§8 R2）: 作った URL を読む new Sound(url) にする（trial_flag の 2 つの枝とも）。bgm_name が空の 0 番は、構築（Sounds.as:241）が bgm[0] = new BGM0() を入れ、:614 の if(this.bgm[bgm_no] == null) が通さないので、この 2 行に来ない（原作の文のまま 0 番は読まない。bgm[0] を書くのは :241 だけ）
+- this.bgm[bgm_no] = new BGM0();
+- }
+- else
+- {
+- url = new URLRequest(this.Main.url + "bgm/" + this.bgm_name[bgm_no] + ".mp3");
+- this.bgm[bgm_no] = new BGM0();
++ this.bgm[bgm_no] = new Sound(url);
++ }
++ else
++ {
++ url = new URLRequest(this.Main.url + "bgm/" + this.bgm_name[bgm_no] + ".mp3");
++ this.bgm[bgm_no] = new Sound(url);

@@ -1,0 +1,3 @@
+# 小コーパス（tests/diagnose/corpus）の宣言のない裸の名前の一覧（test_diagnose.py が diagnose.py の --script-globals に渡す）。
+# Pebble の loose は一覧にある名前（スクリプトのグローバルとして生成する）。AccessClass の temp2 は一覧に無い名前（診断になる役）。
+Pebble.as loose

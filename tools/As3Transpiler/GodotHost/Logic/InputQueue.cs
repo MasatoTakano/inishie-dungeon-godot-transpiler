@@ -1,0 +1,49 @@
+using As3Transpiler.Host;
+
+namespace As3Transpiler.GodotHost;
+
+// 入力の列（Godot での起動の設計 §6「入力」。Godot に依らない。tests でも同じソースをコンパイルする）。HostMain が Godot の入力のイベントと
+// 窓の信号から値を取り出して呼び、届いた順に HostInput を溜める。次の RunFrame へ Take で渡し、Host が Idle の段で配る（設計 §4.1「入力の
+// イベント」）。
+public sealed class InputQueue
+{
+    private readonly List<HostInput> _inputs = new();
+    private (int X, int Y)? _pointer;
+
+    // ポインターの位置（窓の座標）。ステージの整数の座標へ戻し（StageView.ToStage）、前に溜めた位置と同じなら足さない（取り出した後も
+    // 前の位置を覚える）。
+    public void Move(StageView view, double windowX, double windowY)
+    {
+        var stage = view.ToStage(windowX, windowY);
+        if (_pointer == stage) return;
+        _pointer = stage;
+        _inputs.Add(new PointerMoveInput(stage.X, stage.Y));
+    }
+
+    // 左ボタンの押離。押離の位置を先に足す（前と同じなら足さない）。
+    public void Button(StageView view, double windowX, double windowY, bool down)
+    {
+        Move(view, windowX, windowY);
+        _inputs.Add(new PointerButtonInput(down));
+    }
+
+    // キー。keyCode は FlashKeys の表（原作が見るキーのほかは 0）、charCode は 0（原作が読まない: FlashKeys の注）、修飾の旗は Godot の旗の
+    // まま。押したままのキーの OS の自動リピートも、届いたまま KEY_DOWN として足す（間引かない。手書き版が 2026-11-25 に Flash Player 32 で
+    // 観測: 約 0.5 秒の後、約 30 ms ごと。Scripts/Player/LiveInputSource.cs の注）。
+    public void Key(string godotKey, bool down, bool alt, bool ctrl, bool shift) =>
+        _inputs.Add(new KeyInput(down, FlashKeys.KeyCode(godotKey), 0, alt, ctrl, shift));
+
+    // 窓へ入る・出る（窓の全体で決める）。
+    public void Presence(bool inside) => _inputs.Add(new PointerPresenceInput(inside));
+
+    // 窓のフォーカス。
+    public void Activation(bool active) => _inputs.Add(new ActivationInput(active));
+
+    // 溜めた列を届いた順に取り出して空にする。
+    public HostInput[] Take()
+    {
+        var inputs = _inputs.ToArray();
+        _inputs.Clear();
+        return inputs;
+    }
+}

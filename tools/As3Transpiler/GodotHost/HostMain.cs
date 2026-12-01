@@ -1,0 +1,267 @@
+using System.Reflection;
+using System.Runtime.Loader;
+using As3Transpiler.Host;
+using As3Transpiler.Runtime;
+using Godot;
+
+namespace As3Transpiler.GodotHost;
+
+// 機械変換の生成物（原作の全クラス）を Godot で動かすホスト（Godot での起動の設計 §6・plan の Task 7）。Flash Player の役（文書クラスの構築・
+// フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
+// 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
+// 文字・カーソル・止まった所）、音（GodotAudio）、保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）。
+// Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
+// 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
+public partial class HostMain : Control
+{
+    private const int ShutdownDelayPhysicsFrames = 15;   // 音を止めた後、15 回目の物理フレームで終える（30Hz で 0.5 秒）
+    private const string GeneratedAssembly = "As3Transpiler.GeneratedAll";
+
+    private readonly InputQueue _inputs = new();
+    private readonly byte[] _rgba = new byte[StageView.Width * StageView.Height * 4];
+    private HostArgs _args = new(null, null, null, null, null);
+    private FlashHost _host = null!;
+    private HostTick _tick = null!;
+    private GodotAudio _audio = null!;
+    private TextureRect _screen = null!;
+    private TextLayer _textLayer = null!;
+    private Label _notice = null!;
+    private Image _image = null!;
+    private ImageTexture _texture = null!;
+    private StageView _view = StageView.Fit(StageView.Width, StageView.Height);
+    private string _cursor = "";
+    private RunState _state = RunState.Starting;
+    private int _shutdownFramesLeft;
+    private int _exitCode;
+
+    // 起動中 → 駆動中 →（止まった: 画面に止まった所を出して待つ）→ 終了待ち（音を止めた後、ShutdownDelayPhysicsFrames 回目で quit）→ 終了済み。
+    private enum RunState { Starting, Running, Halted, Stopping, Quit }
+
+    public override void _Ready()
+    {
+        // 終わりは音を止める自前の手順で行う（窓の × も同じ。AGENTS.md「検証コマンド」）。
+        GetTree().AutoAcceptQuit = false;
+        GetWindow().CloseRequested += () => BeginShutdown(_state == RunState.Halted ? 1 : 0);
+        try
+        {
+            Start();
+        }
+        catch (Exception exception)
+        {
+            GD.PrintErr("[起動失敗] " + exception.Message);
+            _state = RunState.Quit;
+            GetTree().Quit(2);
+        }
+    }
+
+    private void Start()
+    {
+        _args = HostArgs.Parse(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()));
+        string project = ProjectSettings.GlobalizePath("res://");
+        string repository = Path.GetFullPath(Path.Combine(project, "../../.."));
+        string assets = Path.Combine(project, "assets");
+        Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）リポジトリ {repository}");
+
+        // 生成物（GeneratedAll。追跡しない。py tools/As3Transpiler/diagnose.py が作る）。Godot がこのアセンブリを読んだ読込みの文脈で引く。
+        // プロジェクトの参照なので、出力に DLL がいつもある（生成物が無いときは空のアセンブリで、Main が無い）。
+        var generated = AssemblyLoadContext.GetLoadContext(typeof(HostMain).Assembly)!.LoadFromAssemblyName(new AssemblyName(GeneratedAssembly));
+        var main = generated.GetType("As3Transpiler.Generated.Main")
+            ?? throw new InvalidOperationException("生成物（GeneratedAll）に Main がありません。py tools/As3Transpiler/diagnose.py の後に GodotHost をビルドしてください。");
+
+        // 資産（prepare_assets.py が配置する。.gdignore の下で Godot の import を通さずに Host の FileAssets が読む）。
+        if (!Directory.Exists(Path.Combine(assets, "images")) || !Directory.Exists(Path.Combine(assets, "sounds")))
+            throw new InvalidOperationException($"資産がありません: {assets}。py tools/As3Transpiler/GodotHost/prepare_assets.py を実行してください。");
+        Log($"[起動] 資産 {assets}（画像 {Directory.GetFiles(Path.Combine(assets, "images"), "*.png").Length} 枚・音 {Directory.GetFiles(Path.Combine(assets, "sounds")).Length} 個）");
+
+        string fontName = StageOutput.FontName(6);
+        string fontPath = OS.GetSystemFontPath(fontName);
+        Log(fontPath.Length > 0
+            ? $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）→ {fontName}（{fontPath}）"
+            : $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）の {fontName} が見つからない（Godot の SystemFont の既定のフォントで描く）");
+
+        uint seed = _args.Seed ?? HostArgs.SeedFromClock(DateTime.UtcNow.Ticks);
+        string saveDir = _args.SaveDir ?? ProjectSettings.GlobalizePath("user://save");
+        BuildScreen();
+
+        FlashHost? host = null;
+        var schedule = new AudioSchedule(() => host!.Environment.Timer!(), repository);
+        _audio = new GodotAudio(this, schedule);
+        host = new FlashHost(new FlashHostOptions
+        {
+            RandomSeed = seed,
+            Assets = new FileAssets(assets, name => generated.GetType("As3Transpiler.Generated." + name)),
+            Data = new FileData(repository),
+            Save = new FileSave(saveDir),
+            Audio = schedule,
+        });
+        _host = host;
+        _tick = new HostTick(host, schedule, Log);
+        _host.LoadDocument(main);
+        Log($"[起動] 文書クラス {main.FullName}・種 {seed}・保存 {saveDir}・"
+            + (_args.QuitAt is int quitAt ? $"--quit-at={quitAt}" : "自動で終えない") + (_args.ShotAt is int shotAt ? $"・--shot-at={shotAt}" : ""));
+
+        var window = GetWindow();
+        window.MinSize = new Vector2I(StageView.Width, StageView.Height);
+        window.MouseEntered += () => _inputs.Presence(true);
+        window.MouseExited += () => _inputs.Presence(false);
+        window.FocusEntered += () => _inputs.Activation(true);
+        window.FocusExited += () => _inputs.Activation(false);
+        GetViewport().SizeChanged += Layout;
+        Layout();
+        _state = RunState.Running;
+    }
+
+    private void BuildScreen()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        _image = Image.CreateEmpty(StageView.Width, StageView.Height, false, Image.Format.Rgba8);
+        _texture = ImageTexture.CreateFromImage(_image);
+        _screen = new TextureRect
+        {
+            Texture = _texture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            TextureFilter = TextureFilterEnum.Nearest,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_screen);
+        _textLayer = new TextLayer
+        {
+            Size = new Vector2(StageView.Width, StageView.Height),
+            TextureFilter = TextureFilterEnum.Nearest,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_textLayer);
+        _notice = new Label
+        {
+            Visible = false,
+            Position = new Vector2(8, 8),
+            AutowrapMode = TextServer.AutowrapMode.WordSmart,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        _notice.AddThemeColorOverride("font_color", Colors.White);
+        _notice.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.5f, 0, 0, 0.85f) });
+        AddChild(_notice);
+    }
+
+    // 窓の大きさから整数倍の拡大と置き場を決める（StageView）。
+    private void Layout()
+    {
+        var size = GetViewportRect().Size;
+        _view = StageView.Fit((int)size.X, (int)size.Y);
+        var origin = new Vector2(_view.OffsetX, _view.OffsetY);
+        _screen.Position = origin;
+        _screen.Size = new Vector2(StageView.Width * _view.Scale, StageView.Height * _view.Scale);
+        _textLayer.Position = origin;
+        _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
+        _notice.Size = new Vector2(size.X - 16, 0);
+    }
+
+    // 入力は届いた順に溜め（InputQueue）、次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
+    public override void _Input(InputEvent @event)
+    {
+        if (_state != RunState.Running) return;
+        switch (@event)
+        {
+            case InputEventMouseMotion motion:
+                _inputs.Move(_view, motion.Position.X, motion.Position.Y);
+                break;
+            case InputEventMouseButton { ButtonIndex: MouseButton.Left } button:
+                _inputs.Button(_view, button.Position.X, button.Position.Y, button.Pressed);
+                break;
+            case InputEventKey key:
+                // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。
+                _inputs.Key(key.Keycode.ToString(), key.Pressed, key.AltPressed, key.CtrlPressed, key.ShiftPressed);
+                break;
+        }
+    }
+
+    public override void _PhysicsProcess(double delta)
+    {
+        switch (_state)
+        {
+            case RunState.Running:
+                Step();
+                break;
+            case RunState.Stopping when --_shutdownFramesLeft == 0:
+                _state = RunState.Quit;
+                GetTree().Quit(_exitCode);
+                break;
+        }
+    }
+
+    // 1 フレーム: HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成）→ 音の再生 → カーソル → 画面 → 写し → 終わり。
+    private void Step()
+    {
+        int frame = _host.Frame + 1;
+        try
+        {
+            var tick = _tick.Run(_inputs.Take());
+            _audio.Apply(tick.Sound);
+            Present(tick);
+        }
+        catch (Exception exception)
+        {
+            Halt(HeadlessRunner.Describe(frame, exception));
+            return;
+        }
+        if (_args.QuitAt == frame) Finish(frame);
+    }
+
+    private void Present(TickOutput tick)
+    {
+        if (tick.Cursor != _cursor)
+        {
+            _cursor = tick.Cursor;
+            Input.SetDefaultCursorShape(Enum.Parse<Input.CursorShape>(tick.Cursor));
+        }
+        StageOutput.ToRgba8(tick.Stage.Pixels, _rgba);
+        _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
+        _texture.Update(_image);
+        _textLayer.SetTexts(tick.Stage.Texts);
+        if (_args.ShotAt == tick.Frame) Shot(tick.Frame, tick.Stage.Texts);
+    }
+
+    // 合成の画素を PNG に書く（Godot の描画を通さない。文字は入らないので、文字の一覧をログに書く）。
+    private void Shot(int frame, IReadOnlyList<ComposedText> texts)
+    {
+        string path = ProjectSettings.GlobalizePath(_args.ShotPath ?? $"user://shot-F{frame}.png");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var error = Image.CreateFromData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba).SavePng(path);
+        if (error != Error.Ok) throw new IOException($"写しを書けません（{error}）: {path}");
+        Log($"[写し] F{frame} {path}（画素だけ。文字 {texts.Count} 個）");
+        foreach (var text in texts)
+            Log($"[写しの文字] ({text.X}, {text.Y}) {text.Width}×{text.Height} フォント {text.FontId}・{text.Size}px・色 {text.ColorArgb:X8}: {text.Text}");
+    }
+
+    // 止まった（未実装か AS3 でない例外）: 止まった所をログと画面に出し、音を止める。--quit-at の実行（ヘッドレスの判定）は終了コード 1 で終える。
+    private void Halt(HostStop stop)
+    {
+        _state = RunState.Halted;
+        var lines = StageReport.StopLines(stop);
+        foreach (string line in lines) GD.PrintErr(line);
+        _audio.StopAll();
+        _notice.Text = string.Join("\n", lines.Prepend("Host が止まりました（窓を閉じると終わります）"));
+        _notice.Visible = true;
+        if (_args.QuitAt is not null) BeginShutdown(1);
+    }
+
+    private void Finish(int frame)
+    {
+        var stage = _host.Environment.Stage;
+        Log($"[終了] --quit-at={frame}: 画面 {StageReport.Screen(stage)}・表示リスト {StageReport.Summary(stage)}・捕まえられなかった AS3 の Error {_host.UncaughtErrors.Count} 件・止まり なし。音を止めて終える");
+        BeginShutdown(0);
+    }
+
+    // 終わり: 音を止める → 待ってから quit（AGENTS.md「検証コマンド」）。
+    private void BeginShutdown(int code)
+    {
+        if (_state is RunState.Stopping or RunState.Quit) return;
+        _exitCode = code;
+        _audio.StopAll();
+        _shutdownFramesLeft = ShutdownDelayPhysicsFrames;
+        _state = RunState.Stopping;
+    }
+
+    private static void Log(string line) => GD.Print(line);
+}

@@ -1,0 +1,51 @@
+using As3Transpiler.Runtime;
+
+namespace As3Transpiler.GodotHost;
+
+// 画面への出し方のうち Godot に依らない部分（tests でも同じソースをコンパイルする）: 画素の並べ替え・文字の描き方・カーソル。
+public static class StageOutput
+{
+    // 合成の画素（乗算済み ARGB・行優先）→ Godot の Rgba8 のバイト列。合成の結果は不透明（plan §3 の契約 4）なので、乗算済みの値がそのまま
+    // 非乗算の値になる。
+    public static void ToRgba8(uint[] argb, byte[] rgba)
+    {
+        for (int i = 0; i < argb.Length; i++)
+        {
+            uint pixel = argb[i];
+            rgba[i * 4] = (byte)(pixel >> 16);
+            rgba[i * 4 + 1] = (byte)(pixel >> 8);
+            rgba[i * 4 + 2] = (byte)pixel;
+            rgba[i * 4 + 3] = (byte)(pixel >> 24);
+        }
+    }
+
+    // TextField の枠の内側の余白（各辺 2 px。Ruffle f442d833 core/src/display_object/edit_text.rs:253-258 の GUTTER = 40 twips、文字の置き場の
+    // 原点は枠の左上 + GUTTER: :782-783、置き場の幅は枠の幅 − 2 × GUTTER: :874-887）。ComposedText の枠は余白を含まない（Display.cs）。
+    public const int Gutter = 2;
+
+    // 文字の置き場（stage の px）: 原点は枠の左上 + Gutter、幅は枠の幅 − 2 × Gutter（TextLayer が使う）。
+    public static (double X, double Y, double Width) TextBox(ComposedText text) =>
+        (text.X + Gutter, text.Y + Gutter, text.Width - Gutter * 2);
+
+    // SWF の DefineFont の番号 → Godot の SystemFont で引く名前。原作の SWF のフォントは 6（DefineFont3「ＭＳ ゴシック」。UseOutlines なしの
+    // 機器のフォント: Host/SwfTimeline.cs）だけで、Windows の英語の名前は "MS Gothic"。
+    public static string FontName(int fontId) =>
+        fontId == 6 ? "MS Gothic" : throw new NotSupportedException($"SWF のフォント {fontId} は原作に無い（原作は 6 だけ）。");
+
+    // 0xAARRGGBB（非乗算）→ Godot の Color(uint) の 0xRRGGBBAA。
+    public static uint ToRgba(uint argb) => argb << 8 | argb >> 24;
+
+    // TextField の改行を \n にする。Ruffle f442d833 の配置（core/src/html/layout.rs:160-175）は \n・\r の 1 文字ずつで段落を切る（\r\n は改行
+    // 2 つ）。AVM2 の text の書込みは文字を変えない（core/src/avm2/globals/flash/text/text_field.rs:553-570 → display_object/edit_text.rs の
+    // set_text）。
+    public static string Lines(string text) => text.Replace('\r', '\n');
+
+    // Mouse.cursor（原作が書くのは auto と button だけ。PlayScreen.as:2215・:2219 ほか）→ Godot の Input.CursorShape の名前。画面は 1 枚の
+    // Bitmap なので、auto は矢印。
+    public static string CursorShape(string cursor) => cursor switch
+    {
+        MouseCursor.AUTO => "Arrow",
+        MouseCursor.BUTTON => "PointingHand",
+        _ => throw new ArgumentException($"対象外のカーソルです: {cursor}", nameof(cursor)),
+    };
+}

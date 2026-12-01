@@ -1,0 +1,19 @@
+<Project Sdk="Godot.NET.Sdk/4.6.3">
+  <!-- AS3 機械変換の Godot のホスト（Godot での起動の設計 §6）。Host（Flash Player の役）・Runtime・全ファイルの生成物（GeneratedAll。追跡しない。
+       py tools/As3Transpiler/diagnose.py が作る）をプロジェクトで参照してビルドする。生成物は静的に参照しない（HostMain が Main を名前で引く）
+       ので、生成物が無くてもビルドはでき、起動で案内して止まる。手書き版（Scripts/**）へはリンクしない。
+       Logic/ は Godot に依らない部分で、tests（As3Transpiler.Tests.csproj）も同じソースをコンパイルする。 -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <AssemblyName>As3Transpiler.GodotHost</AssemblyName>
+    <RootNamespace>As3Transpiler.GodotHost</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Host/As3Transpiler.Host.csproj" />
+    <ProjectReference Include="../Runtime/As3Transpiler.Runtime.csproj" />
+    <ProjectReference Include="../GeneratedAll/As3Transpiler.GeneratedAll.csproj" />
+  </ItemGroup>
+</Project>

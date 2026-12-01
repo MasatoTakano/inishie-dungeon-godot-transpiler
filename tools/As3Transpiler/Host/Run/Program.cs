@@ -1,0 +1,78 @@
+using System.Globalization;
+using System.Text;
+using As3Transpiler.Host;
+using As3Transpiler.Runtime;
+
+// ヘッドレスの台本の実行（Godot での起動の plan §3 の契約 1）。全ファイルの生成物の Main を、原作の資産（ffdec_export/assets）・データ
+// （data/）・メモリの保存（新規開始）の Host で回し、止まった所を書く。
+//   dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--save-dir <dir>] [--log <ファイル>]
+// 終了コード: 最後まで回った 0、止まった 1、引数・準備の誤り 2。
+Console.OutputEncoding = Encoding.UTF8;
+var log = new StringBuilder();
+void Log(string line)
+{
+    Console.WriteLine(line);
+    log.AppendLine(line);
+}
+
+string? Option(string name)
+{
+    int index = Array.IndexOf(args, name);
+    return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+}
+
+string repository = FindRepository();
+var script = Option("--script") is { } scriptPath ? HeadlessScript.Parse(File.ReadAllText(scriptPath)) : HeadlessScript.Parse("");
+int frames = Option("--frames") is { } frameText ? int.Parse(frameText, CultureInfo.InvariantCulture) : Math.Max(script.EndFrame, 300);
+uint seed = Option("--seed") is { } seedText ? uint.Parse(seedText, CultureInfo.InvariantCulture) : 1;
+
+// 生成物のアセンブリ（プロジェクトの参照で出力の場所へ写してある。静的には参照しない）。
+System.Reflection.Assembly? generated;
+try
+{
+    generated = System.Reflection.Assembly.Load("As3Transpiler.GeneratedAll");
+}
+catch (FileNotFoundException)
+{
+    generated = null;
+}
+var main = generated?.GetType("As3Transpiler.Generated.Main");
+if (main is null)
+{
+    Console.Error.WriteLine("生成物（GeneratedAll）に Main がありません。py tools/As3Transpiler/diagnose.py で作ってください。");
+    return 2;
+}
+Type? Classes(string name) => generated!.GetType("As3Transpiler.Generated." + name);
+
+IFlashSave save = Option("--save-dir") is { } saveDirectory ? new FileSave(saveDirectory) : new MemorySave();
+var host = new FlashHost(new FlashHostOptions
+{
+    RandomSeed = seed,
+    Assets = new FileAssets(Path.Combine(repository, "ffdec_export", "assets"), Classes),
+    Data = new FileData(repository),
+    Save = save,
+    Audio = new RecordingAudio(repository),
+});
+Log($"== Host のヘッドレスの実行: 文書クラス {main.FullName}・種 {seed}・{frames} フレームまで・台本 {Option("--script") ?? "（なし）"} ==");
+host.LoadDocument(main);
+var report = HeadlessRunner.Run(host, script, frames, Log);
+Log($"回したフレーム: {report.FramesRun}・捕まえられなかった AS3 の Error: {report.UncaughtErrors.Count} 件");
+Log($"表示リスト: {Describe(host.Environment.Stage)}");
+Log(report.Stop is null ? "== 最後まで回った ==" : $"== F{report.Stop.Frame} で止まった ==");
+if (Option("--log") is { } logPath) File.WriteAllText(logPath, log.ToString(), new UTF8Encoding(false));
+return report.Stop is null ? 0 : 1;
+
+static string Describe(DisplayObject node)
+{
+    string self = node.GetType().Name + (node.__as3_timelineName is { } name ? $"({name})" : "");
+    return node is DisplayObjectContainer { __as3_children.Count: > 0 } container
+        ? self + "[" + string.Join(", ", container.__as3_children.Select(Describe)) + "]"
+        : self;
+}
+
+static string FindRepository()
+{
+    for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        if (File.Exists(Path.Combine(directory.FullName, "tools", "As3Transpiler", "frontend", "frontend.py"))) return directory.FullName;
+    throw new InvalidOperationException("リポジトリのルートが見つかりません。");
+}

@@ -1,0 +1,533 @@
+using As3Transpiler.GodotHost;
+using As3Transpiler.Host;
+using As3Transpiler.Runtime;
+using Xunit;
+
+namespace As3Transpiler.Tests;
+
+// GodotHost のうち Godot に依らない部分（GodotHost/Logic/*.cs を tests でも同じソースでコンパイルする。Godot での起動の設計 §6・plan の
+// Task 7）。Godot の配線（入力のイベント・Texture・文字・音の再生・終わり方）は、ヘッドレスの判定ログと実機確認（Task 8）で確かめる。
+// 期待値は、座標は floor の式、キーは原作 Main.as:378-516 が見る keyCode（Windows の仮想キー）、音の終わりは Runtime の SoundChannel と
+// 同じ式と時計（int(フレーム × 1000 / 30)）から手で計算した。
+public sealed class GodotHostLogicTests
+{
+    private static readonly Lazy<string> Root = new(() =>
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "tools/As3Transpiler/frontend/frontend.py"))) dir = dir.Parent;
+        return dir?.FullName ?? throw new InvalidOperationException("作業ルートが見つかりません。");
+    });
+
+    // ---- 窓の拡大と座標の戻し
+
+    [Theory]
+    [InlineData(960, 720, 2, 0, 0)]
+    [InlineData(480, 360, 1, 0, 0)]
+    [InlineData(1000, 720, 2, 20, 0)]
+    [InlineData(1920, 1017, 2, 480, 148)]   // 1920 / 480 = 4、1017 / 360 = 2 → 2 倍（960×720）。余り (960, 297) の半分（297 / 2 = 148）
+    [InlineData(1440, 1080, 3, 0, 0)]
+    [InlineData(959, 719, 1, 239, 179)]
+    public void 窓に収まる最大の整数倍で中央に置く(int width, int height, int scale, int offsetX, int offsetY)
+    {
+        Assert.Equal(new StageView(scale, offsetX, offsetY), StageView.Fit(width, height));
+    }
+
+    [Theory]
+    [InlineData(2, 0, 0, 0, 0, 0, 0)]
+    [InlineData(2, 0, 0, 1.99, 1.99, 0, 0)]
+    [InlineData(2, 0, 0, 2, 2, 1, 1)]
+    [InlineData(2, 0, 0, 959.5, 719.5, 479, 359)]
+    [InlineData(2, 0, 0, 960, 720, 480, 360)]          // ステージの外も寄せない
+    [InlineData(2, 0, 0, -0.5, -3, -1, -2)]
+    [InlineData(3, 20, 10, 20, 10, 0, 0)]
+    [InlineData(3, 20, 10, 19, 9, -1, -1)]              // 余白（ステージの左上の外）
+    [InlineData(3, 20, 10, 22.9, 12.9, 0, 0)]
+    [InlineData(3, 20, 10, 23, 13, 1, 1)]
+    public void 窓の座標は拡大の逆のfloorでステージの整数へ戻し外も寄せない(int scale, int offsetX, int offsetY, double x, double y, int stageX, int stageY)
+    {
+        Assert.Equal((stageX, stageY), new StageView(scale, offsetX, offsetY).ToStage(x, y));
+    }
+
+    // ---- キーの表（原作 Main.as:378-516 が見る keyCode）
+
+    [Theory]
+    [InlineData("Up", 38)]
+    [InlineData("Right", 39)]
+    [InlineData("Down", 40)]
+    [InlineData("Left", 37)]
+    [InlineData("W", 87)]
+    [InlineData("A", 65)]
+    [InlineData("S", 83)]
+    [InlineData("D", 68)]
+    [InlineData("Key1", 49)]
+    [InlineData("Key2", 50)]
+    [InlineData("Key3", 51)]
+    [InlineData("Key4", 52)]
+    [InlineData("Key0", 48)]
+    [InlineData("Key9", 57)]
+    [InlineData("Escape", 27)]
+    [InlineData("Q", 81)]
+    [InlineData("E", 69)]
+    [InlineData("Z", 90)]
+    [InlineData("X", 88)]
+    [InlineData("Space", 32)]
+    [InlineData("L", 76)]
+    [InlineData("G", 71)]
+    [InlineData("Delete", 46)]
+    [InlineData("Backspace", 8)]
+    [InlineData("Alt", 18)]
+    [InlineData("Shift", 16)]
+    [InlineData("Ctrl", 17)]
+    [InlineData("Enter", 13)]
+    [InlineData("Tab", 9)]
+    public void 原作が見るキーはFlashのkeyCodeへ写す(string godotKey, uint keyCode)
+    {
+        Assert.Equal(keyCode, FlashKeys.KeyCode(godotKey));
+    }
+
+    // 原作のほかのキーの扱いは 0 と同じ（KEY_DOWN は Alt の旗のほかに何もしない・KEY_UP は arrow_key = 0）。Godot の句読点の値（Period = 46 ほか）を
+    // そのまま通すと Delete（46）になるので通さない。
+    [Theory]
+    [InlineData("Period")]
+    [InlineData("Kp1")]
+    [InlineData("F1")]
+    [InlineData("None")]
+    [InlineData("a")]
+    [InlineData("Key10")]
+    public void ほかのキーは0にする(string godotKey)
+    {
+        Assert.Equal(0u, FlashKeys.KeyCode(godotKey));
+    }
+
+    // ---- コマンドライン
+
+    [Fact]
+    public void 引数は5つの形だけを読みエンジンの引数は読まない()
+    {
+        var args = HostArgs.Parse(["--headless", "--path", "x", "--quit-after", "9", "--quit-at=400", "--shot-at=300", @"--shot-path=C:\t\a.png", "--seed=7", "--save-dir=D"]);
+        Assert.Equal(new HostArgs(400, 300, @"C:\t\a.png", 7u, "D"), args);
+        Assert.Equal(new HostArgs(null, null, null, null, null), HostArgs.Parse(["--headless"]));
+    }
+
+    [Theory]
+    [InlineData("--quit-at=0")]
+    [InlineData("--quit-at=-1")]
+    [InlineData("--quit-at=x")]
+    [InlineData("--shot-at=")]
+    [InlineData("--seed=0")]
+    [InlineData("--seed=4294967296")]
+    [InlineData("--shot-path=a.png")]
+    [InlineData("--save-dir=")]
+    public void 誤った引数は止める(string arg)
+    {
+        Assert.Throws<ArgumentException>(() => HostArgs.Parse([arg]));
+    }
+
+    [Fact]
+    public void 終わるフレームより後は写せない()
+    {
+        Assert.Throws<ArgumentException>(() => HostArgs.Parse(["--quit-at=10", "--shot-at=11"]));
+        Assert.Equal(new HostArgs(10, 10, null, null, null), HostArgs.Parse(["--quit-at=10", "--shot-at=10"]));
+        Assert.Equal(new HostArgs(null, 11, null, null, null), HostArgs.Parse(["--shot-at=11"]));
+    }
+
+    [Theory]
+    [InlineData(0L, 1u)]
+    [InlineData(4294967294L, 4294967295u)]
+    [InlineData(4294967295L, 1u)]
+    [InlineData(639_000_000_000_000_000L, 1_415_032_606u)]   // 639e15 mod 4294967295 = 1415032605（Python で計算）
+    public void 起動の時刻の種は1以上(long ticks, uint seed)
+    {
+        Assert.Equal(seed, HostArgs.SeedFromClock(ticks));
+    }
+
+    // ---- 音の口の段取り
+
+    private sealed class Clock
+    {
+        public int Now;
+    }
+
+    private static HostSound Se(double length = 99) => new("Snd1", length, "Snd1.wav");
+
+    [Fact]
+    public void 長さはHostSoundの長さを返しGodotの流れの長さを使わない()
+    {
+        var schedule = new AudioSchedule(() => 0, Root.Value);
+        Assert.Equal(108.5, schedule.Length(new HostSound("Snd1", 108.5, "Snd1.wav")));
+        Assert.Throws<ArgumentException>(() => schedule.Length("Snd1"));
+    }
+
+    [Fact]
+    public void LoadはbgmのURLをヘッドレスの口と同じmp3と長さへ解決する()
+    {
+        var schedule = new AudioSchedule(() => 0, Root.Value);
+        var sound = Assert.IsType<HostSound>(schedule.Load("./bgm/audiostock_57979.mp3"));
+        Assert.Equal(new RecordingAudio(Root.Value).Load("./bgm/audiostock_57979.mp3"), sound);
+        Assert.Equal(4287 * 1152 * 1000d / 44100, sound.LengthMilliseconds);
+        Assert.Null(schedule.Load("./bgm/無い.mp3"));
+    }
+
+    [Fact]
+    public void 再生はPlayを受けたフレームの後の更新でそのフレームの最後の音量で始める()
+    {
+        var clock = new Clock();
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int channel = schedule.Play(Se(), 0, 1, 1, 0);
+        schedule.SetTransform(channel, 0.5, -0.25);
+        var update = schedule.Update();
+        Assert.Empty(update.Stops);
+        Assert.Empty(update.Volumes);
+        Assert.Equal(new[] { new AudioStart(channel, Se(), 0, 1, 0.5) }, update.Starts);
+        // 始めた後の音量は次の更新で渡す。
+        schedule.SetTransform(channel, 0.25, 0);
+        Assert.Equal(new[] { new AudioVolume(channel, 0.25) }, schedule.Update().Volumes);
+        Assert.Empty(schedule.Update().Volumes);
+    }
+
+    [Fact]
+    public void 始める前に止めた再生は鳴らさず始めた後に止めた再生は止める()
+    {
+        var clock = new Clock();
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int first = schedule.Play(Se(), 0, 1, 1, 0);
+        schedule.Stop(first);
+        var empty = schedule.Update();
+        Assert.Empty(empty.Stops);
+        Assert.Empty(empty.Starts);
+        int second = schedule.Play(Se(), 0, 1, 1, 0);
+        Assert.Single(schedule.Update().Starts);
+        schedule.SetTransform(second, 0.5, 0);
+        schedule.Stop(second);
+        var update = schedule.Update();
+        Assert.Equal(new[] { second }, update.Stops);
+        Assert.Empty(update.Volumes);
+        Assert.Throws<InvalidOperationException>(() => schedule.Stop(second));
+    }
+
+    // 終わりの時刻は Runtime の SoundChannel と同じ `始めた時刻 + 回数 × (長さ − 開始)`。時計がそこに達した更新で止める。
+    [Fact]
+    public void 時計が終わりの時刻に達した更新で止めて回数を超えて鳴らさない()
+    {
+        var clock = new Clock { Now = 33 };
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int channel = schedule.Play(Se(99), 50, 3, 1, 0);   // 33 + 3 × 49 = 180
+        Assert.Single(schedule.Update().Starts);
+        clock.Now = 179;
+        Assert.Empty(schedule.Update().Stops);
+        clock.Now = 180;
+        Assert.Equal(new[] { channel }, schedule.Update().Stops);
+        clock.Now = 200;
+        Assert.Empty(schedule.Update().Stops);
+        Assert.Throws<InvalidOperationException>(() => schedule.SetTransform(channel, 1, 0));
+    }
+
+    [Fact]
+    public void 始める前に終わった再生は鳴らさない()
+    {
+        var clock = new Clock { Now = 100 };
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int channel = schedule.Play(Se(99), 99, 1, 1, 0);   // 開始 = 長さ: 100 + 1 × 0 = 100
+        var update = schedule.Update();
+        Assert.Empty(update.Starts);
+        Assert.Empty(update.Stops);
+        Assert.Throws<InvalidOperationException>(() => schedule.Stop(channel));
+    }
+
+    [Fact]
+    public void BGM0は鳴らさずほかのファイルの無い音は止める()
+    {
+        var clock = new Clock();
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int bgm0 = schedule.Play(new HostSound("BGM0", 1000, null), 50, 99, 1, 0);
+        var update = schedule.Update();
+        Assert.Empty(update.Starts);
+        schedule.SetTransform(bgm0, 0, 0);
+        Assert.Empty(schedule.Update().Volumes);
+        schedule.Stop(bgm0);
+        Assert.Empty(schedule.Update().Stops);
+        Assert.Throws<InvalidOperationException>(() => schedule.Play(new HostSound("Snd1", 99, null), 0, 1, 1, 0));
+    }
+
+    // 終わりの枝の規則 (a): 終わりの時刻に達したフレームで音量を変えた再生は、止めるだけで音量を渡さない（GodotAudio は止めた再生の
+    // 音量を写せない。原作のフェード Sounds.as:540 の volume *= 0.92 の途中で BGM が終わるフレーム）。
+    [Fact]
+    public void 終わりの時刻に達したフレームで音量を変えた再生は止めるだけで音量を渡さない()
+    {
+        var clock = new Clock();
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int channel = schedule.Play(Se(99), 0, 1, 1, 0);   // 0 + 1 × 99 = 99
+        Assert.Single(schedule.Update().Starts);
+        schedule.SetTransform(channel, 0.5, 0);
+        clock.Now = 99;
+        var update = schedule.Update();
+        Assert.Equal(new[] { channel }, update.Stops);
+        Assert.Empty(update.Volumes);
+        Assert.Empty(update.Starts);
+    }
+
+    // 終わりの枝の規則 (b): 無音の再生（BGM0。Godot の再生が無い）は、時計で終わったフレームでも止める再生に入れない
+    // （bgmPlay の 0 番の play(50, 99) が終わるフレーム）。
+    [Fact]
+    public void BGM0は時計で終わったフレームでも止める再生に入れない()
+    {
+        var clock = new Clock();
+        var schedule = new AudioSchedule(() => clock.Now, Root.Value);
+        int bgm0 = schedule.Play(new HostSound("BGM0", 1000, null), 50, 1, 1, 0);   // 0 + 1 × 950 = 950
+        Assert.Empty(schedule.Update().Starts);
+        clock.Now = 949;
+        Assert.Empty(schedule.Update().Stops);
+        clock.Now = 950;
+        Assert.Empty(schedule.Update().Stops);
+        Assert.Throws<InvalidOperationException>(() => schedule.Stop(bgm0));   // 終わって口から外れた
+    }
+
+    [Fact]
+    public void 終わるときは再生を全部忘れる()
+    {
+        var schedule = new AudioSchedule(() => 0, Root.Value);
+        int first = schedule.Play(Se(), 0, 1, 1, 0);
+        schedule.Update();
+        schedule.SetTransform(first, 0.5, 0);
+        int second = schedule.Play(Se(), 0, 1, 1, 0);   // まだ始めていない
+        schedule.StopAll();
+        var update = schedule.Update();
+        Assert.Empty(update.Stops);
+        Assert.Empty(update.Volumes);
+        Assert.Empty(update.Starts);
+        Assert.Throws<InvalidOperationException>(() => schedule.Stop(first));
+        Assert.Throws<InvalidOperationException>(() => schedule.Stop(second));
+    }
+
+    // Host のフレームで、口が止めるフレームと Runtime が SOUND_COMPLETE を配るフレームが同じ（Task 5 の M7）。毎 Tick の順（RunFrame → 音の口の
+    // 更新）は HostTick のもの。
+    private sealed class Sounds(double length) : IFlashAssets
+    {
+        public BitmapAsset? Bitmap(string className) => null;
+        public object? Sound(string className) => new HostSound(className, length, className + ".wav");
+        public TimelineSymbol? MovieClip(string className) => null;
+    }
+
+    private sealed class Snd1 : Sound
+    {
+        private Snd1(FlashEnvironment environment) : base(environment) { }
+
+        public static Snd1 New(FlashEnvironment environment)
+        {
+            var instance = new Snd1(environment);
+            instance.__as3_construct_Sound();
+            return instance;
+        }
+    }
+
+    private static AsFunction Listener(Action<Event> body) => new((_, arguments) =>
+    {
+        body((Event)arguments[0]!);
+        return AsUndefined.Value;
+    });
+
+    [Theory]
+    [InlineData(99, 0, 1, 4)]    // F1（33 ms）に始めて 99 ms → 132 ms。F4（133 ms）
+    [InlineData(99, 50, 3, 6)]   // 33 + 3 × 49 = 180 → F6（200 ms）
+    [InlineData(67, 0, 1, 3)]    // 33 + 67 = 100 = F3 の時計（int(3 × 1000 / 30)）ちょうど。時計が終わりの時刻と同じフレームで止める
+    public void 口が止めるフレームはRuntimeがSOUND_COMPLETEを配るフレームと同じ(double length, double startTime, int loops, int expected)
+    {
+        FlashHost? host = null;
+        var schedule = new AudioSchedule(() => host!.Environment.Timer!(), Root.Value);
+        host = new FlashHost(new FlashHostOptions { Audio = schedule, Assets = new Sounds(length) });
+        host.Environment.Stage.quality = StageQuality.LOW;
+        var tick = new HostTick(host, schedule, _ => { });
+        var sound = Snd1.New(host.Environment);
+        int completed = 0, started = 0, stopped = 0;
+        host.Environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(enterFrame =>
+        {
+            if (host!.Frame == 1) sound.play(startTime, loops)!.addEventListener(Event.SOUND_COMPLETE, Listener(complete => completed = host.Frame));
+        }));
+        for (int frame = 1; frame <= 8; frame++)
+        {
+            var update = tick.Run([]).Sound;
+            if (update.Starts.Count > 0) started = frame;
+            if (update.Stops.Count > 0) stopped = frame;
+        }
+        Assert.Equal(1, started);
+        Assert.Equal(expected, completed);
+        Assert.Equal(expected, stopped);
+    }
+
+    // ---- 毎 Tick（HostTick）
+
+    [Fact]
+    public void 毎TickはそのフレームのErrorとtraceと表示リストの変化をログへ書きカーソルと合成を返す()
+    {
+        var logs = new List<string>();
+        var host = new FlashHost(new FlashHostOptions());
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        var stage = host.Environment.Stage;
+        stage.quality = StageQuality.LOW;
+        stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
+        {
+            if (host.Frame != 1) return;
+            AsGlobal.trace(host.Environment, "x");
+            stage.addChild(new Sprite(host.Environment));
+            host.Environment.Mouse.cursor = MouseCursor.BUTTON;
+            throw new AsArgumentError("Error #2025: x", 2025);
+        }));
+        var first = tick.Run([]);
+        Assert.Equal(new[] { StageReport.Error(1, host.UncaughtErrors.Single()), "[trace] F1 x", "[画面] F1 Sprite" }, logs);
+        Assert.Equal(1, first.Frame);
+        Assert.Equal("PointingHand", first.Cursor);
+        Assert.Equal(Enumerable.Repeat(0xFF222222u, StageView.Width * StageView.Height), first.Stage.Pixels);
+        Assert.Empty(first.Stage.Texts);
+        Assert.Empty(first.Sound.Starts);
+        // 表示リストが変わらなければ書かない。
+        var second = tick.Run([]);
+        Assert.Equal(2, second.Frame);
+        Assert.Equal(3, logs.Count);
+    }
+
+    // 合成は stage.quality が low のときだけ実装してある（Runtime の部分の印。原作は Main.as:212 で最初のフレームの構築の中で low にする）。
+    // low になる前（Main の構築が :212 より前で AS3 の Error で抜けたとき）は、ホストで飛ばさずにその印で止まる（HostMain が止まった所を
+    // 出す）。止まる前に、そのフレームの Error と trace はログへ書いてある。
+    [Fact]
+    public void stage_qualityがlowでなければ合成の部分の印で止まりそのフレームのErrorとtraceは先にログへ書く()
+    {
+        var logs = new List<string>();
+        var host = new FlashHost(new FlashHostOptions());
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        host.Environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
+        {
+            AsGlobal.trace(host.Environment, "構築の前半");
+            throw new AsArgumentError("Error #2025: x", 2025);
+        }));
+        var stop = Assert.Throws<AsNotImplementedException>(() => tick.Run([]));
+        Assert.Contains("stage.quality が low でない合成", stop.Message);
+        Assert.Equal(new[] { StageReport.Error(1, host.UncaughtErrors.Single()), "[trace] F1 構築の前半" }, logs);
+    }
+
+    // ---- 入力の列（InputQueue）
+
+    [Fact]
+    public void 入力は届いた順に溜め同じ位置の移動は足さずボタンの前に位置を足す()
+    {
+        var view = new StageView(2, 0, 0);
+        var queue = new InputQueue();
+        queue.Presence(true);
+        queue.Move(view, 10, 10);          // (5, 5)
+        queue.Move(view, 11.9, 11.9);      // (5, 5) と同じ → 足さない
+        queue.Button(view, 11, 11, true);  // 位置は同じ → ボタンだけ
+        queue.Button(view, 20, 20, false); // (10, 10) → 位置を先に足す
+        queue.Activation(false);
+        Assert.Equal(new HostInput[]
+        {
+            new PointerPresenceInput(true),
+            new PointerMoveInput(5, 5),
+            new PointerButtonInput(true),
+            new PointerMoveInput(10, 10),
+            new PointerButtonInput(false),
+            new ActivationInput(false),
+        }, queue.Take());
+        Assert.Empty(queue.Take());
+        // 取り出した後も前の位置を覚える（次のフレームでも同じ位置は足さない）。
+        queue.Move(view, 21, 21);
+        Assert.Empty(queue.Take());
+        queue.Move(view, 22, 21);
+        Assert.Equal(new HostInput[] { new PointerMoveInput(11, 10) }, queue.Take());
+    }
+
+    [Fact]
+    public void キーはFlashのkeyCodeとcharCode0と修飾の旗で足し自動リピートも間引かない()
+    {
+        var queue = new InputQueue();
+        queue.Key("Up", true, false, false, false);
+        queue.Key("Up", true, false, false, false);    // OS の自動リピート（Godot の Echo。Pressed のまま届く）
+        queue.Key("Period", true, true, true, true);   // 原作が見ないキーは 0。旗は Godot のまま
+        queue.Key("Up", false, false, true, false);
+        Assert.Equal(new HostInput[]
+        {
+            new KeyInput(true, 38, 0, false, false, false),
+            new KeyInput(true, 38, 0, false, false, false),
+            new KeyInput(true, 0, 0, true, true, true),
+            new KeyInput(false, 38, 0, false, true, false),
+        }, queue.Take());
+    }
+
+    // ---- 画面への出し方
+
+    [Fact]
+    public void 不透明な合成の画素はそのままRgba8へ並べる()
+    {
+        var rgba = new byte[8];
+        StageOutput.ToRgba8([0xFF223344, 0xFF0000FF], rgba);
+        Assert.Equal(new byte[] { 0x22, 0x33, 0x44, 0xFF, 0x00, 0x00, 0xFF, 0xFF }, rgba);
+    }
+
+    [Fact]
+    public void 文字の色とフォントと改行()
+    {
+        Assert.Equal(0x0000FFFFu, StageOutput.ToRgba(0xFF0000FF));
+        Assert.Equal(0x12345678u, StageOutput.ToRgba(0x78123456));
+        Assert.Equal("MS Gothic", StageOutput.FontName(6));
+        Assert.Throws<NotSupportedException>(() => StageOutput.FontName(7));
+        // 改行は Ruffle の配置と同じく \n・\r の 1 文字ずつで段落を切る（\r\n は改行 2 つ。Ruffle f442d833 core/src/html/layout.rs:160-175。
+        // AVM2 の text の書込みは文字を変えない: core/src/avm2/globals/flash/text/text_field.rs:553-570）。
+        Assert.Equal("a\nb\n\nc\n", StageOutput.Lines("a\rb\r\nc\n"));
+    }
+
+    // 文字の置き場は枠の内側の余白 2 px を除く: 原点は枠の左上 + 2、幅は枠の幅 − 4（Ruffle f442d833 core/src/display_object/edit_text.rs
+    // :782-783・:874-887）。
+    [Fact]
+    public void 文字の置き場は枠の左上に2を足し幅から4を引く()
+    {
+        Assert.Equal((12.0, 22.5, 96.0), StageOutput.TextBox(new ComposedText(10, 20.5, 100, 30, "1", 6, 12, 0xFF0000FF, 0, 0, false, false)));
+    }
+
+    [Fact]
+    public void カーソルはautoが矢印でbuttonが手()
+    {
+        Assert.Equal("Arrow", StageOutput.CursorShape(MouseCursor.AUTO));
+        Assert.Equal("PointingHand", StageOutput.CursorShape(MouseCursor.BUTTON));
+        Assert.Throws<ArgumentException>(() => StageOutput.CursorShape("hand"));
+    }
+
+    // ---- 判定ログ
+
+    private sealed class Main(FlashEnvironment environment) : MovieClip(environment);
+    private sealed class TitleScreen(FlashEnvironment environment) : Sprite(environment);
+    private sealed class PlayScreen(FlashEnvironment environment) : Sprite(environment);
+
+    [Fact]
+    public void 表示リストの上の2段と画面の型()
+    {
+        var environment = new FlashEnvironment();
+        var stage = environment.Stage;
+        Assert.Equal("", StageReport.Summary(stage));
+        Assert.Equal("なし", StageReport.Screen(stage));
+        var main = new Main(environment);
+        stage.addChild(main);
+        Assert.Equal("Main", StageReport.Summary(stage));
+        Assert.Equal("なし", StageReport.Screen(stage));
+        var title = new TitleScreen(environment);
+        title.addChild(new Bitmap(environment));
+        main.addChild(new Bitmap(environment));
+        main.addChild(title);
+        Assert.Equal("Main[Bitmap, TitleScreen]", StageReport.Summary(stage));
+        Assert.Equal("TitleScreen", StageReport.Screen(stage));
+        main.addChildAt(new PlayScreen(environment), 0);
+        Assert.Equal("Main[PlayScreen, Bitmap, TitleScreen]", StageReport.Summary(stage));
+        Assert.Equal("TitleScreen", StageReport.Screen(stage));
+        main.removeChild(title);
+        Assert.Equal("PlayScreen", StageReport.Screen(stage));
+    }
+
+    [Fact]
+    public void 止まった所はHostのヘッドレスの実行と同じ形で書く()
+    {
+        var stop = new HostStop(13, "Runtime の未実装（AsNotImplementedException）", "for-in", ["AccessClass.as:360（AccessClass.newFirstLCFunc）"], ["AsOps.ForInKeys"], new Exception());
+        Assert.Equal(new[]
+        {
+            "[止] F13 Runtime の未実装（AsNotImplementedException）: for-in",
+            "      原作の位置（内→外）: AccessClass.as:360（AccessClass.newFirstLCFunc）",
+            "      Runtime の位置: AsOps.ForInKeys",
+        }, StageReport.StopLines(stop));
+    }
+}

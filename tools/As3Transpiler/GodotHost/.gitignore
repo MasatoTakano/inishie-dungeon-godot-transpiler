@@ -1,0 +1,5 @@
+# Godot が作る作業物（import のキャッシュ・ビルドの出力・uid）
+.godot/
+*.uid
+# 資産の実体（prepare_assets.py がリポジトリと audio/se から写す。原本との対応は同じ道具の出力）
+assets/
