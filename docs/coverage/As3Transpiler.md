@@ -11,7 +11,7 @@
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
 | 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・bin・obj と `.` で始まるディレクトリの下を除く） | `3744d807eebdcd651d821606c79641a38fb5cdc3762ee8ab94a8f12d69673d9f` |
-| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `be0db809be6d542ef8a9d1e77bd08275c88f073c7085f83edacd6b9051921a45` |
+| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `dc65bde94eac0cbb81fd4e14d16658066b3e432b70e790aaae145894ec082229` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `2f1681c0a5a74a511bf43cc382b9cbfab70d379ffdf1491099e8b3976a8c821b` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
 | 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `a07561bfe7561037375a28f157751bcccf115e304ff3c8fefac829787d8a5d50` |
@@ -74,13 +74,12 @@
 
 ## 未実装の印（`[As3Stub]`・`[As3PartialStub]`）
 
-Runtime の未実装の印は 24 個（13 型）。印の付いたメンバーは、呼ばれると `AsNotImplementedException` を投げる（設計 §4.6）。
+Runtime の未実装の印は 22 個（12 型）。印の付いたメンバーは、呼ばれると `AsNotImplementedException` を投げる（設計 §4.6）。
 
 | 型 | 印の数 | メンバー |
 |---|---:|---|
 | `Date` | 7 | `getDate`・`getFullYear`・`getHours`・`getMinutes`・`getMonth`・`setTime`・`（構築）` |
 | `Loader` | 3 | `content`・`contentLoaderInfo`・`load` |
-| `DisplayObject` | 2 | `height`・`width` |
 | `XML` | 2 | `GetIndex`・`SetIndex` |
 | `XMLList` | 2 | `SetIndex`・`SetNamed` |
 | `AsGlobal` | 1 | `navigateToURL` |
@@ -96,18 +95,18 @@ Runtime の未実装の印は 24 個（13 型）。印の付いたメンバー�
 
 ### 部分の印（`[As3PartialStub]`）
 
-メンバーの中の一部の形だけが未実装の印は 148 個（77 メンバー・23 型）。その形（引数の形・値の範囲・ホストの口が未設定のとき）で呼ばれると `AsNotImplementedException` を投げる。ほかの形は実装してある。
+メンバーの中の一部の形だけが未実装の印は 156 個（81 メンバー・23 型）。その形（引数の形・値の範囲・ホストの口が未設定のとき）で呼ばれると `AsNotImplementedException` を投げる。ほかの形は実装してある。
 
 | 型 | 印の数 | メンバーと未実装の形 |
 |---|---:|---|
 | `Array` | 27 | `concat`: length が 2^31 以上の配列<br>`indexOf`: length が 2^31 以上の配列<br>`insertAt`: index 以降に穴のある配列／length が 2^31 以上の配列<br>`join`: length が 2^31 以上の配列<br>`length（書込み）`: length が 2^31 以上の配列を、avmplus が疎の格納にする長さ（shouldBeSparse）へ縮める書込み<br>`pop`: length が 2^31 以上の配列／末尾が穴の配列<br>`push`: length が 2^31 以上の配列<br>`removeAt`: length が 2^31 以上の配列<br>`reverse`: length が 2^31 以上の配列／穴のある配列<br>`shift`: length が 2^31 以上の配列<br>`sortOn`: CASEINSENSITIVE での ASCII 以外の大文字・小文字／NUMERIC での同じ符号の無限大どうしの比較／UNIQUESORT・RETURNINDEXEDARRAY／length が 2^31 以上の配列／オブジェクトでない要素（undefined・穴・null・原始値）を持つ配列／名前と数の違う options の Array／文字列でも空でない Array でもない fieldName／複数のフィールド名での undefined のフィールド<br>`splice`: 2^32 以上・無限大の deleteCount／length が 2^31 以上の配列／length が 2^31 以上の配列／start 以降に穴のある配列／start 以降に穴のある配列<br>`unshift`: length が 2^31 以上の配列 |
 | `BitmapData` | 22 | `__as3_construct_BitmapData`: 資産の口（FlashEnvironment.Assets）が未設定のときの、派生のクラスの構築<br>`copyPixels`: 別の環境の画像／同じ画像の中の複写（元か alpha の画像が先と同じ画像）／非有限・int32 の範囲外の矩形の値<br>`draw`: BitmapData の元の smoothing が true／NORMAL 以外の blendMode／null の source（Reference は ArgumentError、Ruffle は TypeError #2007）／stage.quality が low でないときの、DisplayObject の元と、辺が整数の px に乗らない画像／一般の回転・傾きの Matrix（線形部が対角でも反対角でもない）／別の環境の画像・表示物／同じ画像への描画・先の画像を表示する Bitmap を含む元／恒等以外の ColorTransform／文字のある TextField を含む DisplayObject の元／縮小する Matrix（mip-mapping）／非有限・int32 の範囲外の clipRect の値、行列のある描画の負の幅・高さの clipRect<br>`fillRect`: 負の幅・高さの矩形／非有限・int32 の範囲外の矩形の値<br>`getPixel`: 中間α（1〜254）の画素の読戻し<br>`getPixel32`: 中間α（1〜254）の画素の読戻し<br>`threshold`: 6 つの演算子（== != < <= > >=）でない operation／別の環境の画像／非有限・int32 の範囲外の矩形の値 |
 | `AsOps` | 16 | `Add`: 両辺が XML・XMLList の +（XMLList の連結）<br>`Call`: 環境の要る静的メンバーの動的な呼出し／組込みの値の、型が宣言していない引数つきの toString<br>`Construct`: 組込みの値の型（Number・String ほか）と Object のクラスの値からの構築<br>`Filter`: 要素でない値（テキスト・属性）が述語を満たすフィルター（結果へ足すとき文字列から XML を作り直す）<br>`FilterAttribute`: * の属性の名前<br>`ForInKeys`: Object・URLVariables のほかの値の for-in／列挙の間の名前の追加／整数の形の名前（avmplus は String::getIntAtom の受ける名前を整数のキーで持ち、for-in は数を返す）<br>`Get`: Object.prototype の hasOwnProperty・propertyIsEnumerable・isPrototypeOf・toLocaleString（読取り・呼出し）／数値の constructor<br>`GetIndex`: String への添字<br>`GetLex`: Object.prototype にある名前（toString・valueOf ほか）の、代入の前の裸の読取り<br>`Invoke`: クラスの値の呼出し（動的なキャスト。Call・CallIndex からも）／受け手のない Object.prototype の toString・valueOf<br>`StringToNumber`: 2^53 以上の16進の文字列 |
+| `DisplayObject` | 15 | `height（書込み）`: TextField でない物への寸法の書込み（境界から拡大を決める）／負・NaN・twips が int32 の範囲を超える寸法の書込み<br>`height（読取り）`: 子のある DisplayObjectContainer・Bitmap・タイムラインの図形の寸法／拡大・回転のある TextField・z を書いた TextField の寸法<br>`mouseX`: twips の差が int32 の範囲を超える位置／拡大・回転のある物か z を書いた物（自分か親）の局所マウス<br>`mouseY`: twips の差が int32 の範囲を超える位置／拡大・回転のある物か z を書いた物（自分か親）の局所マウス<br>`width（書込み）`: TextField でない物への寸法の書込み（境界から拡大を決める）／負・NaN・twips が int32 の範囲を超える寸法の書込み<br>`width（読取り）`: 子のある DisplayObjectContainer・Bitmap・タイムラインの図形の寸法／拡大・回転のある TextField・z を書いた TextField の寸法<br>`x（書込み）`: NaN・無限大・twips が int32 の範囲を超える値の書込み<br>`y（書込み）`: NaN・無限大・twips が int32 の範囲を超える値の書込み<br>`z（書込み）`: NaN・無限大・\|v × 20\| が int32 を超える値の書込み |
 | `DisplayComposition` | 10 | `ComposeStage`: AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字／stage.quality が low でない合成／z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形／文字の後に描く物があるとき・AS3 が作った TextField の文字・平行移動でない行列の文字・background・border／縮小する画像（mip-mapping）<br>`ComposeStageWithTexts`: AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字／stage.quality が low でない合成／z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形／文字の後に描く物があるとき・AS3 が作った TextField の文字・平行移動でない行列の文字・background・border／縮小する画像（mip-mapping） |
 | `XML` | 10 | `CallNamed`: valueOf のほかの宣言のない名前の呼出し（プロトタイプの関数・単純な内容の文字列のメソッド）<br>`GetNamed`: 添字の形の名前・*（XML の [[Get]]）<br>`SetNamed`: ASCII でない文字を含む名前（AvmCore::isXMLName の文字の表）／XML・XMLList の値の代入（テキスト・属性 1 つなら文字列、ほかは深い写し: XMLObject.cpp:554-579）／添字の形の名前・*（XML の [[Put]]）<br>`child`: 文字列でない名前・添字・*・@ で始まる名前<br>`toString`: 複雑な内容（子に要素を持つ要素。toXMLString の書式）<br>`（構築）`: CDATA・DOCTYPE・名前空間（xmlns・接頭辞）・重複した属性・NUL 文字を含む文字列／XML の構文の誤り（avmplus は TypeError。番号を確かめていない）／XML・XMLList の値からの構築（深い写し） |
 | `MovieClip` | 9 | `__as3_construct_MovieClip`: 資産の口（FlashEnvironment.Assets）が未設定のときの、派生のクラスのタイムライン（文書クラスは最初の Enter の段で引く）<br>`addFrameScript`: FrameScripts の段の中の、今のフレームへの登録／フレームの添字が 65535 以上／引数が 0 個か奇数個／関数でない物（null・undefined を除く）の登録<br>`gotoAndPlay`: scene の指定・ラベル（文字列）・整数でない数のフレーム／今のフレームより前のフレームへの移動（逆向きの goto）<br>`gotoAndStop`: scene の指定・ラベル（文字列）・整数でない数のフレーム／今のフレームより前のフレームへの移動（逆向きの goto） |
 | `Sound` | 8 | `__as3_construct_Sound`: 資産の口（FlashEnvironment.Assets）が未設定のときの、派生のクラスの構築<br>`load`: 2 回目の load・埋込みの音の load（load(null) を含む。Ruffle は Error #2037）／progress・id3・ioError のリスナー（Runtime に型が無い）／url が null・data を持つ要求／音の口（FlashEnvironment.Audio）が未設定か、口に無い URL（Flash は ioError）<br>`play`: 繰返しが 65535 を超える（Ruffle は u16 へ切り詰める）／読み込んでいない音（資産の口に無い派生のクラス・URL を読んでいない Sound）の play（Ruffle は読込みまで待つ）／音の口（FlashEnvironment.Audio）か時計の口（FlashEnvironment.Timer）が未設定 |
-| `DisplayObject` | 7 | `mouseX`: twips の差が int32 の範囲を超える位置／拡大・回転のある物か z を書いた物（自分か親）の局所マウス<br>`mouseY`: twips の差が int32 の範囲を超える位置／拡大・回転のある物か z を書いた物（自分か親）の局所マウス<br>`x（書込み）`: NaN・無限大・twips が int32 の範囲を超える値の書込み<br>`y（書込み）`: NaN・無限大・twips が int32 の範囲を超える値の書込み<br>`z（書込み）`: NaN・無限大・\|v × 20\| が int32 を超える値の書込み |
 | `AsString` | 6 | `replace`: RegExp のパターンで、照合に参加しない捕捉のグループのある一致／RegExp のパターンのうち、受理しない形のパターン・フラグ（設計 §4.6 の一覧）／U+0000 を含む文字列の RegExp の置換／関数の置換<br>`split`: RegExp の区切りで、照合に参加しない捕捉のグループのある一致／RegExp の区切りのうち、受理しない形のパターン・フラグ（設計 §4.6 の一覧） |
 | `SharedObject` | 6 | `flush`: 対にならないサロゲートを含む文字列（値・名前）／直列化の規則を置いていない値（String・Number・Boolean・null・undefined・Array・Object のほか、穴か名前の付いたプロパティを持つ Array、循環）<br>`getLocal`: "/" のほかの localPath（null を含む）／secure が true／保存の口（FlashEnvironment.Save）が未設定のとき／英数字と _ のほかの文字を含む名前・null の名前 |
 | `XMLList` | 5 | `CallNamed`: valueOf のほかの宣言のない名前の呼出し（プロトタイプの関数・長さ 1 の列の要素の呼出し）<br>`GetIndex`: 0 以上の整数の数のほかの添字（E4X の名前の [[Get]]）<br>`GetNamed`: 添字の形の名前・*（XMLList の [[Get]]）<br>`child`: 文字列でない名前・添字・*・@ で始まる名前<br>`toString`: 複雑な内容（要素を 2 つ以上含む列・子に要素を持つ要素 1 つ。toXMLString の書式） |

@@ -1,6 +1,6 @@
 namespace As3Transpiler.Runtime;
 
-// flash.display の表示リストの構造（親子・stage・座標・行列）と表示リストの合成（DisplayComposition）。当たり判定・寸法はホスト（段2・段3）。
+// flash.display の表示リストの構造（親子・stage・座標・行列・寸法）と表示リストの合成（DisplayComposition）。当たり判定はホスト（段2・段3）。
 // 規則の根拠は ActionScript 3.0 Reference と、補助に Ruffle f442d833（各メンバーのコメント）。描画・scaleX・z・合成の規則は
 // Godot での起動の設計 §4.4 の表。
 //
@@ -115,20 +115,43 @@ public abstract partial class DisplayObject : EventDispatcher, IBitmapDrawable, 
         }
     }
 
-    // 寸法は中身の境界（描画の内容）から決まる。ホストが要る。
-    [As3Stub("DisplayObject.width: 中身の境界から決まる（ホスト）")]
+    // 寸法。原作が通るのは、子の無い Sprite の読取り（Scroll_Bar.as:185・Kamaitati.as:63-64）と、AS3 が作った TextField の書込み
+    // （CodeWindow.as:107-108 を含む 22 か所）・書いた後の読取り（MesDialog.as:222・:290）だけ（plan の記録の節「Task 2: 幅と高さ」）。
+    // 根拠は ActionScript 3.0 Reference の DisplayObject.width・height（「Except for TextField and Video objects, a display object with no
+    // content (such as an empty sprite) has a width of 0, even if you try to set width to a different value」）と Ruffle f442d833:
+    //   読取り core/src/display_object.rs:1712-1714・:1760-1762（局所の境界の幅）← :1409-1432 bounds_with_transform（自分の中身の境界と
+    //          子の境界の和）。中身も子も無い容器の境界は無効の矩形（movie_clip.rs:2665-2671 の unwrap_or_default → swf/src/types/
+    //          rectangle.rs:84-89・:183-187）で、行列で写しても無効のまま（render/src/matrix.rs:229-232）、幅は 0（rectangle.rs:41-43）。
+    //          Runtime の容器は graphics を持たない（原作は graphics を使わない）。
+    //   書込み core/src/avm2/globals/flash/display/display_object.rs:210-225・:105-120（負・NaN は捨てる）→ core/src/display_object.rs:
+    //          1720-1756（TextField でない物は、境界から拡大を決める）。
+    //   TextField は枠を直接持つ（Text.cs の TextField）。
+    // avmplus は表示物を持たない（Flash Player の側）。
     public double width
     {
-        get => throw new AsNotImplementedException("DisplayObject.width");
-        set => throw new AsNotImplementedException("DisplayObject.width");
+        [As3PartialStub("子のある DisplayObjectContainer・Bitmap・タイムラインの図形の寸法")]
+        [As3PartialStub("拡大・回転のある TextField・z を書いた TextField の寸法")]
+        get => ScriptSize(horizontal: true);
+        [As3PartialStub("TextField でない物への寸法の書込み（境界から拡大を決める）")]
+        [As3PartialStub("負・NaN・twips が int32 の範囲を超える寸法の書込み")]
+        set => SetScriptSize(value, horizontal: true);
     }
 
-    [As3Stub("DisplayObject.height: 中身の境界から決まる（ホスト）")]
     public double height
     {
-        get => throw new AsNotImplementedException("DisplayObject.height");
-        set => throw new AsNotImplementedException("DisplayObject.height");
+        [As3PartialStub("子のある DisplayObjectContainer・Bitmap・タイムラインの図形の寸法")]
+        [As3PartialStub("拡大・回転のある TextField・z を書いた TextField の寸法")]
+        get => ScriptSize(horizontal: false);
+        [As3PartialStub("TextField でない物への寸法の書込み（境界から拡大を決める）")]
+        [As3PartialStub("負・NaN・twips が int32 の範囲を超える寸法の書込み")]
+        set => SetScriptSize(value, horizontal: false);
     }
+
+    private protected virtual double ScriptSize(bool horizontal) =>
+        throw new AsNotImplementedException("子のある DisplayObjectContainer・Bitmap・タイムラインの図形の寸法");
+
+    private protected virtual void SetScriptSize(double value, bool horizontal) =>
+        throw new AsNotImplementedException("TextField でない物への寸法の書込み（境界から拡大を決める）");
 
     // 原作は読込み画面のバー（Main.as:229-239・:1812 `loading.load_bar.scaleX`）で読み書きする。Ruffle の格納（設計 §4.4）: 行列から
     // 百分率 √(a² + b²) × 100 と回転 atan2(b, a)（度）を一度だけ取り込み、読みは百分率 ÷ 100。書きは百分率 = 値 × 100 を持ち（NaN も）、
@@ -223,6 +246,9 @@ public abstract partial class DisplayObjectContainer : InteractiveObject
 
     // ホスト用: 子の列（奥から手前）。
     public IReadOnlyList<DisplayObject> __as3_children => _children;
+
+    // 子の無い容器の寸法は 0（行列・z によらない。DisplayObject.width のコメント）。
+    private protected override double ScriptSize(bool horizontal) => _children.Count == 0 ? 0 : base.ScriptSize(horizontal);
 
     [As3PartialStub("Stage を子にする追加（IllegalOperationError #3783）")]
     public DisplayObject addChild(DisplayObject child) => Insert(child, _children.Count);
@@ -366,7 +392,7 @@ internal readonly record struct RenderMatrix(float A, float B, float C, float D,
     }
 
     // render/src/matrix.rs:301-313 round_to_i32: 有限で 2^31 未満は偶数丸め（下は飽和）、2^31 以上は i32::MIN、NaN・無限大は 0。
-    private static int RoundToI32(float value)
+    internal static int RoundToI32(float value)
     {
         if (!float.IsFinite(value)) return 0;
         if (value >= 2147483648f) return int.MinValue;
@@ -591,7 +617,8 @@ public static class DisplayComposition
         }
     }
 
-    // TextField の文字は描かず、文字の一覧へ入れる（ホストが上に描く。設計 §4.4）。タイムラインの DefineEditText の書式と枠を使う。
+    // TextField の文字は描かず、文字の一覧へ入れる（ホストが上に描く。設計 §4.4）。タイムラインの DefineEditText の書式と、TextField の枠
+    // （置いたときは DefineEditText の枠。width・height の書込みで変わる）を使う。
     private static void RenderText(Canvas canvas, TextField field, RenderMatrix matrix)
     {
         if (field.background || field.border) throw new AsNotImplementedException("background・border のある TextField の合成");
@@ -604,7 +631,7 @@ public static class DisplayComposition
         if (field.__as3_defaultTextFormat is not null || field.textColor != 0 || field.displayAsPassword)
             throw new AsNotImplementedException("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字の合成");
         if (matrix is not { A: 1, B: 0, C: 0, D: 1 }) throw new AsNotImplementedException("拡大・回転のある TextField の文字の合成");
-        var bounds = character.Bounds;
+        var bounds = field.__as3_bounds;
         canvas.Texts.Add(new ComposedText((matrix.Tx + (double)bounds.XMin) / 20, (matrix.Ty + (double)bounds.YMin) / 20,
             ((double)bounds.XMax - bounds.XMin) / 20, ((double)bounds.YMax - bounds.YMin) / 20, field.text, character.FontId,
             character.FontHeightTwips / 20.0, character.ColorArgb, character.Align, character.LeadingTwips / 20.0, character.WordWrap, character.Multiline));

@@ -104,7 +104,7 @@ public sealed record TimelineEditTextCharacter(int Id, TwipsRect Bounds, int Fon
 
     internal override DisplayObject Create(FlashEnvironment environment)
     {
-        var field = new TextField(environment);
+        var field = new TextField(environment) { __as3_bounds = Bounds };
         if (InitialText is { } text)
         {
             if (Html && !EmptyParagraph.IsMatch(text)) throw new AsNotImplementedException($"空の段落でない HTML の初期テキスト（DefineEditText {Id}）");

@@ -124,6 +124,22 @@ public sealed class DisplayCompositionTests
         Assert.Equal(new ComposedText(100, 24.05, 276.95, 108.95, "3690372/3681000", 6, 12, 0xFF0000FF, 0, 2, WordWrap: false, Multiline: false), text);
     }
 
+    // タイムラインの TextField の枠は DefineEditText の枠（Ruffle edit_text.rs:2648-2678 の枠。文字の一覧の枠と同じ値）。width・height の
+    // 書込みは右・下の辺を動かし、文字の一覧の枠も変わる。
+    [Fact]
+    public void タイムラインのTextFieldの寸法はDefineEditTextの枠で書込みは文字の一覧の枠を変える()
+    {
+        var (_, doc) = Start(SwfTimeline.Symbol("Main", Classes)!);
+        var field = doc.load_size!;
+        Assert.Equal((276.95, 108.95), (field.width, field.height));   // 枠 (−40, 5499, −40, 2139)
+        field.width = 300.5;
+        field.height = 20;
+        field.text = "1/2";
+        var text = Assert.Single(DisplayComposition.ComposeStageWithTexts(doc.stage!, 480, 360, 0x222222).Texts);
+        Assert.Equal((100d, 24.05, 300.5, 20d), (text.X, text.Y, text.Width, text.Height));
+        Assert.Equal((300.5, 20d), (field.width, field.height));
+    }
+
     // 原作が書くのは text だけ。AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField は、一覧の
     // 書式（タイムラインの DefineEditText）と違う見た目になるので部分の印。
     [Fact]

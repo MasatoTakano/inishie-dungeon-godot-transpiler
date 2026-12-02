@@ -320,6 +320,64 @@ public sealed class DisplayListTests
         Assert.Null(new Bitmap(environment).bitmapData);
     }
 
+    // ---- 寸法（width・height）
+    // ActionScript 3.0 Reference の DisplayObject.width: 「Except for TextField and Video objects, a display object with no content (such as
+    // an empty sprite) has a width of 0」。Ruffle f442d833: 読取りは局所の境界の幅（core/src/display_object.rs:1712-1714・:1760-1762）で、
+    // 中身も子も無い物の境界は無効の矩形（movie_clip.rs:2665-2671 → swf/src/types/rectangle.rs:84-89・:183-187）、行列で写しても無効のまま
+    // （render/src/matrix.rs:229-232）、幅は 0（rectangle.rs:41-43）。原作は Scroll_Bar.as:185（子の無い Effect）・Kamaitati.as:63-64
+    // （動的な受け手の Chara。z を書く）。
+    [Fact]
+    public void 子の無いSpriteの幅と高さは位置とzによらず0()
+    {
+        var environment = new FlashEnvironment();
+        var empty = new Sprite(environment) { x = 3, y = 4 };
+        Assert.Equal((0d, 0d), (empty.width, empty.height));
+        var lifted = new Sprite(environment) { z = -3 };
+        Assert.Equal(0d, AsOps.Get(lifted, "width"));
+        Assert.Equal(0d, AsOps.Get(lifted, "height"));
+        Assert.Equal(0d, new MovieClip(environment).height);
+    }
+
+    // TextField は枠を持つ（Ruffle core/src/display_object/edit_text.rs:2648-2678: 読みは行列で写した枠の幅、書きは右・下の辺を
+    // 左・上の辺 + Twips::from_pixels(値)〔swf/src/types/twips.rs:102-104 の零方向の切捨て〕）。AS3 が作った物の枠は (0, 0)-(100, 100)
+    // （core/src/avm2/globals/flash/text/text_field.rs:24 → edit_text.rs:363-394）。原作は CodeWindow.as:107-108 ほか 11 か所で書き、
+    // MesDialog.as:222・:290 で書いた後に読む。
+    [Fact]
+    public void AS3が作ったTextFieldの幅と高さは枠を読み書きし既定は100()
+    {
+        var field = new TextField(new FlashEnvironment()) { x = 51, y = 63 };
+        Assert.Equal((100d, 100d), (field.width, field.height));
+        field.width = 114;
+        field.height = 21;
+        Assert.Equal((114d, 21d), (field.width, field.height));
+        field.width = 10.26;   // 205.2 twips → 205
+        Assert.Equal(10.25, field.width);
+        AsOps.Set(field, "width", 340d);
+        Assert.Equal(340d, AsOps.Get(field, "width"));
+        Assert.Equal((51d, 63d, 21d), (field.x, field.y, field.height));
+    }
+
+    // 原作が通らない形は部分の印: 子のある容器・Bitmap の寸法（子の境界の和）、TextField でない物への書込み（境界から拡大を決める:
+    // core/src/display_object.rs:1720-1756）、負・NaN の書込み（Ruffle は捨てる: core/src/avm2/globals/flash/display/display_object.rs:210-225）、
+    // 拡大・z のある TextField の読取り。
+    [Fact]
+    public void 寸法の対象外の形は明示的に失敗する()
+    {
+        var environment = new FlashEnvironment();
+        var holder = new Sprite(environment);
+        holder.addChild(new Sprite(environment));
+        Assert.Throws<AsNotImplementedException>(() => holder.width);
+        Assert.Throws<AsNotImplementedException>(() => new Bitmap(environment).height);
+        Assert.Throws<AsNotImplementedException>(() => new Sprite(environment).width = 10);
+        var field = new TextField(environment);
+        Assert.Throws<AsNotImplementedException>(() => field.width = -1);
+        Assert.Throws<AsNotImplementedException>(() => field.height = double.NaN);
+        Assert.Equal((100d, 100d), (field.width, field.height));
+        field.scaleX = 2;
+        Assert.Throws<AsNotImplementedException>(() => field.width);
+        Assert.Throws<AsNotImplementedException>(() => new TextField(environment) { z = 1 }.height);
+    }
+
     // MovieClip は dynamic（宣言のない名前を実体ごとに持てる。原作の `loading.load_bar`）。
     [Fact]
     public void MovieClipは宣言のない名前を実体ごとに持つ()
