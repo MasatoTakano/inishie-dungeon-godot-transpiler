@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.Loader;
 using As3Transpiler.Host;
@@ -9,8 +10,8 @@ namespace As3Transpiler.GodotHost;
 // 機械変換の生成物（原作の全クラス）を Godot で動かすホスト（Godot での起動の設計 §6・plan の Task 7）。Flash Player の役（文書クラスの構築・
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
-// 文字・カーソル・止まった所）、音（GodotAudio）、保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録
-// （--record。PlayRecord）。
+// 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る）、音（GodotAudio）、
+// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -24,6 +25,11 @@ public partial class HostMain : Control
     private FlashHost _host = null!;
     private PlayRecord? _record;
     private HostTick _tick = null!;
+    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」。--interpolate=off なら null）と、描画ごとの選び方・最後の Tick・Texture へ写した絵。
+    private DisplayInterpolation? _interpolation;
+    private DisplayPacing _pacing = null!;
+    private TickOutput? _last;
+    private ComposedStage? _shown;
     private GodotAudio _audio = null!;
     private TextureRect _screen = null!;
     private TextLayer _textLayer = null!;
@@ -87,6 +93,15 @@ public partial class HostMain : Control
             ? $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）→ {fontName}（{fontPath}）"
             : $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）の {fontName} が見つからない（Godot の SystemFont の既定のフォントで描く）");
 
+        // 表示の補間は記録の口（Host）と HostTick へ渡す。リフレッシュレートは起動のときに 1 回読む（取れなければ -1 で、60Hz とみなす）。
+        _interpolation = _args.Interpolate ? new DisplayInterpolation(Log) : null;
+        float refreshRate = DisplayServer.ScreenGetRefreshRate();
+        _pacing = new DisplayPacing(refreshRate);
+        string rate = refreshRate > 0 ? refreshRate.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "取れない（60 Hz とみなす）";
+        Log(_interpolation is null
+            ? $"[起動] 表示の補間 なし（--interpolate=off）・リフレッシュレート {rate}"
+            : $"[起動] 表示の補間 あり・リフレッシュレート {rate}（Tick の後の最初の {_pacing.IntermediateDraws} 回の描画は中間の絵）");
+
         BuildScreen();
 
         FlashHost? host = null;
@@ -102,9 +117,10 @@ public partial class HostMain : Control
             Audio = schedule,
             // 入力欄の Copy・Cut は OS のクリップボードへも写す（Host の値は Host が持つ。plan「実機プレイで B10 まで」の Task 6）。
             ClipboardWritten = DisplayServer.ClipboardSet,
+            DrawRecorder = _interpolation,
         });
         _host = host;
-        _tick = new HostTick(host, schedule, Log);
+        _tick = new HostTick(host, schedule, Log, _interpolation);
         _host.LoadDocument(main);
         Log($"[起動] 文書クラス {main.FullName}・種 {seed}・起動の時刻 {startTime}・保存 {saveDir}・"
             + (_args.QuitAt is int quitAt ? $"--quit-at={quitAt}" : "自動で終えない") + (_args.ShotAt is int shotAt ? $"・--shot-at={shotAt}" : "")
@@ -204,7 +220,8 @@ public partial class HostMain : Control
         }
     }
 
-    // 1 フレーム: 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成）→ 音の再生 → カーソル → 画面 → 写し → 終わり。
+    // 1 フレーム: 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成 → 中間の絵）→ 音の再生 → カーソル → 文字 → 写し →
+    // 終わり。画素の Texture は描画（_Process）で写す。
     private void Step()
     {
         int frame = _host.Frame + 1;
@@ -231,19 +248,34 @@ public partial class HostMain : Control
             _cursor = tick.Cursor;
             Input.SetDefaultCursorShape(Enum.Parse<Input.CursorShape>(tick.Cursor));
         }
-        StageOutput.ToRgba8(tick.Stage.Pixels, _rgba);
-        _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
-        _texture.Update(_image);
         _textLayer.SetTexts(tick.Stage.Texts);
-        if (_args.ShotAt == tick.Frame) Shot(tick.Frame, tick.Stage.Texts);
+        if (_args.ShotAt == tick.Frame) Shot(tick.Frame, tick.Stage);
+        _last = tick;
+        _pacing.Tick();
     }
 
-    // 合成の画素を PNG に書く（Godot の描画を通さない。文字は入らないので、文字の一覧をログに書く）。
-    private void Shot(int frame, IReadOnlyList<ComposedText> texts)
+    // 描画の 1 回（その前の物理の後）: 最後の Tick の今の絵か中間の絵を選び（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）、前に写した
+    // 絵と違う物のときだけ Texture へ写す（補わない Tick は中間の絵が今の絵と同じ物で、1 回）。
+    public override void _Process(double delta)
+    {
+        if (_last is not { } tick) return;
+        var picture = _pacing.Draw() ? tick.Intermediate ?? tick.Stage : tick.Stage;
+        if (ReferenceEquals(picture, _shown)) return;
+        _shown = picture;
+        StageOutput.ToRgba8(picture.Pixels, _rgba);
+        _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
+        _texture.Update(_image);
+    }
+
+    // 今の絵の合成の画素を PNG に書く（Godot の描画を通さない。中間の絵でない。文字は入らないので、文字の一覧をログに書く）。
+    private void Shot(int frame, ComposedStage stage)
     {
         string path = ProjectSettings.GlobalizePath(_args.ShotPath ?? $"user://shot-F{frame}.png");
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var error = Image.CreateFromData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba).SavePng(path);
+        var rgba = new byte[_rgba.Length];
+        StageOutput.ToRgba8(stage.Pixels, rgba);
+        var texts = stage.Texts;
+        var error = Image.CreateFromData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, rgba).SavePng(path);
         if (error != Error.Ok) throw new IOException($"写しを書けません（{error}）: {path}");
         Log($"[写し] F{frame} {path}（画素だけ。文字 {texts.Count} 個）");
         foreach (var text in texts)
@@ -270,10 +302,12 @@ public partial class HostMain : Control
         BeginShutdown(0);
     }
 
-    // 終わり: 記録に end（最後に回したフレーム。止まったときは止まったフレーム）→ 音を止める → 待ってから quit（AGENTS.md「検証コマンド」）。
+    // 終わり: 表示の補間の数え（plan「GodotHost の 60fps 表示」§2 の 8）→ 記録に end（最後に回したフレーム。止まったときは止まったフレーム）→
+    // 音を止める → 待ってから quit（AGENTS.md「検証コマンド」）。
     private void BeginShutdown(int code)
     {
         if (_state is RunState.Stopping or RunState.Quit) return;
+        if (_interpolation is not null) Log(_interpolation.Summary());
         _record?.End(_host.Frame);
         _exitCode = code;
         _audio.StopAll();

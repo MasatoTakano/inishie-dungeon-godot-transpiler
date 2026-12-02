@@ -101,13 +101,14 @@ public sealed class GodotHostLogicTests
 
     // ---- コマンドライン
 
+    // 表示の補間は既定であり、--interpolate=off で切る（plan「GodotHost の 60fps 表示」§2 の 8）。
     [Fact]
-    public void 引数は6つの形だけを読みエンジンの引数は読まない()
+    public void 引数は7つの形だけを読みエンジンの引数は読まない()
     {
         string record = TempDirectory();   // 無いディレクトリ
-        var args = HostArgs.Parse(["--headless", "--path", "x", "--quit-after", "9", "--quit-at=400", "--shot-at=300", @"--shot-path=C:\t\a.png", "--seed=7", "--save-dir=D", "--record=" + record]);
-        Assert.Equal(new HostArgs(400, 300, @"C:\t\a.png", 7u, "D", record), args);
-        Assert.Equal(new HostArgs(null, null, null, null, null, null), HostArgs.Parse(["--headless"]));
+        var args = HostArgs.Parse(["--headless", "--path", "x", "--quit-after", "9", "--quit-at=400", "--shot-at=300", @"--shot-path=C:\t\a.png", "--seed=7", "--save-dir=D", "--record=" + record, "--interpolate=off"]);
+        Assert.Equal(new HostArgs(400, 300, @"C:\t\a.png", 7u, "D", record, Interpolate: false), args);
+        Assert.Equal(new HostArgs(null, null, null, null, null, null, Interpolate: true), HostArgs.Parse(["--headless"]));
     }
 
     // --record=D は無いか空のディレクトリ（中身があれば起動の誤り: plan「実機プレイで B10 まで」§3）。
@@ -142,6 +143,8 @@ public sealed class GodotHostLogicTests
     [InlineData("--shot-path=a.png")]
     [InlineData("--save-dir=")]
     [InlineData("--record=")]
+    [InlineData("--interpolate=on")]
+    [InlineData("--interpolate=")]
     public void 誤った引数は止める(string arg)
     {
         Assert.Throws<ArgumentException>(() => HostArgs.Parse([arg]));
@@ -445,6 +448,85 @@ public sealed class GodotHostLogicTests
         Assert.Contains("stage.quality が low でない合成", stop.Message);
         string[] expected = [.. StageReport.ErrorLines(1, host.UncaughtErrors.Single()), "[trace] F1 構築の前半"];
         Assert.Equal(expected, logs);
+    }
+
+    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」）の小さい場面: 不透明な背景を 1 Tick に 2px ずつ横へ送って、画面の画像へ全体を覆って写す
+    // （区切り。原作 PlayScreen.as:1469 の形）。補間ありなら記録の口を付けて HostTick へも渡す（HostMain と同じ）。
+    private static (HostTick Tick, FlashHost Host, BitmapData Screen, BitmapData Back) Scrolling(DisplayInterpolation? interpolation)
+    {
+        var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
+        var environment = host.Environment;
+        environment.Stage.quality = StageQuality.LOW;
+        var screen = new BitmapData(environment, 48, 36, false, 0);
+        var back = new BitmapData(environment, 128, 36, false, 0);
+        for (int y = 0; y < back.height; y++)
+            for (int x = 0; x < back.width; x++)
+                back.setPixel(x, y, (uint)(x * 2) << 16 | (uint)(y * 7) << 8 | (uint)((x * 5 + y * 3) & 0xFF));
+        environment.Stage.addChild(new Bitmap(environment, screen));
+        environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
+            screen.copyPixels(back, new Rectangle(host.Frame * 2, 0, screen.width, screen.height), new Point(0, 0))));
+        return (new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), _ => { }, interpolation), host, screen, back);
+    }
+
+    [Fact]
+    public void 補間ありは今の絵と中間の絵を返し補間なしは記録の口を付けず中間の絵を作らない()
+    {
+        var interpolation = new DisplayInterpolation(null);
+        var (on, onHost, screen, back) = Scrolling(interpolation);
+        var (off, offHost, _, _) = Scrolling(null);
+        Assert.Null(offHost.Environment.DrawRecorder);
+        for (int frame = 1; frame <= 3; frame++)
+        {
+            var with = on.Run([]);
+            var without = off.Run([]);
+            // 今の絵は補間の有無で変わらない。補間なしは中間の絵が無い。
+            Assert.Equal(without.Stage.Pixels, with.Stage.Pixels);
+            Assert.Null(without.Intermediate);
+            // 1 回目は記録する画像が無く（前の合成が無い）、2 回目は前の手順が無いので、中間の絵は今の絵と同じ物。3 回目から補う。
+            if (frame < 3) Assert.Same(with.Stage, with.Intermediate);
+        }
+        var fourth = on.Run([]);
+        // 前の原点 6（F3）と今の 8（F4）の中間の 7 で、同じ copyPixels を直接描いた絵。
+        var direct = new BitmapData(onHost.Environment, screen.width, screen.height, false, 0);
+        direct.copyPixels(back, new Rectangle(7, 0, screen.width, screen.height), new Point(0, 0));
+        Assert.Equal(onHost.Compose(new Dictionary<BitmapData, uint[]> { [screen] = direct.Surface.Pixels }).Pixels, fourth.Intermediate!.Pixels);
+        Assert.NotEqual(fourth.Stage.Pixels, fourth.Intermediate.Pixels);
+        Assert.Equal(2, interpolation.Count(InterpolationOutcome.Interpolated));
+        Assert.Equal(2, interpolation.Count(InterpolationOutcome.NoProcedure));
+    }
+
+    // ---- 表示の選び方（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）
+
+    // draws は Tick の後の描画の並び（I は中間の絵、S は今の絵）。その後に今の絵がもう 1 回続くことも見る。
+    [Theory]
+    [InlineData(60.0, 1, "IS")]
+    [InlineData(59.94, 1, "IS")]      // Windows の Godot は分数で返す（設計 §6）。整数の Hz へ丸めてから割る
+    [InlineData(120.0, 2, "IISS")]
+    [InlineData(144.0, 2, "IISSS")]   // 1 Tick に 4.8 回の描画。⌊144 ÷ 60⌋ = 2
+    [InlineData(30.0, 0, "S")]
+    [InlineData(-1.0, 1, "IS")]       // 取れない（Godot は -1 を返す）→ 60Hz とみなす
+    [InlineData(0.0, 1, "IS")]
+    public void Tickの後の描画の最初のリフレッシュレート割る60回は中間の絵で残りは今の絵(double refreshRate, int intermediateDraws, string draws)
+    {
+        var pacing = new DisplayPacing(refreshRate);
+        Assert.Equal(intermediateDraws, pacing.IntermediateDraws);
+        for (int tick = 0; tick < 2; tick++)
+        {
+            pacing.Tick();
+            Assert.Equal(draws + "S", string.Concat(Enumerable.Range(0, draws.Length + 1).Select(_ => pacing.Draw() ? 'I' : 'S')));
+        }
+    }
+
+    [Fact]
+    public void 描画の前にTickが2回あれば後のTickから数える()
+    {
+        var pacing = new DisplayPacing(60);
+        pacing.Tick();
+        Assert.True(pacing.Draw());
+        pacing.Tick();
+        pacing.Tick();
+        Assert.True(pacing.Draw());
+        Assert.False(pacing.Draw());
     }
 
     // ---- 入力の列（InputQueue）

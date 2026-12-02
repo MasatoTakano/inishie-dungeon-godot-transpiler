@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace As3Transpiler.GodotHost;
 
-// GodotHost のコマンドライン（Godot の OS.GetCmdlineArgs と GetCmdlineUserArgs を連結したもの。エンジンの引数も混ざるので、下の 6 つの
+// GodotHost のコマンドライン（Godot の OS.GetCmdlineArgs と GetCmdlineUserArgs を連結したもの。エンジンの引数も混ざるので、下の 7 つの
 // 形のほかは読まない。Godot に依らない）。
 //   --quit-at=N    フレーム N（RunFrame の番号。1 始まり）を終えたら、音を止めてから自前で終える（AGENTS.md「検証コマンド」。--quit-after で
 //                  代えない）。止まった（未実装か AS3 でない例外）ときは、N を待たずに終了コード 1 で終える。
@@ -11,13 +11,15 @@ namespace As3Transpiler.GodotHost;
 //   --seed=N       Math.random の種（1〜4294967295。既定は起動の時刻: 設計 §4.2 の R4。0 は Runtime の部分の印）。
 //   --save-dir=D   SharedObject の保存の場所（既定 user://save）。
 //   --record=D     遊びの記録の場所（PlayRecord。plan「実機プレイで B10 まで」§3）。無いか空のディレクトリ（中身があれば誤り）。
-public sealed record HostArgs(int? QuitAt, int? ShotAt, string? ShotPath, uint? Seed, string? SaveDir, string? Record)
+//   --interpolate=off  表示の補間（設計 §6「表示の補間（GodotHost の分）」）を切る（記録の口を付けない）。既定は補間あり。off のほかの値は誤り。
+public sealed record HostArgs(int? QuitAt, int? ShotAt, string? ShotPath, uint? Seed, string? SaveDir, string? Record, bool Interpolate = true)
 {
     public static HostArgs Parse(IEnumerable<string> args)
     {
         int? quitAt = null, shotAt = null;
         string? shotPath = null, saveDir = null, record = null;
         uint? seed = null;
+        bool interpolate = true;
         foreach (string arg in args)
         {
             if (Value(arg, "--quit-at=") is { } quit) quitAt = Frame(arg, quit);
@@ -28,13 +30,14 @@ public sealed record HostArgs(int? QuitAt, int? ShotAt, string? ShotPath, uint? 
                 record = place.Length == 0 ? throw Error(arg, "場所が空です")
                     : Directory.Exists(place) && Directory.EnumerateFileSystemEntries(place).Any() ? throw Error(arg, "中身のあるディレクトリです（無いか空のディレクトリを指定してください）")
                     : place;
+            else if (Value(arg, "--interpolate=") is { } mode) interpolate = mode == "off" ? false : throw Error(arg, "off だけを指定できます（既定は補間あり）");
             else if (Value(arg, "--seed=") is { } text)
                 seed = uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out uint value) && value > 0
                     ? value : throw Error(arg, "種は 1〜4294967295 の整数です");
         }
         if (shotPath is not null && shotAt is null) throw Error("--shot-path", "--shot-at=N と一緒に指定してください");
         if (shotAt > quitAt) throw Error("--shot-at", $"--quit-at={quitAt} より後のフレームは写せません");
-        return new HostArgs(quitAt, shotAt, shotPath, seed, saveDir, record);
+        return new HostArgs(quitAt, shotAt, shotPath, seed, saveDir, record, interpolate);
     }
 
     // 起動の時刻から種を決める（1〜4294967295。0 にしない）。
