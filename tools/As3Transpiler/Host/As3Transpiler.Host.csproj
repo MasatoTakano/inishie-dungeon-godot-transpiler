@@ -8,6 +8,8 @@
     <RootNamespace>As3Transpiler.Host</RootNamespace>
     <AssemblyName>As3Transpiler.Host</AssemblyName>
     <DefaultItemExcludes>$(DefaultItemExcludes);Run/**</DefaultItemExcludes>
+    <!-- 構成によらず最適化する。Godot は Debug の構成の DLL を読み、最適化なしだと表示の補間の突き合わせがエフェクトの多い場面で 30Hz の予算を超える（B30 plan Task 1）。 -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Runtime/As3Transpiler.Runtime.csproj" />

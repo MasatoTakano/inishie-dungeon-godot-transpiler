@@ -77,6 +77,15 @@ public sealed class ProjectLayoutTests
         var debuggable = typeof(AsOps).Assembly.GetCustomAttribute<System.Diagnostics.DebuggableAttribute>();
         Assert.False(debuggable?.IsJITOptimizerDisabled ?? false);
     }
+
+    // Host も構成によらず最適化してビルドする（B30 plan Task 1）。Godot は Debug の構成の DLL を読み、最適化なしの Host は
+    // 表示の補間の突き合わせがエフェクトの多い場面で 1 Tick 100 ms を超え、30Hz の予算（33 ms）を超える。
+    [Fact]
+    public void HostはJITの最適化を切らずにビルドされる()
+    {
+        var debuggable = typeof(As3Transpiler.Host.FlashHost).Assembly.GetCustomAttribute<System.Diagnostics.DebuggableAttribute>();
+        Assert.False(debuggable?.IsJITOptimizerDisabled ?? false);
+    }
 }
 
 [CollectionDefinition(Name)]
