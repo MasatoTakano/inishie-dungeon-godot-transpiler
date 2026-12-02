@@ -353,7 +353,7 @@ public sealed class TextInputTests
         Assert.Throws<AsNotImplementedException>(() => host.RunFrame([Key(37, ctrl: true)]));
     }
 
-    // Ctrl+A・C・X・V（:1761-1789）。クリップボードは Host の値（FlashEnvironment.Clipboard。GodotHost が Ctrl+V のときに OS から読んで
+    // Ctrl+A・C・X・V（:1761-1789）。クリップボードは Host の値（FlashEnvironment.Clipboard。GodotHost が貼り付け先のある Ctrl+V のときに OS から読んで
     // ClipboardInput で入れる）。Copy・Cut は範囲があり displayAsPassword でない欄だけで、Host へ知らせる（GodotHost が OS へ写す）。
     // Paste は空でないときだけ（ui.rs:117-120 clipboard_available）で、字の入力と同じ（改行を除き restrict で直し入る数で切る。通る字が無ければ
     // 範囲を消す）。編集できない欄は Cut・Paste をしない（events.rs:489-500 is_edit_input）。

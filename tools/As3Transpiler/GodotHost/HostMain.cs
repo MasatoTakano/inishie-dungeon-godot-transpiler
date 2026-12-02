@@ -180,9 +180,11 @@ public partial class HostMain : Control
                 _inputs.Button(_view, button.Position.X, button.Position.Y, button.Pressed);
                 break;
             case InputEventKey key:
-                // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。貼り付けのキーの
-                // ときだけ OS のクリップボードを読む。
-                _inputs.Key(key.Keycode.ToString(), key.Pressed, (uint)key.Unicode, key.AltPressed, key.CtrlPressed, key.ShiftPressed, DisplayServer.ClipboardGet);
+                // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。OS のクリップボードを
+                // 読むのは、貼り付けのキーで、貼り付け先があるときだけ（今のフォーカスが編集できる欄。直前の RunFrame の後の状態）。
+                bool pasteTarget = _host.Environment.Stage.focus is TextField { type: TextFieldType.INPUT };
+                _inputs.Key(key.Keycode.ToString(), key.Pressed, (uint)key.Unicode, key.AltPressed, key.CtrlPressed, key.ShiftPressed, pasteTarget,
+                    DisplayServer.ClipboardGet);
                 break;
         }
     }
