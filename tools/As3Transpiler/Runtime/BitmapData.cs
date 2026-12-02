@@ -480,8 +480,8 @@ public static class BitmapPixels
     }
 
     // Ruffle render/src/bitmap.rs:619-674 clamp_with_intersection（self は先の全体、other は元の全体）。両方を自分の点の座標へ移して交わらせ、
-    // さらに (0, 0, size) と交わらせて戻す。空なら両方とも空。
-    internal static (PixelRegion Dest, PixelRegion Source) ClampWithIntersection(int destWidth, int destHeight, (long X, long Y) destPoint,
+    // さらに (0, 0, size) と交わらせて戻す。空なら両方とも空。Host の補間は、alpha の画像の無い copyPixels が先へ実際に書く範囲（Dest）で区切りを決める。
+    public static (PixelRegion Dest, PixelRegion Source) ClampWithIntersection(int destWidth, int destHeight, (long X, long Y) destPoint,
         int sourceWidth, int sourceHeight, (long X, long Y) sourcePoint, (long Width, long Height) size)
     {
         static (long, long, long, long) Intersect((long X0, long Y0, long X1, long Y1) r1, (long X0, long Y0, long X1, long Y1) r2)

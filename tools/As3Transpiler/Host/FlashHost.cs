@@ -27,6 +27,8 @@ public sealed class FlashHostOptions
     public Action<string>? Trace { get; init; }
     // 入力欄の Copy・Cut がクリップボードを書いたとき（FlashEnvironment.ClipboardWritten。GodotHost が OS のクリップボードへ写す）。
     public Action<string>? ClipboardWritten { get; init; }
+    // 描画の記録の口（FlashEnvironment.DrawRecorder。表示の補間 DisplayInterpolation。無ければ渡さない）。
+    public IFlashDrawRecorder? DrawRecorder { get; init; }
 }
 
 // 1 フレームの結果。
@@ -56,6 +58,7 @@ public sealed class FlashHost
             Movie = options.Movie,
             RecordsEnabled = options.KeepRecords,
             ClipboardWritten = options.ClipboardWritten,
+            DrawRecorder = options.DrawRecorder,
         };
         // getTimer はフレームから（R4: int(フレーム × 1000 / フレームレート)）。
         Environment.Timer = () => (int)(Frame * 1000L / options.FrameRate);
@@ -128,7 +131,11 @@ public sealed class FlashHost
     }
 
     // 画面の画素（乗算済み ARGB。行優先。StageWidth × StageHeight）。表示リストの合成は Runtime の DisplayComposition（plan の Task 4）。
-    public uint[] CaptureScreen() => DisplayComposition.ComposeStage(Environment.Stage, _options.StageWidth, _options.StageHeight, _options.BackgroundRgb);
+    public uint[] CaptureScreen() => Compose().Pixels;
+
+    // 画面の合成（画素・文字・表示した画像）。replacements は表示の補間の中間の絵（設計 §6「表示の補間」）。
+    public ComposedStage Compose(IReadOnlyDictionary<BitmapData, uint[]>? replacements = null) =>
+        DisplayComposition.ComposeStageWithTexts(Environment.Stage, _options.StageWidth, _options.StageHeight, _options.BackgroundRgb, replacements);
 
     private void Deliver(HostInput input)
     {

@@ -26,7 +26,7 @@
 | `diagnose.py`・`GeneratedAll/` | 全ソースの生成・1 回のビルド・進捗表。全ファイルの生成物の置き場（`*.g.cs` と `outside-closure.txt` は git で追跡しない。追跡するのは csproj と `.gitignore`） |
 | `regenerate.py`・`Generated/` | 追跡生成物 `MTrandom.g.cs` と、fresh 再生成との一致の確認 |
 | `usage_survey.py` | 原作の使用の集計（Flash・組込みの型とメンバー、NodeID ほか）。出力は `docs/superpowers/references/2026-11-30-as3-usage-survey.md`・`.json` |
-| `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約） |
+| `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）・表示の補間（`DisplayInterpolation.cs`。描画の記録の口で中間の絵を描き直す）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約） |
 | `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
 | `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.6.3 .NET で動かすホスト（「GodotHost（Godot）」） |
 | `tests/` | xUnit（`As3Transpiler.Tests.csproj`）と Python のテスト（`test_diagnose.py`・`test_regenerate.py`・`test_source_fixes.py`・`test_godot_host_assets.py`）。`tests/diagnose/` は `diagnose.py` の小コーパスと期待ファイル |
@@ -124,7 +124,7 @@ frontend の全ソースの AST から、Flash・組込みの型ごとのメン�
 
 ```powershell
 py tools/As3Transpiler/diagnose.py                                  # GeneratedAll/ の生成物（追跡しない）を作る
-dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--start-time <ミリ秒>] [--save-dir <dir>] [--log <ファイル>]
+dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--start-time <ミリ秒>] [--save-dir <dir>] [--log <ファイル>] [--interpolate]
 ```
 
 全ファイルの生成物の `Main` を、Host（原作の資産 `ffdec_export/assets`・データ `data/`・保存はメモリ〔新規開始〕か `--save-dir` のファイル・音は要求の記録〔`RecordingAudio`。BGM の `./bgm/` は `bgm/` の mp3 へ解決する。再生の終わり〔SOUND_COMPLETE〕は Runtime が音の長さとフレームから決める〕）で、台本の入力を配りながら N フレーム（既定は台本の `end N`〔無ければ最後の入力のフレーム〕と 300 の大きい方）回し、止まった所（例外・原作の行・フレーム）と表示リストを書く（リスナーの中の AS3 の Error は止まらずに記録されるが、同じく原作の位置と Runtime の位置を書く）。各フレームの後に GodotHost と同じく画面を合成し（`HeadlessRunner` の `compose`）、合成の中の未実装も止まりにする。`--start-time` は起動の時刻（1970-01-01 UTC からのミリ秒）で、今の時刻（`new Date()`）は、これ + `getTimer`（無ければ `new Date()` は未実装で止まる）。終了コードは、最後まで回った 0、止まった 1、生成物が無い・引数の誤り 2。台本の形は `Host/Headless.cs` の先頭（1 行に「フレーム 命令 [引数…]」。命令は move・down・up・enter・leave・key・keyup・activate・deactivate・clipboard。キーは `key keyCode [charCode] [alt] [ctrl] [shift]` で、修飾の旗は語があれば真。`clipboard [中身]` は OS のクリップボードの中身〔GodotHost が貼り付け先のある Ctrl+V のときに読んだ値。UTF-8 の百分率の符号で、空なら語を書かない〕で、入力欄の貼り付けがこの値を使う。終わりは `end N` の 1 行で、フレームを前に置かない）。
@@ -137,6 +137,8 @@ dotnet run --project tools/As3Transpiler/Host/Run -- --script D\inputs.txt --see
 ```
 
 同じ `FlashHost`・データと保存の口・合成で、時計・今の時刻・SOUND_COMPLETE はフレームから決まるので、GodotHost と同じフレームに同じ所で止まる（GodotHost の側の音の口・カーソル・`TextLayer` の例外は再生に出ない）。
+
+`--interpolate` は表示の補間（`Host/DisplayInterpolation.cs`。[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6「表示の補間」）を付け、各フレームの合成の後に中間の絵も作り、検算が合う・合わないの変わったフレーム（`[補間] F<N> 検算が合わない`・`検算が合う`）と、終わりに数え（補った Tick・今の絵で代えた Tick の数〔手順なし・原点の跳び・検算〕と補間の 1 Tick の平均の時間）を書く。
 
 台本は `Host/Run/scripts/` に置く。`g3-town.txt`（種 1・メモリの保存）は G3 の経路（タイトル → 新規開始 → B1F → 上り階段 → 街 → NPC と話す）で、最後まで回り（終了 0）、捕まえられなかった AS3 の Error が 0 件、F704 に B1F・F906 に街の `mapload` の trace が出る。会話の窓は PlayScreen の画像に描かれ、表示リストと記録には出ない。
 

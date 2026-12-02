@@ -87,11 +87,13 @@ public sealed record HostStop(int Frame, string Kind, string Message, IReadOnlyL
 public sealed record HeadlessReport(int FramesRun, HostStop? Stop, IReadOnlyList<FlashUncaughtError> UncaughtErrors);
 
 // 台本でヘッドレスに回す（テストとコマンドラインが使う）。止まったら、そこで終える（Host は止まったまま）。compose なら、GodotHost と同じく
-// 各フレームの後に画面を合成し（FlashHost.CaptureScreen。GodotHost の HostTick と同じ DisplayComposition）、合成の中の未実装も止まりにする
-// （遊びの記録の再生が GodotHost と同じ所で止まる: plan「実機プレイで B10 まで」§6 の Task 1 の差）。
+// 各フレームの後に画面を合成し（FlashHost.Compose。GodotHost の HostTick と同じ DisplayComposition）、合成の中の未実装も止まりにする
+// （遊びの記録の再生が GodotHost と同じ所で止まる: plan「実機プレイで B10 まで」§6 の Task 1 の差）。interpolation（記録の口として Host に付けた物）が
+// あれば、合成の後に中間の絵も作る（設計 §6「表示の補間」）。
 public static class HeadlessRunner
 {
-    public static HeadlessReport Run(FlashHost host, HeadlessScript script, int? untilFrame = null, Action<string>? log = null, bool compose = false)
+    public static HeadlessReport Run(FlashHost host, HeadlessScript script, int? untilFrame = null, Action<string>? log = null, bool compose = false,
+        DisplayInterpolation? interpolation = null)
     {
         int last = untilFrame ?? script.EndFrame;
         int errorsBefore = host.UncaughtErrors.Count;
@@ -111,7 +113,11 @@ public static class HeadlessRunner
                     log?.Invoke($"      Runtime の位置: {string.Join(" ← ", where.RuntimeFrames.Take(4))}");
                 }
                 foreach (string line in result.Traces) log?.Invoke($"[trace] F{frame} {line}");
-                if (compose) host.CaptureScreen();
+                if (compose)
+                {
+                    var current = host.Compose();
+                    interpolation?.EndTick(frame, current, host.Compose);
+                }
             }
             catch (Exception exception)
             {
