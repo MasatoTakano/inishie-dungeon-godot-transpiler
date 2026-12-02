@@ -258,6 +258,23 @@ public sealed class HostPortTests
         Assert.Contains("AsFunction", log[at + 2]);
     }
 
+    // 生成物の null の受け手への呼出し（C# の NullReferenceException を TypeError #1009 に包む）でも、位置は投げた所の原作の行を指す
+    // （包んだ AsError は投げていないのでスタックトレースを持たない。遊びの記録 20261202-131339 の F565 で位置が空だった）。
+    [Fact]
+    public void 台本の記録はnullの受け手のTypeErrorの位置を投げた所の原作の行で書く()
+    {
+        var host = new FlashHost(new FlashHostOptions());
+        host.Environment.Stage.addEventListener(Event.ENTER_FRAME, NullReceiverProbe.Listener());
+        var log = new List<string>();
+        var report = HeadlessRunner.Run(host, HeadlessScript.Parse("end 1"), log: log.Add);
+        var error = Assert.Single(report.UncaughtErrors);
+        Assert.Equal(("TypeError", 1009), (error.Error.name, error.Error.errorID));
+        int at = log.FindIndex(line => line.StartsWith("[AS3 の Error] F1 ", StringComparison.Ordinal));
+        Assert.True(at >= 0, string.Join(" / ", log));
+        Assert.Equal($"      原作の位置（内→外）: {NullReceiverProbe.As3Frames}", log[at + 1]);
+        Assert.StartsWith("      Runtime の位置: AsString.substr AsString.cs:", log[at + 2]);
+    }
+
     private sealed class NoAssets : IFlashAssets
     {
         public BitmapAsset? Bitmap(string className) => null;

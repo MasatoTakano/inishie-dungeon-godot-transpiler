@@ -185,13 +185,15 @@ public sealed class FlashEnvironment
     internal bool ReportUncaught(Exception exception, string context)
     {
         if (UncaughtError is null || !AsError.TryWrap(exception, out var error)) return false;
-        UncaughtError(new FlashUncaughtError(error, context));
+        UncaughtError(new FlashUncaughtError(error, context, exception));
         return true;
     }
 }
 
-// 捕まえられなかった AS3 の Error（Context は Ruffle の uncaught_error の付記に当たる、どこで起きたかの文）。
-public sealed record FlashUncaughtError(AsError Error, string Context);
+// 捕まえられなかった AS3 の Error（Context は Ruffle の uncaught_error の付記に当たる、どこで起きたかの文）。Thrown は投げられた例外
+// そのもの（スタックトレースが投げた所を指す）。C# の実行時の例外を AsError.TryWrap が包んだときの Error は、投げていないのでスタック
+// トレースを持たない（ホストは位置を Thrown から読む）。
+public sealed record FlashUncaughtError(AsError Error, string Context, Exception Thrown);
 
 // 資産の口（設計 §4.5）。クラス名は AS3 の単純名（`img_title`・`Snd34`・`door_mc`）。供給は段2・段3のホスト。
 public interface IFlashAssets

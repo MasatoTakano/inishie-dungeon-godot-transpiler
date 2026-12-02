@@ -98,8 +98,9 @@ public static class HeadlessRunner
                 var result = host.RunFrame(script.InputsAt(frame));
                 foreach (var error in result.UncaughtErrors)
                 {
-                    // 止まらないが、止まりと同じく原作の位置と Runtime の位置を書く（Task 6 が次に直す所を記録から決める）。
-                    var where = Describe(frame, error.Error);
+                    // 止まらないが、止まりと同じく原作の位置と Runtime の位置を書く（Task 6 が次に直す所を記録から決める）。位置は投げられた
+                    // 例外から読む（包んだ Error は投げていないのでスタックトレースを持たない: FlashUncaughtError）。
+                    var where = Describe(frame, error.Thrown);
                     log?.Invoke($"[AS3 の Error] F{frame} {error.Context}: {error.Error.name} #{error.Error.errorID} {error.Error.message}");
                     log?.Invoke($"      原作の位置（内→外）: {string.Join(" ← ", where.As3Frames.Take(12))}");
                     log?.Invoke($"      Runtime の位置: {string.Join(" ← ", where.RuntimeFrames.Take(4))}");

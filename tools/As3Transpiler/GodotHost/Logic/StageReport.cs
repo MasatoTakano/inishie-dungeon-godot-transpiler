@@ -28,8 +28,18 @@ public static class StageReport
         $"      Runtime の位置: {string.Join(" ← ", stop.RuntimeFrames.Take(4))}",
     ];
 
-    public static string Error(int frame, FlashUncaughtError error) =>
-        $"[AS3 の Error] F{frame} {error.Context}: {error.Error.name} #{error.Error.errorID} {error.Error.message}";
+    // 捕まえられなかった AS3 の Error（止まらない）。止まりと同じく原作の位置と Runtime の位置を書く（Host の HeadlessRunner と同じ形。
+    // 位置は投げられた例外から読む: FlashUncaughtError）。
+    public static IReadOnlyList<string> ErrorLines(int frame, FlashUncaughtError error)
+    {
+        var where = HeadlessRunner.Describe(frame, error.Thrown);
+        return
+        [
+            $"[AS3 の Error] F{frame} {error.Context}: {error.Error.name} #{error.Error.errorID} {error.Error.message}",
+            $"      原作の位置（内→外）: {string.Join(" ← ", where.As3Frames.Take(12))}",
+            $"      Runtime の位置: {string.Join(" ← ", where.RuntimeFrames.Take(4))}",
+        ];
+    }
 
     private static string Name(DisplayObject node) => node.GetType().Name + (node.__as3_timelineName is { } name ? $"({name})" : "");
 }

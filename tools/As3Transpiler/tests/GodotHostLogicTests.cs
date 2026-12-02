@@ -397,7 +397,8 @@ public sealed class GodotHostLogicTests
             throw new AsArgumentError("Error #2025: x", 2025);
         }));
         var first = tick.Run([]);
-        Assert.Equal(new[] { StageReport.Error(1, host.UncaughtErrors.Single()), "[trace] F1 x", "[画面] F1 Sprite" }, logs);
+        string[] expected = [.. StageReport.ErrorLines(1, host.UncaughtErrors.Single()), "[trace] F1 x", "[画面] F1 Sprite"];
+        Assert.Equal(expected, logs);
         Assert.Equal(1, first.Frame);
         Assert.Equal("PointingHand", first.Cursor);
         Assert.Equal(Enumerable.Repeat(0xFF222222u, StageView.Width * StageView.Height), first.Stage.Pixels);
@@ -406,7 +407,24 @@ public sealed class GodotHostLogicTests
         // 表示リストが変わらなければ書かない。
         var second = tick.Run([]);
         Assert.Equal(2, second.Frame);
-        Assert.Equal(3, logs.Count);
+        Assert.Equal(expected.Length, logs.Count);
+    }
+
+    // 捕まえられなかった AS3 の Error は、Host のヘッドレスの実行と同じく原作の位置と Runtime の位置も書く。生成物の null の受け手への呼出し
+    // （C# の NullReferenceException を TypeError #1009 に包む）でも、位置は投げた所の原作の行を指す（遊びの記録 20261202-131339 の F565）。
+    [Fact]
+    public void 毎TickのErrorの行は投げた所の原作の位置とRuntimeの位置を書く()
+    {
+        var logs = new List<string>();
+        var host = new FlashHost(new FlashHostOptions());
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        host.Environment.Stage.quality = StageQuality.LOW;
+        host.Environment.Stage.addEventListener(Event.ENTER_FRAME, NullReceiverProbe.Listener());
+        tick.Run([]);
+        Assert.True(logs.Count >= 3, string.Join(" / ", logs));
+        Assert.Equal("[AS3 の Error] F1 Error dispatching event \"enterFrame\": TypeError #1009 Error #1009: Cannot access a property or method of a null object reference.", logs[0]);
+        Assert.Equal($"      原作の位置（内→外）: {NullReceiverProbe.As3Frames}", logs[1]);
+        Assert.StartsWith("      Runtime の位置: AsString.substr AsString.cs:", logs[2]);
     }
 
     // 合成は stage.quality が low のときだけ実装してある（Runtime の部分の印。原作は Main.as:212 で最初のフレームの構築の中で low にする）。
@@ -425,7 +443,8 @@ public sealed class GodotHostLogicTests
         }));
         var stop = Assert.Throws<AsNotImplementedException>(() => tick.Run([]));
         Assert.Contains("stage.quality が low でない合成", stop.Message);
-        Assert.Equal(new[] { StageReport.Error(1, host.UncaughtErrors.Single()), "[trace] F1 構築の前半" }, logs);
+        string[] expected = [.. StageReport.ErrorLines(1, host.UncaughtErrors.Single()), "[trace] F1 構築の前半"];
+        Assert.Equal(expected, logs);
     }
 
     // ---- 入力の列（InputQueue）

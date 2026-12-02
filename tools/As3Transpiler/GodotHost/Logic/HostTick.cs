@@ -9,7 +9,7 @@ public sealed class HostTick(FlashHost host, AudioSchedule audio, Action<string>
 {
     private string _summary = "";
 
-    // 溜めた入力で RunFrame（入力 → 完了 → 段 → SOUND_COMPLETE）→ そのフレームの捕まえられなかった AS3 の Error と trace をログへ → 音の口の
+    // 溜めた入力で RunFrame（入力 → 完了 → 段 → SOUND_COMPLETE）→ そのフレームの捕まえられなかった AS3 の Error（位置も）と trace をログへ → 音の口の
     // 更新（Runtime が SOUND_COMPLETE を配ったのと同じフレームで、口の再生を止める: AudioSchedule）→ カーソル → 表示リストの上の 2 段
     // （変わったとき）をログへ → 合成。止まった（未実装か AS3 でない例外）ときは例外が外へ出る（HostMain が止まった所にする）。
     // 合成は stage.quality が low のときだけ実装してある（Runtime の部分の印。原作は Main.as:212 で最初のフレームの構築の中で low にする）。
@@ -17,7 +17,8 @@ public sealed class HostTick(FlashHost host, AudioSchedule audio, Action<string>
     public TickOutput Run(IReadOnlyList<HostInput> inputs)
     {
         var result = host.RunFrame(inputs);
-        foreach (var error in result.UncaughtErrors) log(StageReport.Error(result.Frame, error));
+        foreach (var error in result.UncaughtErrors)
+            foreach (string line in StageReport.ErrorLines(result.Frame, error)) log(line);
         foreach (string line in result.Traces) log($"[trace] F{result.Frame} {line}");
         var sound = audio.Update();
         var stage = host.Environment.Stage;
