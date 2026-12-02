@@ -154,3 +154,29 @@ intent AccessClass.as:439
 根拠: ユーザーの決定（2026-12-02「意図差分で直す」）: gamestart は quest が "" のときも初期値を入れる（行の数は変えない）
 - if(this.main.mso.data.quest == undefined)
 + if(this.main.mso.data.quest == undefined || this.main.mso.data.quest == "")
+
+# アカウントの意図差分（plan docs/superpowers/plans/2026-12-02-as3-transpiler-play-b10.md の決定 P4・§4 の Task 5 の表）。原作の疑似サーバ
+# （newloaderCompleteFunc）は logout・login・regist・newpass・loginlog を扱わず、最後の枝の accessError が Main.as:1264 の param2.substr で
+# TypeError #1009 になる（error は送られない）。保存（mso）に acc_id・acc_pass（今のアカウント）と st_*（ログアウトしたアカウントの退避。1 件）を足す。
+# 失敗は疑似サーバの中で窓に出す（Main.accessError の同じ要求の枝 Main.as:1429-1443 と同じ errorSet と loading_flag。後片づけは名前の無いモードの
+# accessEnd: Main.as:1162-1258 のどの枝にも当たらず、accessList.shift・myAccess.remove・null だけ。accessError の最後の accessRemove の
+# loadStop〔AccessClass.as:1772-1775〕は、読み込んでいない this.loader の close で invalid stream error になる）。窓の文は FontClass の字
+# （FontClass.as:63-76。無い字は飛ばす）で、errorSet は "," で行を分ける（LoginWindow.as:482）。
+intent AccessClass.as:368
+根拠: ユーザーの決定（2026-12-02 P4。記録の無い保存は、データの有無によらず ID testid・パスワード testPass の登録済み〔原作のオフライン版は誰でも登録済みの扱い〕。ゲストになるのはログアウトしたときだけ）: acc_id が無ければ（undefined。ログアウトの後の "" は別）testid・testPass を入れ（flush しない。次の書出しで残る）、inishieFirst.xml の regularflag（"1" に固定。Main.as:790-797）を acc_id が "" なら "" にする
+- xmlF.seed = seedAC;
++ xmlF.seed = seedAC; if(this.main.mso.data.acc_id == undefined) { this.main.mso.data.acc_id = "testid"; this.main.mso.data.acc_pass = "testPass"; } xmlF.regularflag = this.main.mso.data.acc_id == "" ? "" : "1";
+
+intent AccessClass.as:396
+根拠: ユーザーの決定（2026-12-02 P4）: charamake の応答の id・pass（Main.as:1109-1118 が save_data へ書く）を、毎回の testID・testPass でなく今のアカウント（ゲストなら ""）にする
+- this.loader.data.id = "testID";
+- this.loader.data.pass = "testPass";
++ this.loader.data.id = this.main.mso.data.acc_id;
++ this.loader.data.pass = this.main.mso.data.acc_pass;
+
+intent AccessClass.as:1184
+根拠: ユーザーの決定（2026-12-02 P4。plan §4 の Task 5 の表）: logout は今のデータと記録を st_* へ退避してゲストの保存にする（応答は無し: Main.as:1048-1062 の DataLoad は空のデータ）。login は st_id・st_pass と合えば退避を戻す（ゲストのデータは捨てる。応答は Main.as:1063-1096 が読む値で wait=-1）。regist はゲストで退避が無いときだけ登録する（Main.as:1038-1047 が読む id・pass・loginkey）。newpass は今のパスワードと合えば変える（Main.as:1097-1104 が読む id・pass）。loginlog は空の一覧（LoginlogWindow.as:127-138）。失敗は窓の errorSet（文言はかなと英語〔language_no 1〕）。ほかの要求は原作のまま trace と accessError
+- trace(inmode);
+- this.main.accessError(this.loader.data.mode,this.loader.data.error);
++ var accSO:* = this.main.mso.data; var accWin:* = null; var accMes:String = ""; if(inmode == "logout") { accSO.st_id = accSO.acc_id; accSO.st_pass = accSO.acc_pass; accSO.st_chara = accSO.chara; accSO.st_party = accSO.party; accSO.st_quest = accSO.quest; accSO.st_item = accSO.item; accSO.st_ezukan = accSO.ezukan; accSO.st_izukan = accSO.izukan; accSO.st_gift = accSO.gift; accSO.acc_id = ""; accSO.acc_pass = ""; accSO.chara = undefined; accSO.party = undefined; accSO.quest = undefined; accSO.item = undefined; accSO.ezukan = ""; accSO.izukan = ""; accSO.gift = ""; accSO.dropRandIndex = 0; this.main.mso.flush(); } else if(inmode == "login") { if(accSO.st_id && this.loader.data.id == accSO.st_id && this.loader.data.pass == accSO.st_pass) { accSO.acc_id = accSO.st_id; accSO.acc_pass = accSO.st_pass; accSO.chara = accSO.st_chara; accSO.party = accSO.st_party; accSO.quest = accSO.st_quest; accSO.item = accSO.st_item; accSO.ezukan = accSO.st_ezukan; accSO.izukan = accSO.st_izukan; accSO.gift = accSO.st_gift; accSO.st_id = ""; accSO.st_pass = ""; accSO.st_chara = ""; accSO.st_party = ""; accSO.st_quest = ""; accSO.st_item = ""; accSO.st_ezukan = ""; accSO.st_izukan = ""; accSO.st_gift = ""; this.main.mso.flush(); this.loader.data.wait = -1; this.loader.data.seed = seedAC; this.loader.data.upresettime = 0; this.loader.data.loginkey = "testLK"; this.loader.data.charaData = accSO.chara; this.loader.data.partyData = accSO.party; this.loader.data.questData = accSO.quest; this.loader.data.itemData = accSO.item; this.loader.data.ezukan = accSO.ezukan; this.loader.data.izukan = accSO.izukan; } else { accWin = this.main.myTitleScreen.loginWindow; accMes = this.main.language_no == 1 ? "Wrong ID or password." : "IDか パスワードが ちがいます"; } } else if(inmode == "regist") { if(!accSO.acc_id && !accSO.st_id) { accSO.acc_id = this.loader.data.rid; accSO.acc_pass = this.loader.data.rpass; this.main.mso.flush(); this.loader.data.id = this.loader.data.rid; this.loader.data.pass = this.loader.data.rpass; this.loader.data.loginkey = "testLK"; } else { accWin = this.main.myTitleScreen.loginWindow.registWindow; accMes = this.main.language_no == 1 ? "Only one account can be made.,Please login to the account,that was logged out." : "アカウントは 1つしか つくれません,ログアウトした アカウントに,ログインしてください"; } } else if(inmode == "newpass") { if(this.loader.data.pass == accSO.acc_pass) { accSO.acc_pass = this.loader.data.pass2; this.main.mso.flush(); this.loader.data.id = accSO.acc_id; this.loader.data.pass = this.loader.data.pass2; } else { accWin = this.main.myTitleScreen.loginWindow.passwordWindow; accMes = this.main.language_no == 1 ? "Wrong password." : "パスワードが ちがいます"; } } else if(inmode == "loginlog") { this.loader.data.loginlog = ""; }
++ if(accWin != null) { accWin.errorSet(accMes); this.main.myTitleScreen.loading_flag = false; this.main.accessEnd("",this.loader.data); } else if(inmode == "logout" || inmode == "login" || inmode == "regist" || inmode == "newpass" || inmode == "loginlog") { this.main.accessEnd(this.loader.data.mode,this.loader.data); } else { trace(inmode); this.main.accessError(this.loader.data.mode,this.loader.data.error); }

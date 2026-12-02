@@ -10,8 +10,9 @@ namespace As3Transpiler.Tests;
 // 原作の一覧を、原作の入力（ffdec_export/script/scripts）の写しへ差分の道具（source_fixes.py apply）で当て、当てた関数（原作の行のまま）を
 // 小さいクラス（関数が読むフィールドと、相手の代わりの記録係）へ入れて、fresh に解析 → 生成 → 実コンパイル → 実行する。
 // 期待値は、一覧の根拠の p-code の命令から手で計算した値。FFDec の文のままなら違う値になる（段1 plan §6 の Task 5 の未決 6 の影響の表。
-// 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）をここで確かめる。BGM の意図差分
-// （Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
+// 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
+// :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
+// 渡す値〕を表の値と比べる）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
@@ -770,6 +771,173 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- アカウントの疑似サーバ（AccessClass.as:368・:396-397・:1184-1185 の intent） ----
+        // Main の代わり: 保存（mso）・言語・タイトルの窓・accessEnd と accessError の記録。first の regularflag は Main.as:790-797 の読み方。
+        ["AccountMainProbe.as"] = """
+            package
+            {
+               public class AccountMainProbe
+               {
+                  public var mso:AccountSaveProbe;
+                  public var language_no:int;
+                  public var myTitleScreen:AccountTitleProbe;
+                  public var modes:Array;
+                  public var ends:Array;
+                  public var errors:Array;
+                  public var regular_flag:Boolean = false;
+
+                  public function AccountMainProbe(param1:int)
+                  {
+                     this.mso = new AccountSaveProbe();
+                     this.language_no = param1;
+                     this.myTitleScreen = new AccountTitleProbe();
+                     this.modes = [];
+                     this.ends = [];
+                     this.errors = [];
+                  }
+
+                  public function accessEnd(param1:String, param2:*) : void
+                  {
+                     this.modes.push(param1);
+                     this.ends.push(param2);
+                     if(param1 == "first")
+                     {
+                        if(param2.regularflag == "1")
+                        {
+                           this.regular_flag = true;
+                        }
+                        else
+                        {
+                           this.regular_flag = false;
+                        }
+                     }
+                  }
+
+                  public function accessError(param1:String, param2:String) : void
+                  {
+                     this.errors.push(param1);
+                  }
+               }
+            }
+            """,
+        // SharedObject の代わり（data と flush の回数）。
+        ["AccountSaveProbe.as"] = """
+            package
+            {
+               public class AccountSaveProbe
+               {
+                  public var data:Object;
+                  public var flushes:int = 0;
+
+                  public function AccountSaveProbe()
+                  {
+                     this.data = new Object();
+                  }
+
+                  public function flush() : void
+                  {
+                     this.flushes++;
+                  }
+               }
+            }
+            """,
+        // TitleScreen の代わり（loading_flag と、アカウントの窓 LoginWindow・その中の RegistWindow・PasswordWindow）。
+        ["AccountTitleProbe.as"] = """
+            package
+            {
+               public class AccountTitleProbe
+               {
+                  public var loading_flag:Boolean = true;
+                  public var loginWindow:AccountWindowProbe;
+
+                  public function AccountTitleProbe()
+                  {
+                     this.loginWindow = new AccountWindowProbe();
+                     this.loginWindow.registWindow = new AccountWindowProbe();
+                     this.loginWindow.passwordWindow = new AccountWindowProbe();
+                  }
+               }
+            }
+            """,
+        ["AccountWindowProbe.as"] = """
+            package
+            {
+               public class AccountWindowProbe
+               {
+                  public var messages:Array;
+                  public var registWindow:AccountWindowProbe;
+                  public var passwordWindow:AccountWindowProbe;
+
+                  public function AccountWindowProbe()
+                  {
+                     this.messages = [];
+                  }
+
+                  public function errorSet(param1:String) : *
+                  {
+                     this.messages.push(param1);
+                  }
+               }
+            }
+            """,
+        // AccessClass の代わり。complete は newloaderCompleteFunc の初めと charamake の枝（:382-425）と最後の枝（:1182-1187）、first は
+        // newFirstLCFunc の本体（:357-379）。run は access の読込みの完了（:335-345 の振り分け。param1.target.data は読んだ XML の文字列）。
+        ["AccountProbe.as"] = $$"""
+            package
+            {
+               import flash.net.*;
+
+               public class AccountProbe
+               {
+                  public var loader:URLLoader;
+                  public var main:*;
+
+                  public function AccountProbe(param1:int)
+                  {
+                     this.main = new AccountMainProbe(param1);
+                  }
+
+                  public function request(param1:String) : void
+                  {
+                     this.loader = new URLLoader();
+                     this.loader.data = new URLVariables();
+                     this.loader.data.mode = param1;
+                  }
+
+                  public function run(param1:String) : void
+                  {
+                     var _loc2_:Object = new Object();
+                     _loc2_.target = new Object();
+                     _loc2_.target.data = param1;
+                     if(this.loader.data.mode == "first")
+                     {
+                        this.first(_loc2_);
+                     }
+                     else
+                     {
+                        this.complete(_loc2_);
+                     }
+                  }
+
+                  public function avatarSetNL(param1:*, param2:*) : String
+                  {
+                     return "kNo0";
+                  }
+
+                  public function getEquip(param1:*, param2:*, param3:*, param4:*, param5:Boolean) : String
+                  {
+                     return "100,eq,," + param3 + ",0,0";
+                  }
+
+                  public function complete(param1:*) : *
+            {{Lines("AccessClass.as", 382, 425)}}
+            {{Lines("AccessClass.as", 1182, 1187)}}
+
+                  public function first(param1:*) : *
+            {{Lines("AccessClass.as", 357, 379)}}
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -947,5 +1115,202 @@ public sealed class SourceFixTests
         var kept = New("QuestProbe");
         AsOps.Set(Path3(kept, "main", "mso", "data"), "quest", "1,0/0,0");
         Assert.Equal("1,0/0,0", AsOps.Call(kept, "gamestart"));
+    }
+
+    // ---- アカウントの疑似サーバ（intent AccessClass.as:368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 §4 の Task 5 の表） ----
+
+    private static object Account(int language = 0) =>
+        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.AccountProbe", throwOnError: true)!), new FlashEnvironment { RandomSeed = 1 }, language)!;
+
+    private static void Store(object probe, params (string Name, object? Value)[] values)
+    {
+        var data = Path3(probe, "main", "mso", "data");
+        foreach (var (name, value) in values) AsOps.Set(data, name, value);
+    }
+
+    private static object? Stored(object probe, string name) => Path3(probe, "main", "mso", "data", name);
+
+    // 要求（AccessClass.access が URLVariables へ入れる名前と値）を作り、読んだ XML の完了を呼ぶ。first は原作の inishieFirst.xml（置き場から）、
+    // ほかは inishieXML.xml の代わりの空の XML（ここで通る枝は読まない）。
+    private static void Send(object probe, string mode, params (string Name, object? Value)[] request)
+    {
+        AsOps.Call(probe, "request", mode);
+        var data = Path3(probe, "loader", "data");
+        foreach (var (name, value) in request) AsOps.Set(data, name, value);
+        AsOps.Call(probe, "run", mode == "first" ? File.ReadAllText(Path.Combine(GenerationTests.Root, "data", "inishieFirst.xml")) : "<data></data>");
+    }
+
+    private static object?[] Modes(object probe) => GeneratorCorpus.Elements(Path3(probe, "main", "modes"));
+
+    private static object? Response(object probe, string name) => AsOps.Get(GeneratorCorpus.Elements(Path3(probe, "main", "ends"))[^1], name);
+
+    private static object? Flushes(object probe) => Path3(probe, "main", "mso", "flushes");
+
+    // 失敗は窓に出す: 窓の errorSet へ文言、loading_flag を false、名前の無いモードの accessEnd（Main.as:1162-1258 は何もせず myAccess を
+    // null にする）。accessError（最後の this.loader.close() が invalid stream error）は呼ばない。保存は書かない。
+    private static void AssertRefused(object probe, object? window, string message)
+    {
+        Assert.Equal(new object?[] { message }, GeneratorCorpus.Elements(AsOps.Get(window, "messages")));
+        Assert.Equal(false, Path3(probe, "main", "myTitleScreen", "loading_flag"));
+        Assert.Equal(new object?[] { "" }, Modes(probe));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(probe, "main", "errors")));
+        Assert.Equal(0d, Flushes(probe));
+    }
+
+    private static readonly string[] AccountData = { "chara", "party", "quest", "item", "ezukan", "izukan", "gift" };
+
+    [Fact]
+    public void firstは記録の無い保存をデータの有無によらずtestidにしログアウトの後はゲストのまま()
+    {
+        // 記録が無い（acc_id が undefined）: 今の保存（データあり）も空の保存（新規）も testid・testPass（ユーザーの決定 2026-12-02: 原作のオフライン版は
+        // 誰でも登録済み）。regularflag は "1"（Main.as:790-797 で regular_flag が true）。flush しない。
+        var old = Account();
+        Store(old, ("chara", "C"), ("quest", "Q"));
+        Send(old, "first");
+        Assert.Equal(("testid", "testPass", true, 0d), (Stored(old, "acc_id"), Stored(old, "acc_pass"), Path3(old, "main", "regular_flag"), Flushes(old)));
+        var fresh = Account();
+        Send(fresh, "first");
+        Assert.Equal(("testid", "testPass", true, 0d), (Stored(fresh, "acc_id"), Stored(fresh, "acc_pass"), Path3(fresh, "main", "regular_flag"), Flushes(fresh)));
+        // ログアウトの後（acc_id が ""・退避あり。データは undefined）はゲストのまま（"" は記録が無いのと違う）。
+        var guest = Account();
+        Store(guest, ("acc_id", ""), ("acc_pass", ""), ("st_id", "testid"), ("st_pass", "testPass"), ("chara", AsUndefined.Value));
+        Send(guest, "first");
+        Assert.Equal(("", "", false), (Stored(guest, "acc_id"), Stored(guest, "acc_pass"), Path3(guest, "main", "regular_flag")));
+        var member = Account();
+        Store(member, ("acc_id", "abcd"), ("acc_pass", "abcdef"));
+        Send(member, "first");
+        Assert.Equal(("abcd", "abcdef", true), (Stored(member, "acc_id"), Stored(member, "acc_pass"), Path3(member, "main", "regular_flag")));
+        Assert.Equal(new object?[] { "first" }, Modes(member));
+    }
+
+    [Fact]
+    public void charamakeの応答のidとpassは今のアカウントでゲストは空()
+    {
+        foreach (var (id, pass) in new[] { ("testid", "testPass"), ("", "") })
+        {
+            var probe = Account();
+            Store(probe, ("acc_id", id), ("acc_pass", pass));
+            Send(probe, "charamake", ("slot", 0d), ("name", "あ"), ("job", 0d), ("seed", 1d), ("index", 0d));
+            Assert.Equal((id, pass, "testLK"), (Response(probe, "id"), Response(probe, "pass"), Response(probe, "loginkey")));
+            Assert.Equal(new object?[] { "charamake" }, Modes(probe));
+        }
+        // 空の保存からの新規開始（first → charamake）は testid・testPass。
+        var fresh = Account();
+        Send(fresh, "first");
+        Send(fresh, "charamake", ("slot", 0d), ("name", "あ"), ("job", 0d), ("seed", 1d), ("index", 0d));
+        Assert.Equal(("testid", "testPass"), (Response(fresh, "id"), Response(fresh, "pass")));
+        Assert.Equal(new object?[] { "first", "charamake" }, Modes(fresh));
+    }
+
+    [Fact]
+    public void logoutは今のデータと記録を退避してゲストの保存にしloginで元に戻す()
+    {
+        var probe = Account();
+        Store(probe, ("acc_id", "testid"), ("acc_pass", "testPass"), ("chara", "C"), ("party", "P"), ("quest", "Q"), ("item", "I"),
+            ("ezukan", "E"), ("izukan", "Z"), ("gift", "G"), ("dropRandIndex", 5d));
+        Send(probe, "logout", ("account", "null<>testid<>testPass"));
+        // 退避（st_*）と、ゲストの保存: データ 4 つは undefined（gamestart の初期化は quest が undefined のとき: AccessClass.as:439）、図鑑と gift は ""。
+        Assert.Equal(new object?[] { "testid", "testPass", "C", "P", "Q", "I", "E", "Z", "G" },
+            new[] { "id", "pass" }.Concat(AccountData).Select(name => Stored(probe, "st_" + name)).ToArray());
+        Assert.Equal(new object?[] { "", "", AsUndefined.Value, AsUndefined.Value, AsUndefined.Value, AsUndefined.Value, "", "", "", 0d },
+            new[] { "acc_id", "acc_pass" }.Concat(AccountData).Append("dropRandIndex").Select(name => Stored(probe, name)).ToArray());
+        // 応答は無し（Main.as:1048-1062 の DataLoad は既定の空のデータ）。
+        Assert.Equal((AsUndefined.Value, AsUndefined.Value, 1d), (Response(probe, "charaData"), Response(probe, "questData"), Flushes(probe)));
+        Assert.Equal(new object?[] { "logout" }, Modes(probe));
+
+        // ゲストのデータは捨てて、退避を戻す。応答は Main.as:1063-1096 が読む値（wait は -1: 0 以上だと順番待ち）。
+        Store(probe, ("chara", "guest"));
+        Send(probe, "login", ("account", "null<><>"), ("id", "testid"), ("pass", "testPass"));
+        Assert.Equal(new object?[] { "testid", "testPass", "C", "P", "Q", "I", "E", "Z", "G" },
+            new[] { "acc_id", "acc_pass" }.Concat(AccountData).Select(name => Stored(probe, name)).ToArray());
+        Assert.All(new[] { "id", "pass" }.Concat(AccountData), name => Assert.Equal("", Stored(probe, "st_" + name)));
+        Assert.Equal(new object?[] { -1d, 0d, "testid", "testPass", "testLK", "C", "P", "Q", "I", "E", "Z", 200d, 100d },
+            new[] { "wait", "upresettime", "id", "pass", "loginkey", "charaData", "partyData", "questData", "itemData", "ezukan", "izukan", "playcount", "counttime" }
+                .Select(name => Response(probe, name)).ToArray());
+        Assert.IsType<double>(Response(probe, "seed"));
+        // 成功では窓に触れない（loading_flag は Main.accessEnd の reSet が下ろす: TitleScreen.as:2552-2560）。
+        Assert.Equal((2d, true), (Flushes(probe), Path3(probe, "main", "myTitleScreen", "loading_flag")));
+        Assert.Equal(new object?[] { "logout", "login" }, Modes(probe));
+    }
+
+    [Fact]
+    public void loginはIDかパスワードが退避と違えば窓に出して保存を変えない()
+    {
+        foreach (var (language, id, pass, message) in new[]
+                 {
+                     (0, "testid", "wrongPass", "IDか パスワードが ちがいます"), (1, "abcd", "testPass", "Wrong ID or password."),
+                 })
+        {
+            var probe = Account(language);
+            Store(probe, ("acc_id", ""), ("st_id", "testid"), ("st_pass", "testPass"), ("st_chara", "C"));
+            Send(probe, "login", ("id", id), ("pass", pass));
+            AssertRefused(probe, Path3(probe, "main", "myTitleScreen", "loginWindow"), message);
+            Assert.Equal(("", "testid", "C"), (Stored(probe, "acc_id"), Stored(probe, "st_id"), Stored(probe, "st_chara")));
+        }
+        // 退避が無い（空の ID の入力でも入れない）。
+        var empty = Account();
+        Store(empty, ("acc_id", ""), ("st_id", ""), ("st_pass", ""));
+        Send(empty, "login", ("id", ""), ("pass", ""));
+        AssertRefused(empty, Path3(empty, "main", "myTitleScreen", "loginWindow"), "IDか パスワードが ちがいます");
+    }
+
+    [Fact]
+    public void registはゲストで退避が無ければ登録し退避があれば窓に出して断る()
+    {
+        // 応答は Main.as:1038-1047 が読む id・pass・loginkey。ゲストのデータはそのまま。
+        var probe = Account();
+        Store(probe, ("acc_id", ""), ("acc_pass", ""), ("chara", "C"));
+        Send(probe, "regist", ("rid", "abcd"), ("rpass", "abcdef"));
+        Assert.Equal(("abcd", "abcdef", "C", 1d), (Stored(probe, "acc_id"), Stored(probe, "acc_pass"), Stored(probe, "chara"), Flushes(probe)));
+        Assert.Equal(("abcd", "abcdef", "testLK"), (Response(probe, "id"), Response(probe, "pass"), Response(probe, "loginkey")));
+        Assert.Equal(new object?[] { "regist" }, Modes(probe));
+        // 退避がある（アカウントは 1 つ）: 退避を消さない。
+        foreach (var (language, message) in new[]
+                 {
+                     (0, "アカウントは 1つしか つくれません,ログアウトした アカウントに,ログインしてください"),
+                     (1, "Only one account can be made.,Please login to the account,that was logged out."),
+                 })
+        {
+            var refused = Account(language);
+            Store(refused, ("acc_id", ""), ("st_id", "testid"), ("st_pass", "testPass"));
+            Send(refused, "regist", ("rid", "abcd"), ("rpass", "abcdef"));
+            AssertRefused(refused, Path3(refused, "main", "myTitleScreen", "loginWindow", "registWindow"), message);
+            Assert.Equal(("", "testid", "testPass"), (Stored(refused, "acc_id"), Stored(refused, "st_id"), Stored(refused, "st_pass")));
+        }
+    }
+
+    [Fact]
+    public void newpassは今のパスワードが合えば変え違えば窓に出す()
+    {
+        // 応答は Main.as:1097-1104 が保存する id・pass（新しいパスワード）。
+        var probe = Account();
+        Store(probe, ("acc_id", "testid"), ("acc_pass", "testPass"));
+        Send(probe, "newpass", ("pass", "testPass"), ("pass2", "newPass1"));
+        Assert.Equal(("testid", "newPass1", 1d), (Stored(probe, "acc_id"), Stored(probe, "acc_pass"), Flushes(probe)));
+        Assert.Equal(("testid", "newPass1"), (Response(probe, "id"), Response(probe, "pass")));
+        Assert.Equal(new object?[] { "newpass" }, Modes(probe));
+        foreach (var (language, message) in new[] { (0, "パスワードが ちがいます"), (1, "Wrong password.") })
+        {
+            var refused = Account(language);
+            Store(refused, ("acc_id", "testid"), ("acc_pass", "testPass"));
+            Send(refused, "newpass", ("pass", "wrongPass"), ("pass2", "newPass1"));
+            AssertRefused(refused, Path3(refused, "main", "myTitleScreen", "loginWindow", "passwordWindow"), message);
+            Assert.Equal("testPass", Stored(refused, "acc_pass"));
+        }
+    }
+
+    [Fact]
+    public void loginlogは空の一覧を返しほかの要求は今のままaccessErrorへ行く()
+    {
+        // LoginlogWindow.as:127-138 の loadEnd("") は空の一覧。
+        var probe = Account();
+        Send(probe, "loginlog", ("account", "x"));
+        Assert.Equal(("", 0d), (Response(probe, "loginlog"), Flushes(probe)));
+        Assert.Equal(new object?[] { "loginlog" }, Modes(probe));
+        // 疑似サーバが扱わない要求（first2 ほか）は原作のまま accessError。
+        var other = Account();
+        Send(other, "first2");
+        Assert.Equal(new object?[] { "first2" }, GeneratorCorpus.Elements(Path3(other, "main", "errors")));
+        Assert.Empty(Modes(other));
     }
 }

@@ -6,7 +6,7 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `32027dee666eb20bb504c0d83373fb7aaf28c8f7179b78c61d2542b7184e618d` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `fa63bc95a3793e1984c7e67c54c0dba32823124115649987af86e631f02b0d09` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `cecf4e0d645e9928da2bd74063812dcefaaf494957b2340fe778975b50955a0e` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `2f1681c0a5a74a511bf43cc382b9cbfab70d379ffdf1491099e8b3976a8c821b` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `1bf57dc494c3c05a1786ca56aeae86e913a16d50232fd8fb5013e61cea0442a1` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `ff5e0832b4d0847f17a2476ce65ad900a2514e78980f6e9ea76b834d24a0db69` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -171,6 +171,9 @@ Runtime の未実装の印は 15 個（11 型）。印の付いたメンバー�
 | `fix` | `Summon.as` | 325-326 |
 | `intent` | `Sounds.as` | 619-624 |
 | `intent` | `AccessClass.as` | 439 |
+| `intent` | `AccessClass.as` | 368 |
+| `intent` | `AccessClass.as` | 396-397 |
+| `intent` | `AccessClass.as` | 1184-1185 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 
