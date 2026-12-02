@@ -211,6 +211,33 @@ public sealed class HostPortTests
         Assert.Contains(log, line => line.Contains("[止]") && line.Contains("F8"));
     }
 
+    // キーの行は key keyCode [charCode] [alt] [ctrl] [shift]（keyup も同じ。修飾の旗は語があれば真: plan「実機プレイで B10 まで」§3）。
+    // 原作は Main.as:458 で altKey を読む。
+    [Fact]
+    public void 台本のキーの行は修飾の旗の語を読む()
+    {
+        var script = HeadlessScript.Parse("""
+            1 key 38 alt
+            1 key 38 0 ctrl shift
+            1 keyup 18 alt ctrl shift
+            1 key 65 97
+            1 keyup 0 shift alt
+            """);
+        Assert.Equal(new HostInput[]
+        {
+            new KeyInput(true, 38, 0, true, false, false),
+            new KeyInput(true, 38, 0, false, true, true),
+            new KeyInput(false, 18, 0, true, true, true),
+            new KeyInput(true, 65, 97),
+            new KeyInput(false, 0, 0, true, false, true),
+        }, script.InputsAt(1));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 key 38 meta"));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 key 38 alt 0"));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 key 38 0 0"));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 keyup alt"));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 key"));
+    }
+
     // リスナーの中の AS3 の Error は止まらずに記録される（設計 §4.1）ので、台本の記録に、止まりと同じく原作の位置と Runtime の位置を書く
     // （Task 6: 次に直す所を記録から決めるため）。
     [Fact]

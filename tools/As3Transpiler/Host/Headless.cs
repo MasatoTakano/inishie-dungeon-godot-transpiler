@@ -5,8 +5,9 @@ using As3Transpiler.Runtime;
 namespace As3Transpiler.Host;
 
 // ヘッドレスの台本（入力の列。plan §3 の契約 1）。1 行に「フレーム 命令 [引数…]」（`#` から行末はコメント）。フレームは RunFrame の
-// 番号（1 始まり）で、そのフレームの Idle の段で行の順に配る。命令: move x y・down・up・enter・leave・key keyCode [charCode]・
-// keyup keyCode [charCode]・activate・deactivate。`end N` は N フレームまで回す（無ければ最後の入力のフレーム）。
+// 番号（1 始まり）で、そのフレームの Idle の段で行の順に配る。命令: move x y・down・up・enter・leave・key keyCode [charCode] [alt] [ctrl]
+// [shift]・keyup（key と同じ）・activate・deactivate。キーの修飾の旗は語があれば真（GodotHost の遊びの記録の行: plan「実機プレイで B10 まで」
+// §3）。`end N` は N フレームまで回す（無ければ最後の入力のフレーム）。
 // 座標とフレームは、生成物の状態（階段・NPC の位置）を読んで決めた値を書く（設計 §7。台本が状態を読む命令は持たない）。
 public sealed class HeadlessScript
 {
@@ -39,6 +40,14 @@ public sealed class HeadlessScript
             FormatException Error(string message) => new($"台本の {lineNumber} 行: {message}（{rawLine.Trim()}）");
             int Number(int index) => index < words.Length && int.TryParse(words[index], NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
                 ? value : throw Error($"{index + 1} 語目が整数でありません");
+            // keyCode の後は、整数なら charCode、残りは修飾の旗の語（alt・ctrl・shift）。
+            KeyInput Key(bool down)
+            {
+                int flags = words.Length > 3 && int.TryParse(words[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out _) ? 4 : 3;
+                var names = words[flags..];
+                if (names.Any(name => name is not ("alt" or "ctrl" or "shift"))) throw Error("キーの修飾の旗は alt・ctrl・shift");
+                return new KeyInput(down, (uint)Number(2), flags == 4 ? (uint)Number(3) : 0, names.Contains("alt"), names.Contains("ctrl"), names.Contains("shift"));
+            }
             if (words[0] == "end")
             {
                 if (words.Length != 2) throw Error("end は「end フレーム」");
@@ -54,8 +63,8 @@ public sealed class HeadlessScript
                 "up" when words.Length == 2 => new PointerButtonInput(false),
                 "enter" when words.Length == 2 => new PointerPresenceInput(true),
                 "leave" when words.Length == 2 => new PointerPresenceInput(false),
-                "key" when words.Length is 3 or 4 => new KeyInput(true, (uint)Number(2), words.Length == 4 ? (uint)Number(3) : 0),
-                "keyup" when words.Length is 3 or 4 => new KeyInput(false, (uint)Number(2), words.Length == 4 ? (uint)Number(3) : 0),
+                "key" when words.Length >= 3 => Key(true),
+                "keyup" when words.Length >= 3 => Key(false),
                 "activate" when words.Length == 2 => new ActivationInput(true),
                 "deactivate" when words.Length == 2 => new ActivationInput(false),
                 _ => throw Error("知らない命令か引数の数の誤り"),

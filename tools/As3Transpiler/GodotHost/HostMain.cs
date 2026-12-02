@@ -9,7 +9,8 @@ namespace As3Transpiler.GodotHost;
 // 機械変換の生成物（原作の全クラス）を Godot で動かすホスト（Godot での起動の設計 §6・plan の Task 7）。Flash Player の役（文書クラスの構築・
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
-// 文字・カーソル・止まった所）、音（GodotAudio）、保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）。
+// 文字・カーソル・止まった所）、音（GodotAudio）、保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録
+// （--record。PlayRecord）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -19,8 +20,9 @@ public partial class HostMain : Control
 
     private readonly InputQueue _inputs = new();
     private readonly byte[] _rgba = new byte[StageView.Width * StageView.Height * 4];
-    private HostArgs _args = new(null, null, null, null, null);
+    private HostArgs _args = new(null, null, null, null, null, null);
     private FlashHost _host = null!;
+    private PlayRecord? _record;
     private HostTick _tick = null!;
     private GodotAudio _audio = null!;
     private TextureRect _screen = null!;
@@ -48,7 +50,7 @@ public partial class HostMain : Control
         }
         catch (Exception exception)
         {
-            GD.PrintErr("[起動失敗] " + exception.Message);
+            LogError("[起動失敗] " + exception.Message);
             _state = RunState.Quit;
             GetTree().Quit(2);
         }
@@ -57,6 +59,10 @@ public partial class HostMain : Control
     private void Start()
     {
         _args = HostArgs.Parse(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()));
+        uint seed = _args.Seed ?? HostArgs.SeedFromClock(DateTime.UtcNow.Ticks);
+        string saveDir = _args.SaveDir ?? ProjectSettings.GlobalizePath("user://save");
+        // 記録は保存の場所を読む前（最初の RunFrame の前）に始め、起動のログから書く。
+        if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed);
         string project = ProjectSettings.GlobalizePath("res://");
         string repository = Path.GetFullPath(Path.Combine(project, "../../.."));
         string assets = Path.Combine(project, "assets");
@@ -79,8 +85,6 @@ public partial class HostMain : Control
             ? $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）→ {fontName}（{fontPath}）"
             : $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）の {fontName} が見つからない（Godot の SystemFont の既定のフォントで描く）");
 
-        uint seed = _args.Seed ?? HostArgs.SeedFromClock(DateTime.UtcNow.Ticks);
-        string saveDir = _args.SaveDir ?? ProjectSettings.GlobalizePath("user://save");
         BuildScreen();
 
         FlashHost? host = null;
@@ -98,7 +102,8 @@ public partial class HostMain : Control
         _tick = new HostTick(host, schedule, Log);
         _host.LoadDocument(main);
         Log($"[起動] 文書クラス {main.FullName}・種 {seed}・保存 {saveDir}・"
-            + (_args.QuitAt is int quitAt ? $"--quit-at={quitAt}" : "自動で終えない") + (_args.ShotAt is int shotAt ? $"・--shot-at={shotAt}" : ""));
+            + (_args.QuitAt is int quitAt ? $"--quit-at={quitAt}" : "自動で終えない") + (_args.ShotAt is int shotAt ? $"・--shot-at={shotAt}" : "")
+            + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
         var window = GetWindow();
         window.MinSize = new Vector2I(StageView.Width, StageView.Height);
@@ -185,18 +190,21 @@ public partial class HostMain : Control
                 break;
             case RunState.Stopping when --_shutdownFramesLeft == 0:
                 _state = RunState.Quit;
+                _record?.Dispose();
                 GetTree().Quit(_exitCode);
                 break;
         }
     }
 
-    // 1 フレーム: HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成）→ 音の再生 → カーソル → 画面 → 写し → 終わり。
+    // 1 フレーム: 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成）→ 音の再生 → カーソル → 画面 → 写し → 終わり。
     private void Step()
     {
         int frame = _host.Frame + 1;
         try
         {
-            var tick = _tick.Run(_inputs.Take());
+            var inputs = _inputs.Take();
+            _record?.Frame(frame, inputs);
+            var tick = _tick.Run(inputs);
             _audio.Apply(tick.Sound);
             Present(tick);
         }
@@ -239,7 +247,7 @@ public partial class HostMain : Control
     {
         _state = RunState.Halted;
         var lines = StageReport.StopLines(stop);
-        foreach (string line in lines) GD.PrintErr(line);
+        foreach (string line in lines) LogError(line);
         _audio.StopAll();
         _notice.Text = string.Join("\n", lines.Prepend("Host が止まりました（窓を閉じると終わります）"));
         _notice.Visible = true;
@@ -253,15 +261,27 @@ public partial class HostMain : Control
         BeginShutdown(0);
     }
 
-    // 終わり: 音を止める → 待ってから quit（AGENTS.md「検証コマンド」）。
+    // 終わり: 記録に end（最後に回したフレーム。止まったときは止まったフレーム）→ 音を止める → 待ってから quit（AGENTS.md「検証コマンド」）。
     private void BeginShutdown(int code)
     {
         if (_state is RunState.Stopping or RunState.Quit) return;
+        _record?.End(_host.Frame);
         _exitCode = code;
         _audio.StopAll();
         _shutdownFramesLeft = ShutdownDelayPhysicsFrames;
         _state = RunState.Stopping;
     }
 
-    private static void Log(string line) => GD.Print(line);
+    // ログはコンソールと記録の log.txt へ。
+    private void Log(string line)
+    {
+        GD.Print(line);
+        _record?.Log(line);
+    }
+
+    private void LogError(string line)
+    {
+        GD.PrintErr(line);
+        _record?.Log(line);
+    }
 }

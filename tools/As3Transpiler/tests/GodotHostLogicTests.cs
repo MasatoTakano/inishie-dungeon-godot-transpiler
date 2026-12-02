@@ -102,11 +102,34 @@ public sealed class GodotHostLogicTests
     // ---- コマンドライン
 
     [Fact]
-    public void 引数は5つの形だけを読みエンジンの引数は読まない()
+    public void 引数は6つの形だけを読みエンジンの引数は読まない()
     {
-        var args = HostArgs.Parse(["--headless", "--path", "x", "--quit-after", "9", "--quit-at=400", "--shot-at=300", @"--shot-path=C:\t\a.png", "--seed=7", "--save-dir=D"]);
-        Assert.Equal(new HostArgs(400, 300, @"C:\t\a.png", 7u, "D"), args);
-        Assert.Equal(new HostArgs(null, null, null, null, null), HostArgs.Parse(["--headless"]));
+        string record = TempDirectory();   // 無いディレクトリ
+        var args = HostArgs.Parse(["--headless", "--path", "x", "--quit-after", "9", "--quit-at=400", "--shot-at=300", @"--shot-path=C:\t\a.png", "--seed=7", "--save-dir=D", "--record=" + record]);
+        Assert.Equal(new HostArgs(400, 300, @"C:\t\a.png", 7u, "D", record), args);
+        Assert.Equal(new HostArgs(null, null, null, null, null, null), HostArgs.Parse(["--headless"]));
+    }
+
+    // --record=D は無いか空のディレクトリ（中身があれば起動の誤り: plan「実機プレイで B10 まで」§3）。
+    [Fact]
+    public void 記録の場所は無いか空のディレクトリで中身があれば誤り()
+    {
+        string directory = TempDirectory();
+        try
+        {
+            Assert.Equal(directory, HostArgs.Parse(["--record=" + directory]).Record);
+            Directory.CreateDirectory(directory);
+            Assert.Equal(directory, HostArgs.Parse(["--record=" + directory]).Record);
+            File.WriteAllText(Path.Combine(directory, "inputs.txt"), "");
+            Assert.Throws<ArgumentException>(() => HostArgs.Parse(["--record=" + directory]));
+            File.Delete(Path.Combine(directory, "inputs.txt"));
+            Directory.CreateDirectory(Path.Combine(directory, "save-start"));
+            Assert.Throws<ArgumentException>(() => HostArgs.Parse(["--record=" + directory]));
+        }
+        finally
+        {
+            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
+        }
     }
 
     [Theory]
@@ -118,6 +141,7 @@ public sealed class GodotHostLogicTests
     [InlineData("--seed=4294967296")]
     [InlineData("--shot-path=a.png")]
     [InlineData("--save-dir=")]
+    [InlineData("--record=")]
     public void 誤った引数は止める(string arg)
     {
         Assert.Throws<ArgumentException>(() => HostArgs.Parse([arg]));
@@ -127,8 +151,8 @@ public sealed class GodotHostLogicTests
     public void 終わるフレームより後は写せない()
     {
         Assert.Throws<ArgumentException>(() => HostArgs.Parse(["--quit-at=10", "--shot-at=11"]));
-        Assert.Equal(new HostArgs(10, 10, null, null, null), HostArgs.Parse(["--quit-at=10", "--shot-at=10"]));
-        Assert.Equal(new HostArgs(null, 11, null, null, null), HostArgs.Parse(["--shot-at=11"]));
+        Assert.Equal(new HostArgs(10, 10, null, null, null, null), HostArgs.Parse(["--quit-at=10", "--shot-at=10"]));
+        Assert.Equal(new HostArgs(null, 11, null, null, null, null), HostArgs.Parse(["--shot-at=11"]));
     }
 
     [Theory]
@@ -449,6 +473,108 @@ public sealed class GodotHostLogicTests
             new KeyInput(true, 0, 0, true, true, true),
             new KeyInput(false, 38, 0, false, true, false),
         }, queue.Take());
+    }
+
+    // ---- 遊びの記録（PlayRecord。plan「実機プレイで B10 まで」§3）
+
+    private static string TempDirectory() => Path.Combine(Path.GetTempPath(), "opencode", "as3t-record-" + Guid.NewGuid().ToString("N"));
+
+    // 書き手が閉じる前に読む（フレームごとに書き出してあれば、強制終了でも残る）。
+    private static string ReadWhileOpen(string path)
+    {
+        using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite));
+        return reader.ReadToEnd();
+    }
+
+    public static TheoryData<HostInput, string> RecordedInputs => new()
+    {
+        { new PointerMoveInput(10, 20), "7 move 10 20" },
+        { new PointerMoveInput(-1, 480), "7 move -1 480" },   // ステージの外も寄せない（InputQueue）
+        { new PointerButtonInput(true), "7 down" },
+        { new PointerButtonInput(false), "7 up" },
+        { new PointerPresenceInput(true), "7 enter" },
+        { new PointerPresenceInput(false), "7 leave" },
+        { new ActivationInput(true), "7 activate" },
+        { new ActivationInput(false), "7 deactivate" },
+        { new KeyInput(true, 38), "7 key 38" },
+        { new KeyInput(false, 38), "7 keyup 38" },
+        { new KeyInput(true, 18, 0, true, false, false), "7 key 18 alt" },
+        { new KeyInput(false, 17, 0, false, true, false), "7 keyup 17 ctrl" },
+        { new KeyInput(true, 0, 0, true, true, true), "7 key 0 alt ctrl shift" },
+        { new KeyInput(false, 65, 97, false, false, true), "7 keyup 65 97 shift" },
+    };
+
+    [Theory]
+    [MemberData(nameof(RecordedInputs))]
+    public void 入力は台本の1行に書きHeadlessScriptで同じ値に戻る(HostInput input, string line)
+    {
+        Assert.Equal(line, PlayRecord.Line(7, input));
+        Assert.Equal(new[] { input }, HeadlessScript.Parse(line).InputsAt(7));
+    }
+
+    [Fact]
+    public void 記録は起動のときの保存の写しと入力の列とログを書き終わりにendを足す()
+    {
+        string root = TempDirectory();
+        string save = Path.Combine(root, "save");
+        string directory = Path.Combine(root, "rec");
+        try
+        {
+            Directory.CreateDirectory(save);
+            File.WriteAllText(Path.Combine(save, "_InishieCloneSaveData.json"), "{\"v\":1}");
+            File.WriteAllText(Path.Combine(save, "InishieCloneSaveData.json"), "{\"v\":2}");
+            using (var record = PlayRecord.Start(directory, save, 7))
+            {
+                File.WriteAllText(Path.Combine(save, "_InishieCloneSaveData.json"), "{\"v\":3}");   // 起動の後の保存は写しに入らない
+                record.Frame(1, []);
+                record.Frame(2, [new PointerMoveInput(10, 20), new PointerButtonInput(true)]);
+                record.Log("[起動] ログの行");
+                record.Frame(5, [new KeyInput(true, 18, 0, true, false, false)]);
+                Assert.Equal(new[] { "2 move 10 20", "2 down", "5 key 18 alt" }, ReadWhileOpen(Path.Combine(directory, "inputs.txt")).Split(Environment.NewLine).Where(line => line.Length > 0 && !line.StartsWith('#')));
+                Assert.Equal("[起動] ログの行" + Environment.NewLine, ReadWhileOpen(Path.Combine(directory, "log.txt")));
+                record.End(6);
+                Assert.EndsWith("end 6" + Environment.NewLine, ReadWhileOpen(Path.Combine(directory, "inputs.txt")));
+            }
+            Assert.Equal(new[] { "InishieCloneSaveData.json", "_InishieCloneSaveData.json" },
+                Directory.GetFiles(Path.Combine(directory, "save-start")).Select(file => Path.GetFileName(file)).Order(StringComparer.Ordinal));
+            Assert.Equal("{\"v\":1}", File.ReadAllText(Path.Combine(directory, "save-start", "_InishieCloneSaveData.json")));
+            Assert.Equal("{\"v\":2}", File.ReadAllText(Path.Combine(directory, "save-start", "InishieCloneSaveData.json")));
+
+            // 先頭のコメントに種と保存の場所。全体が Host/Run の台本として読める。
+            string text = File.ReadAllText(Path.Combine(directory, "inputs.txt"));
+            string header = text.Split(Environment.NewLine)[0];
+            Assert.StartsWith("#", header);
+            Assert.Contains("種 7", header);
+            Assert.Contains(Path.GetFullPath(save), header);
+            var script = HeadlessScript.Parse(text);
+            Assert.Equal(6, script.EndFrame);
+            Assert.Empty(script.InputsAt(1));
+            Assert.Equal(new HostInput[] { new PointerMoveInput(10, 20), new PointerButtonInput(true) }, script.InputsAt(2));
+            Assert.Equal(new HostInput[] { new KeyInput(true, 18, 0, true, false, false) }, script.InputsAt(5));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void 保存の場所が空か無ければ写しは空のディレクトリで保存の場所は作らない()
+    {
+        string root = TempDirectory();
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "empty"));
+            using (PlayRecord.Start(Path.Combine(root, "rec-1"), Path.Combine(root, "empty"), 1)) { }
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "rec-1", "save-start")));
+            using (PlayRecord.Start(Path.Combine(root, "rec-2"), Path.Combine(root, "missing"), 1)) { }
+            Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "rec-2", "save-start")));
+            Assert.False(Directory.Exists(Path.Combine(root, "missing")));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
     }
 
     // ---- 画面への出し方
