@@ -1,6 +1,10 @@
 # 改行コードを LF へ統一（クロスプラットフォーム対応・core.autocrlf 警告抑制）
 * text=auto eol=lf
 
+# cmd のバッチは CRLF（LF だと cmd の行の読み方が崩れることがある）
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
 # バイナリファイルは正規化しない
 *.png binary
 *.jpg binary

@@ -49,6 +49,13 @@ dotnet build tools/As3Transpiler/GodotHost/As3Transpiler.GodotHost.csproj
 godot --path tools/As3Transpiler/GodotHost -- --save-dir=%TEMP%\as3t-save --seed=1
 ```
 
+遊ぶときは、ルートの起動のバッチを使う（GodotHost をビルドしてから窓で起動する。引数は GodotHost へ渡る。例 `run.cmd --seed=1`）。
+
+| バッチ | 中身 |
+|---|---|
+| `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`。再生は `tools/As3Transpiler/README.md`）を残す |
+| `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動ごとの場所の `movie.avi`。30 fps・実時間）を足す |
+
 ## 来歴
 
 手書きの移植版のリポジトリ（`inishie-dungeon-godot-cs`）の `tools/As3Transpiler/` で作り、2026-12-02 に分けた。分ける前の履歴は、元のリポジトリのブランチ `feature/as3-transpiler-complete`（`ace35f9ba`）にある。
