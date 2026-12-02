@@ -68,6 +68,15 @@ public sealed class ProjectLayoutTests
         Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.GodotHost.StageView"));
         Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.GodotHost.HostMain"));
     }
+
+    // Runtime は構成によらず最適化してビルドする（B20 plan Task 3）。Godot は Debug の構成の DLL を読み、最適化なしの Runtime は
+    // 画素の合成と動的な解決が約 10 倍遅く、30Hz の予算（33 ms）を超える。
+    [Fact]
+    public void RuntimeはJITの最適化を切らずにビルドされる()
+    {
+        var debuggable = typeof(AsOps).Assembly.GetCustomAttribute<System.Diagnostics.DebuggableAttribute>();
+        Assert.False(debuggable?.IsJITOptimizerDisabled ?? false);
+    }
 }
 
 [CollectionDefinition(Name)]

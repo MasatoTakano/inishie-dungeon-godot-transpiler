@@ -5,5 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>As3Transpiler.Runtime</RootNamespace>
+    <!-- 構成によらず最適化する。Godot は Debug の構成の DLL を読み、最適化なしだと画素の合成と動的な解決が約 10 倍遅く 30Hz の予算を超える（B20 plan Task 3）。 -->
+    <Optimize>true</Optimize>
   </PropertyGroup>
 </Project>
