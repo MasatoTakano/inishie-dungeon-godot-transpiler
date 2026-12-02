@@ -141,20 +141,22 @@ public sealed class DisplayCompositionTests
     }
 
     // 原作が書くのは text だけ。AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField は、一覧の
-    // 書式（タイムラインの DefineEditText）と違う見た目になるので部分の印。
+    // 書式（タイムラインの DefineEditText）と違う見た目になるので部分の印（defaultTextFormat は文字の無いときに書く: 文字のある欄への書込みは
+    // 書込みの部分の印）。
     [Fact]
     public void AS3が書式を書いたタイムラインのTextFieldの文字の合成は明示的に失敗する()
     {
         foreach (Action<TextField> write in new Action<TextField>[]
                  {
-                     field => field.defaultTextFormat = new TextFormat(),
+                     field => field.defaultTextFormat = new TextFormat { size = 12d },
                      field => field.textColor = 0xFF0000,
                      field => field.displayAsPassword = true,
                  })
         {
             var (_, doc) = Start(SwfTimeline.Symbol("Main", Classes)!);
-            doc.load_size!.text = "1/2";
-            write(doc.load_size);
+            var field = doc.load_size!;
+            write(field);
+            field.text = "1/2";
             Assert.Throws<AsNotImplementedException>(() => DisplayComposition.ComposeStageWithTexts(doc.stage!, 480, 360, 0x222222));
         }
     }

@@ -8,6 +8,9 @@ public sealed class FlashHostOptions
 {
     // Math.random の種（R4: Godot は起動の時刻、テストは固定。0 は Runtime の部分の印）。
     public uint RandomSeed { get; init; } = 1;
+    // 起動の時刻（1970-01-01 UTC からのミリ秒）。今の時刻の口（new Date()）は、これ + getTimer。null なら口を置かない（new Date() は未実装で
+    // 止まる）。Godot は起動の時刻を遊びの記録に書き、Host/Run は再生でその値を受け取る（--start-time）。
+    public double? StartTime { get; init; }
     public IFlashAssets? Assets { get; init; }
     public IFlashSave? Save { get; init; }
     public IFlashData? Data { get; init; }
@@ -53,6 +56,7 @@ public sealed class FlashHost
         };
         // getTimer はフレームから（R4: int(フレーム × 1000 / フレームレート)）。
         Environment.Timer = () => (int)(Frame * 1000L / options.FrameRate);
+        if (options.StartTime is double start) Environment.Clock = () => start + Environment.Timer();
         Environment.Trace = line =>
         {
             _frameTraces.Add(line);
@@ -133,11 +137,15 @@ public sealed class FlashHost
                 InteractiveObject target = stage.focus ?? (InteractiveObject)stage;
                 target.dispatchEvent(new KeyboardEvent(key.Down ? KeyboardEvent.KEY_DOWN : KeyboardEvent.KEY_UP, true, false, key.CharCode, key.KeyCode, 0,
                     key.CtrlKey, key.AltKey, key.ShiftKey));
+                if (key.Down) TypeIntoFocus(stage, key);
                 break;
             case PointerMoveInput move:
                 Environment.SetStageMouse(move.X, move.Y);
                 break;
             case PointerButtonInput button:
+                // 押下はフォーカスを動かしてから MOUSE_DOWN を配る（player.rs:1890-1910。Stage.__as3_PressMouse）。MOUSE_DOWN・MOUSE_UP は stage へ
+                // 配る（原作のマウスのリスナーは stage だけ: Main.as:1739-1740。押した物から bubbles で配っても、届くリスナーと順は同じ）。
+                if (button.Down) stage.__as3_PressMouse();
                 stage.dispatchEvent(new MouseEvent(button.Down ? MouseEvent.MOUSE_DOWN : MouseEvent.MOUSE_UP));
                 break;
             case PointerPresenceInput presence:
@@ -149,5 +157,37 @@ public sealed class FlashHost
             default:
                 throw new ArgumentException($"知らない入力: {input}");
         }
+    }
+
+    // キーの押下の後の、フォーカスと入力欄の操作（KEY_DOWN を配った後: Ruffle player.rs:1347-1373）。キーから操作への対応は Ruffle の
+    // desktop/src/util.rs:19-61 winit_to_ruffle_text_control（Flash の keyCode で書く）。Tab はフォーカスを回す（Shift で逆）。フォーカスのある
+    // TextField へ、編集のキー（Backspace・Delete・左右・Home・End・Enter）は TextControl、ほかは charCode の字（Ctrl・Alt を押していない
+    // とき。制御の文字は TextField が除く）を入れる。範囲の選択（Shift と移動のキー）・語の単位（Ctrl と移動・消去のキー）・全選択と
+    // クリップボード（Ctrl+A・C・V・X）は部分の印（選択をキャレットだけで持つ）。
+    private static void TypeIntoFocus(Stage stage, KeyInput key)
+    {
+        if (key.KeyCode == 9)
+        {
+            stage.__as3_CycleFocus(key.ShiftKey);
+            return;
+        }
+        if (stage.focus is not TextField field) return;
+        TextControl? control = key.KeyCode switch
+        {
+            13 => TextControl.Enter,
+            8 => TextControl.Backspace,
+            46 => TextControl.Delete,
+            37 => TextControl.MoveLeft,
+            39 => TextControl.MoveRight,
+            36 => TextControl.MoveLeftLine,
+            35 => TextControl.MoveRightLine,
+            _ => null,
+        };
+        bool selecting = key.ShiftKey && key.KeyCode is 37 or 39 or 36 or 35;
+        bool wordOrClipboard = key.CtrlKey && (control is not null and not TextControl.Enter || key.KeyCode is 65 or 67 or 86 or 88);
+        if (selecting || wordOrClipboard)
+            throw new AsNotImplementedException($"入力欄での範囲の選択・語の単位の操作・クリップボード（keyCode {key.KeyCode}・Ctrl {key.CtrlKey}・Shift {key.ShiftKey}）");
+        if (control is { } code) field.__as3_TextControl(code);
+        else if (key.CharCode != 0 && !key.CtrlKey && !key.AltKey) field.__as3_TextInput(char.ConvertFromUtf32((int)key.CharCode));
     }
 }

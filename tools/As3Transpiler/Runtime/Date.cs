@@ -1,34 +1,49 @@
 namespace As3Transpiler.Runtime;
 
-// 最上位の組込みの Date（ホストか未確定の規則が要るもの）。
-// 原作が使う型とメンバーを宣言する（集計 §3）。ホストへの反映・ホストからの値が要るメンバーは [As3Stub]（呼ぶと
-// AsNotImplementedException）。「値を持つだけ」のメンバーは実装してある: AS3 が書いた値をそのまま持ち、ホストが読む（原作が
-// 読み返さないものは、Flash Player の読取りの値の正規化を確かめていない。各メンバーのコメント）。
-
-// Date（dynamic）。今の時刻・タイムゾーンはホスト。原作は `new Date()`（引数なし）と setTime・getFullYear ほかを使う
-// （GiftLog.as:64-69・LoginLog.as:52-56・PlaylogWindow.as:340・TitleSlot.as:43）。
+// 最上位の組込みの Date。原作は `new Date()`（引数なし）の後に setTime を呼び、getFullYear・getMonth・getDate・getHours・getMinutes を読む
+// （GiftLog.as:64-71・LoginLog.as:52-57）か、構築だけをする（PlaylogWindow.as:340。値を読まない）。
+// 時刻の値はミリ秒（1970-01-01 UTC から。無効は NaN）。今の時刻はホストの口（FlashEnvironment.Clock）から取る（Host は起動の時刻 + getTimer:
+// 遊びの記録の再生で同じ値になる）。
+// 原作が通る経路で読むのは無効の時刻だけ: 贈り物の文字列は 4 つの欄（AccessClass.as:1706-1740 setCode の "13/milk//モーモーミルク" ほか）なので、
+// GiftLog.as:65 の `_loc7_[4] * 1000` は NaN で、setTime(NaN) の後の読みは NaN（Ruffle f442d833 core/src/avm2/globals/date.rs:280-297
+// set_time: 有限でなければ値を無くし NaN を返す。:377-395 ほかの読みは値が無ければ NaN）。ログインのりれき（LoginLog）は、疑似サーバの応答が
+// 空の一覧（plan の Task 5）なので作られない。有効な時刻の setTime と地方時の読み（時差はホストが決める: Ruffle は locale.get_timezone）は
+// 部分の印。
 [As3Package("")]
 [As3Dynamic]
 public sealed class Date : IAsStringHint
 {
-    [As3Stub("Date の構築: 今の時刻はホスト")]
-    public Date() => throw new AsNotImplementedException("Date の構築");
+    private double _time;
 
-    [As3Stub("Date.getDate: タイムゾーンはホスト")]
-    public double getDate() => throw new AsNotImplementedException("Date.getDate");
+    // Ruffle date.rs:201-249 init（引数なし: 今の時刻）。
+    public Date(FlashEnvironment environment) =>
+        _time = (environment.Clock ?? throw new AsNotImplementedException("今の時刻の口（FlashEnvironment.Clock）が未設定"))();
 
-    [As3Stub("Date.getFullYear: タイムゾーンはホスト")]
-    public double getFullYear() => throw new AsNotImplementedException("Date.getFullYear");
+    [As3PartialStub("有効な時刻の Date の地方時の読み（時差）")]
+    public double getDate() => Local("getDate");
 
-    [As3Stub("Date.getHours: タイムゾーンはホスト")]
-    public double getHours() => throw new AsNotImplementedException("Date.getHours");
+    [As3PartialStub("有効な時刻の Date の地方時の読み（時差）")]
+    public double getFullYear() => Local("getFullYear");
 
-    [As3Stub("Date.getMinutes: タイムゾーンはホスト")]
-    public double getMinutes() => throw new AsNotImplementedException("Date.getMinutes");
+    [As3PartialStub("有効な時刻の Date の地方時の読み（時差）")]
+    public double getHours() => Local("getHours");
 
-    [As3Stub("Date.getMonth: タイムゾーンはホスト")]
-    public double getMonth() => throw new AsNotImplementedException("Date.getMonth");
+    [As3PartialStub("有効な時刻の Date の地方時の読み（時差）")]
+    public double getMinutes() => Local("getMinutes");
 
-    [As3Stub("Date.setTime: Date の値の表現が未実装")]
-    public double setTime(double millisecond) => throw new AsNotImplementedException("Date.setTime");
+    [As3PartialStub("有効な時刻の Date の地方時の読み（時差）")]
+    public double getMonth() => Local("getMonth");
+
+    [As3PartialStub("有限の値の setTime")]
+    public double setTime(double millisecond)
+    {
+        if (double.IsFinite(millisecond)) throw new AsNotImplementedException($"有限の値の Date.setTime: {millisecond}");
+        return _time = double.NaN;
+    }
+
+    // ホスト用: 時刻の値（ミリ秒。無効は NaN）。
+    public double __as3_time => _time;
+
+    private double Local(string member) =>
+        double.IsNaN(_time) ? double.NaN : throw new AsNotImplementedException($"有効な時刻の Date.{member}（地方時。時差はホスト）");
 }

@@ -259,7 +259,7 @@ public sealed class RuntimeContractTests
         {
             "Stage.get_quality", "Loader.load", "BitmapData.merge",
             "TextField.get_defaultTextFormat", "SoundTransform.get_pan", "URLLoader.close",
-            "Date..ctor", "XML.GetIndex", "XMLList.SetNamed", "AsGlobal.navigateToURL",
+            "XML.GetIndex", "XMLList.SetNamed", "AsGlobal.navigateToURL",
         })
             Assert.Contains(called, label => label.StartsWith(expected, StringComparison.Ordinal));
     }

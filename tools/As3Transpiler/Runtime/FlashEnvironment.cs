@@ -42,6 +42,10 @@ public sealed class FlashEnvironment
     // 時計の口。getTimer が呼ぶ（プレイヤーの起動からのミリ秒）。Host はフレームから決める（int(フレーム × 1000 / 30)。R4）。
     public Func<int>? Timer { get; set; }
 
+    // 今の時刻の口（1970-01-01 UTC からのミリ秒）。`new Date()` が呼ぶ。Host は起動の時刻 + getTimer（遊びの記録が起動の時刻を残し、再生で
+    // 同じ値になる: plan「実機プレイで B10 まで」§3）。
+    public Func<double>? Clock { get; set; }
+
     // trace の出力先。リリース版の Flash Player は trace を表示しないので、未設定なら捨てる。
     public Action<string>? Trace { get; set; }
 

@@ -478,20 +478,25 @@ public sealed class GodotHostLogicTests
     }
 
     [Fact]
-    public void キーはFlashのkeyCodeとcharCode0と修飾の旗で足し自動リピートも間引かない()
+    public void キーはFlashのkeyCodeとGodotのUnicodeのcharCodeと修飾の旗で足し自動リピートも間引かない()
     {
         var queue = new InputQueue();
-        queue.Key("Up", true, false, false, false);
-        queue.Key("Up", true, false, false, false);    // OS の自動リピート（Godot の Echo。Pressed のまま届く）
-        queue.Key("Period", true, true, true, true);   // 原作が見ないキーは 0。旗は Godot のまま
-        queue.Key("Up", false, false, true, false);
+        queue.Key("Up", true, 0, false, false, false);
+        queue.Key("Up", true, 0, false, false, false);    // OS の自動リピート（Godot の Echo。Pressed のまま届く）
+        queue.Key("Period", true, 46, true, true, true);  // 原作が見ないキーは 0。charCode は打った字。旗は Godot のまま
+        queue.Key("M", true, 109, false, false, false);   // 入力欄へ入れる字（FlashHost.TypeIntoFocus）
+        queue.Key("Up", false, 0, false, true, false);
         Assert.Equal(new HostInput[]
         {
             new KeyInput(true, 38, 0, false, false, false),
             new KeyInput(true, 38, 0, false, false, false),
-            new KeyInput(true, 0, 0, true, true, true),
+            new KeyInput(true, 0, 46, true, true, true),
+            new KeyInput(true, 77, 109, false, false, false),
             new KeyInput(false, 38, 0, false, true, false),
         }, queue.Take());
+        // 入力欄の編集のキー（Home・End）は Flash の keyCode。
+        Assert.Equal((36u, 35u, 8u, 46u, 37u, 39u), (FlashKeys.KeyCode("Home"), FlashKeys.KeyCode("End"), FlashKeys.KeyCode("Backspace"),
+            FlashKeys.KeyCode("Delete"), FlashKeys.KeyCode("Left"), FlashKeys.KeyCode("Right")));
     }
 
     // ---- 遊びの記録（PlayRecord。plan「実機プレイで B10 まで」§3）
@@ -542,7 +547,7 @@ public sealed class GodotHostLogicTests
             Directory.CreateDirectory(save);
             File.WriteAllText(Path.Combine(save, "_InishieCloneSaveData.json"), "{\"v\":1}");
             File.WriteAllText(Path.Combine(save, "InishieCloneSaveData.json"), "{\"v\":2}");
-            using (var record = PlayRecord.Start(directory, save, 7))
+            using (var record = PlayRecord.Start(directory, save, 7, 1764633600123))
             {
                 File.WriteAllText(Path.Combine(save, "_InishieCloneSaveData.json"), "{\"v\":3}");   // 起動の後の保存は写しに入らない
                 record.Frame(1, []);
@@ -559,12 +564,14 @@ public sealed class GodotHostLogicTests
             Assert.Equal("{\"v\":1}", File.ReadAllText(Path.Combine(directory, "save-start", "_InishieCloneSaveData.json")));
             Assert.Equal("{\"v\":2}", File.ReadAllText(Path.Combine(directory, "save-start", "InishieCloneSaveData.json")));
 
-            // 先頭のコメントに種と保存の場所。全体が Host/Run の台本として読める。
+            // 先頭のコメントに種・起動の時刻（今の時刻の口）・保存の場所、再生の行に --start-time。全体が Host/Run の台本として読める。
             string text = File.ReadAllText(Path.Combine(directory, "inputs.txt"));
             string header = text.Split(Environment.NewLine)[0];
             Assert.StartsWith("#", header);
             Assert.Contains("種 7", header);
+            Assert.Contains("起動の時刻 1764633600123", header);
             Assert.Contains(Path.GetFullPath(save), header);
+            Assert.Contains("--seed 7 --start-time 1764633600123", text.Split(Environment.NewLine)[1]);
             var script = HeadlessScript.Parse(text);
             Assert.Equal(6, script.EndFrame);
             Assert.Empty(script.InputsAt(1));
@@ -584,9 +591,9 @@ public sealed class GodotHostLogicTests
         try
         {
             Directory.CreateDirectory(Path.Combine(root, "empty"));
-            using (PlayRecord.Start(Path.Combine(root, "rec-1"), Path.Combine(root, "empty"), 1)) { }
+            using (PlayRecord.Start(Path.Combine(root, "rec-1"), Path.Combine(root, "empty"), 1, 0)) { }
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "rec-1", "save-start")));
-            using (PlayRecord.Start(Path.Combine(root, "rec-2"), Path.Combine(root, "missing"), 1)) { }
+            using (PlayRecord.Start(Path.Combine(root, "rec-2"), Path.Combine(root, "missing"), 1, 0)) { }
             Assert.Empty(Directory.EnumerateFileSystemEntries(Path.Combine(root, "rec-2", "save-start")));
             Assert.False(Directory.Exists(Path.Combine(root, "missing")));
         }
@@ -613,6 +620,9 @@ public sealed class GodotHostLogicTests
         Assert.Equal(0x12345678u, StageOutput.ToRgba(0x78123456));
         Assert.Equal("MS Gothic", StageOutput.FontName(6));
         Assert.Throws<NotSupportedException>(() => StageOutput.FontName(7));
+        // AS3 が作った欄の書式の font（CodeWindow.as:98 ほか。全角の空白）。
+        Assert.Equal("MS Gothic", StageOutput.DeviceFontName("ＭＳ　ゴシック"));
+        Assert.Throws<NotSupportedException>(() => StageOutput.DeviceFontName("Arial"));
         // 改行は Ruffle の配置と同じく \n・\r の 1 文字ずつで段落を切る（\r\n は改行 2 つ。Ruffle f442d833 core/src/html/layout.rs:160-175。
         // AVM2 の text の書込みは文字を変えない: core/src/avm2/globals/flash/text/text_field.rs:553-570）。
         Assert.Equal("a\nb\n\nc\n", StageOutput.Lines("a\rb\r\nc\n"));
@@ -624,6 +634,13 @@ public sealed class GodotHostLogicTests
     public void 文字の置き場は枠の左上に2を足し幅から4を引く()
     {
         Assert.Equal((12.0, 22.5, 96.0), StageOutput.TextBox(new ComposedText(10, 20.5, 100, 30, "1", 6, 12, 0xFF0000FF, 0, 0, false, false)));
+    }
+
+    // キャレットの点滅（Ruffle f442d833 edit_text.rs:3293・:3376-3384: 周期 1000 ms の前半は見せ、後半は隠す）。
+    [Fact]
+    public void キャレットは変わった時から1000msの周期の前半だけ見せる()
+    {
+        Assert.Equal(new[] { true, true, false, false, true }, new long[] { 0, 499, 500, 999, 1000 }.Select(StageOutput.CaretVisible));
     }
 
     [Fact]

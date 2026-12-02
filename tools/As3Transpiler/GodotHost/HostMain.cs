@@ -60,9 +60,11 @@ public partial class HostMain : Control
     {
         _args = HostArgs.Parse(OS.GetCmdlineArgs().Concat(OS.GetCmdlineUserArgs()));
         uint seed = _args.Seed ?? HostArgs.SeedFromClock(DateTime.UtcNow.Ticks);
+        // 起動の時刻（今の時刻の口 new Date() は、これ + getTimer。記録に書き、再生が同じ値を使う）。
+        long startTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         string saveDir = _args.SaveDir ?? ProjectSettings.GlobalizePath("user://save");
         // 記録は保存の場所を読む前（最初の RunFrame の前）に始め、起動のログから書く。
-        if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed);
+        if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed, startTime);
         string project = ProjectSettings.GlobalizePath("res://");
         string repository = Path.GetFullPath(Path.Combine(project, "../../.."));
         string assets = Path.Combine(project, "assets");
@@ -93,6 +95,7 @@ public partial class HostMain : Control
         host = new FlashHost(new FlashHostOptions
         {
             RandomSeed = seed,
+            StartTime = startTime,
             Assets = new FileAssets(assets, name => generated.GetType("As3Transpiler.Generated." + name)),
             Data = new FileData(repository),
             Save = new FileSave(saveDir),
@@ -101,7 +104,7 @@ public partial class HostMain : Control
         _host = host;
         _tick = new HostTick(host, schedule, Log);
         _host.LoadDocument(main);
-        Log($"[起動] 文書クラス {main.FullName}・種 {seed}・保存 {saveDir}・"
+        Log($"[起動] 文書クラス {main.FullName}・種 {seed}・起動の時刻 {startTime}・保存 {saveDir}・"
             + (_args.QuitAt is int quitAt ? $"--quit-at={quitAt}" : "自動で終えない") + (_args.ShotAt is int shotAt ? $"・--shot-at={shotAt}" : "")
             + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
@@ -176,7 +179,7 @@ public partial class HostMain : Control
                 break;
             case InputEventKey key:
                 // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。
-                _inputs.Key(key.Keycode.ToString(), key.Pressed, key.AltPressed, key.CtrlPressed, key.ShiftPressed);
+                _inputs.Key(key.Keycode.ToString(), key.Pressed, (uint)key.Unicode, key.AltPressed, key.CtrlPressed, key.ShiftPressed);
                 break;
         }
     }
@@ -239,7 +242,8 @@ public partial class HostMain : Control
         if (error != Error.Ok) throw new IOException($"写しを書けません（{error}）: {path}");
         Log($"[写し] F{frame} {path}（画素だけ。文字 {texts.Count} 個）");
         foreach (var text in texts)
-            Log($"[写しの文字] ({text.X}, {text.Y}) {text.Width}×{text.Height} フォント {text.FontId}・{text.Size}px・色 {text.ColorArgb:X8}: {text.Text}");
+            Log($"[写しの文字] ({text.X}, {text.Y}) {text.Width}×{text.Height} フォント {text.FontName ?? text.FontId.ToString()}・{text.Size}px・色 {text.ColorArgb:X8}"
+                + (text.Caret is int caret ? $"・キャレット {caret}" : "") + $": {text.Text}");
     }
 
     // 止まった（未実装か AS3 でない例外）: 止まった所をログと画面に出し、音を止める。--quit-at の実行（ヘッドレスの判定）は終了コード 1 で終える。

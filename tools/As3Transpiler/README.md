@@ -20,7 +20,7 @@
 | `frontend/` | Apache Royale Compiler 0.9.12 の構文解析器を呼ぶ Java ブリッジ（`RoyaleAstBridge.java`）と駆動（`frontend.py`）。依存の正本は `dependencies.json`。テストは `test_frontend.py` |
 | `Translation/` | 生成器。`Translator.cs`（入口とクラス）・`Declarations.cs`（宣言表）・`Emitter.Statements.cs`・`Emitter.Expressions.cs`・`RuntimeApi.cs`（Runtime の反射）・`TypeRef.cs`・`ScriptGlobals.cs`（宣言のない裸の名前の一覧）・`Diagnostics.cs`・`SourceFile.cs`・`Classification.cs`・`AstNode.cs` |
 | `Cli.cs`・`Program.cs`・`As3Transpiler.csproj` | 生成器の CLI（`generate-set`・`diagnose`・`stubs`） |
-| `Runtime/` | 互換ランタイム（純粋 .NET。`As3Transpiler.Runtime.csproj`）。`Core/` は値モデル（`AsUndefined`・`AsObject`・`AsClass`・`AsFunction`）・`AsOps`（変換・演算子・動的な解決・スクリプトのグローバル・E4X のフィルター・`@名前`・等価と for-in〔`AsOps.E4X.cs`〕）・`AsArray`・`AsVector<T>`・`AsError` と派生・属性。直下は Flash API と組込み（`Display.cs`・`Events.cs`・`BitmapData.cs`・`Geometry.cs`・`ByteArray.cs`・`RegExp.cs`・`Text.cs`・`Sound.cs`・`Net.cs`・`Save.cs`・`System.cs`・`Date.cs`・`Xml.cs`・`AsString.cs`・`AsNumber.cs`・`AsGlobal.cs`・`AvmRandom.cs`・`Mouse.cs`・`FlashEnvironment.cs`・`FlashRecord.cs`・`Twips.cs`）と駆動（`Timeline.cs`・`FrameLifecycle.cs`・`LoaderInfo.cs`） |
+| `Runtime/` | 互換ランタイム（純粋 .NET。`As3Transpiler.Runtime.csproj`）。`Core/` は値モデル（`AsUndefined`・`AsObject`・`AsClass`・`AsFunction`）・`AsOps`（変換・演算子・動的な解決・スクリプトのグローバル・E4X のフィルター・`@名前`・等価と for-in〔`AsOps.E4X.cs`〕）・`AsArray`・`AsVector<T>`・`AsError` と派生・属性。直下は Flash API と組込み（`Display.cs`・`Events.cs`・`BitmapData.cs`・`Geometry.cs`・`ByteArray.cs`・`RegExp.cs`・`Text.cs`・`Focus.cs`・`Sound.cs`・`Net.cs`・`Save.cs`・`System.cs`・`Date.cs`・`Xml.cs`・`AsString.cs`・`AsNumber.cs`・`AsGlobal.cs`・`AvmRandom.cs`・`Mouse.cs`・`FlashEnvironment.cs`・`FlashRecord.cs`・`Twips.cs`）と駆動（`Timeline.cs`・`FrameLifecycle.cs`・`LoaderInfo.cs`） |
 | `script-globals.txt` | 宣言のない裸の名前の確認済みの一覧（生成器の入力。原作の全ソースと対） |
 | `source-fixes.txt`・`source_fixes.py` | 入力の差分の一覧（FFDec の文を原作の命令に直す `fix` と、ユーザーが決めた意図差分 `intent`）と、それを解析の前の AS3 の写しへ当てる道具（「入力の差分の一覧」） |
 | `diagnose.py`・`GeneratedAll/` | 全ソースの生成・1 回のビルド・進捗表。全ファイルの生成物の置き場（`*.g.cs` と `outside-closure.txt` は git で追跡しない。追跡するのは csproj と `.gitignore`） |
@@ -124,19 +124,19 @@ frontend の全ソースの AST から、Flash・組込みの型ごとのメン�
 
 ```powershell
 py tools/As3Transpiler/diagnose.py                                  # GeneratedAll/ の生成物（追跡しない）を作る
-dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--save-dir <dir>] [--log <ファイル>]
+dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--start-time <ミリ秒>] [--save-dir <dir>] [--log <ファイル>]
 ```
 
-全ファイルの生成物の `Main` を、Host（原作の資産 `ffdec_export/assets`・データ `data/`・保存はメモリ〔新規開始〕か `--save-dir` のファイル・音は要求の記録〔`RecordingAudio`。BGM の `./bgm/` は `bgm/` の mp3 へ解決する。再生の終わり〔SOUND_COMPLETE〕は Runtime が音の長さとフレームから決める〕）で、台本の入力を配りながら N フレーム（既定は台本の `end N`〔無ければ最後の入力のフレーム〕と 300 の大きい方）回し、止まった所（例外・原作の行・フレーム）と表示リストを書く（リスナーの中の AS3 の Error は止まらずに記録されるが、同じく原作の位置と Runtime の位置を書く）。終了コードは、最後まで回った 0、止まった 1、生成物が無い・引数の誤り 2。台本の形は `Host/Headless.cs` の先頭（1 行に「フレーム 命令 [引数…]」。命令は move・down・up・enter・leave・key・keyup・activate・deactivate。キーは `key keyCode [charCode] [alt] [ctrl] [shift]` で、修飾の旗は語があれば真。終わりは `end N` の 1 行で、フレームを前に置かない）。
+全ファイルの生成物の `Main` を、Host（原作の資産 `ffdec_export/assets`・データ `data/`・保存はメモリ〔新規開始〕か `--save-dir` のファイル・音は要求の記録〔`RecordingAudio`。BGM の `./bgm/` は `bgm/` の mp3 へ解決する。再生の終わり〔SOUND_COMPLETE〕は Runtime が音の長さとフレームから決める〕）で、台本の入力を配りながら N フレーム（既定は台本の `end N`〔無ければ最後の入力のフレーム〕と 300 の大きい方）回し、止まった所（例外・原作の行・フレーム）と表示リストを書く（リスナーの中の AS3 の Error は止まらずに記録されるが、同じく原作の位置と Runtime の位置を書く）。各フレームの後に GodotHost と同じく画面を合成し（`HeadlessRunner` の `compose`）、合成の中の未実装も止まりにする。`--start-time` は起動の時刻（1970-01-01 UTC からのミリ秒）で、今の時刻（`new Date()`）は、これ + `getTimer`（無ければ `new Date()` は未実装で止まる）。終了コードは、最後まで回った 0、止まった 1、生成物が無い・引数の誤り 2。台本の形は `Host/Headless.cs` の先頭（1 行に「フレーム 命令 [引数…]」。命令は move・down・up・enter・leave・key・keyup・activate・deactivate。キーは `key keyCode [charCode] [alt] [ctrl] [shift]` で、修飾の旗は語があれば真。終わりは `end N` の 1 行で、フレームを前に置かない）。
 
-GodotHost の遊びの記録（`--record=D`。「GodotHost（Godot）」の節）は、保存の写しから再生する（再生は保存を書き換えるので、`save-start` は写して使う。種は `D\inputs.txt` の先頭のコメント）:
+GodotHost の遊びの記録（`--record=D`。「GodotHost（Godot）」の節）は、保存の写しから再生する（再生は保存を書き換えるので、`save-start` は写して使う。種と起動の時刻は `D\inputs.txt` の先頭のコメント）:
 
 ```bat
 xcopy /e /i /q D\save-start <新しいディレクトリ>
-dotnet run --project tools/As3Transpiler/Host/Run -- --script D\inputs.txt --seed <種> --save-dir <新しいディレクトリ>
+dotnet run --project tools/As3Transpiler/Host/Run -- --script D\inputs.txt --seed <種> --start-time <起動の時刻> --save-dir <新しいディレクトリ>
 ```
 
-同じ `FlashHost`・データと保存の口で、時計と SOUND_COMPLETE はフレームから決まるので、GodotHost と同じフレームに同じ所で止まる。ただし Host/Run は合成（`DisplayComposition`）を回さないので、合成の中の部分の印（`stage.quality` が low でない合成ほか）での GodotHost の止まりは、再生に出ない。
+同じ `FlashHost`・データと保存の口・合成で、時計・今の時刻・SOUND_COMPLETE はフレームから決まるので、GodotHost と同じフレームに同じ所で止まる（GodotHost の側の音の口・カーソル・`TextLayer` の例外は再生に出ない）。
 
 台本は `Host/Run/scripts/` に置く。`g3-town.txt`（種 1・メモリの保存）は G3 の経路（タイトル → 新規開始 → B1F → 上り階段 → 街 → NPC と話す）で、最後まで回り（終了 0）、捕まえられなかった AS3 の Error が 0 件、F704 に B1F・F906 に街の `mapload` の trace が出る。会話の窓は PlayScreen の画像に描かれ、表示リストと記録には出ない。
 
@@ -225,10 +225,10 @@ frontend が出し、生成器・`usage_survey.py` が読む（手書き版の�
 - Flash・組込みの型は、`[As3Package("パッケージ")]`（最上位は `""`。C# の名前が AS3 の単純名と違う型は `Name`）を付けた公開の型。メンバーは C# の名前 = AS3 の名前。生成器は、この印と公開メンバーを反射で読んで外部 API の表にする（別の表を持たない）。
 - AS3 の API でない公開の補助には `[As3Hidden]`（動的な解決と生成器から見えない）。`__as3_` で始まる名前も AS3 から見えない。dynamic な型には `[As3Dynamic]`（継承されない）。添字を自分で受ける型は `IAsIndexed`、宣言のない名前を自分で受ける型（`XML`・`XMLList`）は `IAsNamed`。
 - 原作が継承する Flash の型（`Sprite`・`MovieClip`・`BitmapData`・`Sound`）は、割当て専用の `T(FlashEnvironment)` と初期化の本体 `__as3_construct_T(引数)` を持つ。
-- `FlashEnvironment` は 1 プレイヤー分の環境（stage・stage マウス・`Mouse`・`IME`・`Capabilities`・スクリプトのグローバル・記録・文書クラス）で、静的な状態にしない。ホストの口は `RandomSeed`（`Math.random` の種。手順は avmplus: `AvmRandom.cs`）・`Timer`（`getTimer`）・`Trace`・`Assets`（資産のクラスの中身とタイムラインのシンボル）・`Save`（`SharedObject`）・`Data`（`URLLoader`）・`Audio`（音。鳴らすことと音の長さ）・`Movie`（`LoaderInfo`）・`UncaughtError`（捕まえられなかった AS3 の Error）。口が未設定のまま使われると未実装の例外（`Trace` は捨て、`UncaughtError` が無ければ例外を外へ出す）。形は Godot での起動の plan §3 の契約。
+- `FlashEnvironment` は 1 プレイヤー分の環境（stage・stage マウス・`Mouse`・`IME`・`Capabilities`・スクリプトのグローバル・記録・文書クラス）で、静的な状態にしない。ホストの口は `RandomSeed`（`Math.random` の種。手順は avmplus: `AvmRandom.cs`）・`Timer`（`getTimer`）・`Trace`・`Assets`（資産のクラスの中身とタイムラインのシンボル）・`Save`（`SharedObject`）・`Data`（`URLLoader`）・`Audio`（音。鳴らすことと音の長さ）・`Movie`（`LoaderInfo`）・`UncaughtError`（捕まえられなかった AS3 の Error）・`Clock`（今の時刻。`new Date()`）。口が未設定のまま使われると未実装の例外（`Trace` は捨て、`UncaughtError` が無ければ例外を外へ出す）。形は Godot での起動の plan §3 の契約。
 - 駆動（Godot での起動の設計 §4.1）: フレームの段は `FrameLifecycle.cs`（Enter・Construct・FrameScripts・Exit。Ruffle の AVM2 の段）、タイムライン（`MovieClip` のフレーム・フレームスクリプト・goto、タイムラインの子の置き・外し・構築、名前の付いた子のプロパティ）は `Timeline.cs`、enterFrame の broadcast と リスナーの中の例外は `Events.cs`、`loaderInfo` は `LoaderInfo.cs`。
 - E4X（Godot での起動の設計 §4.3。`Xml.cs`・`Core/AsOps.E4X.cs`）: 原作の `AccessClass`・`Main.accessEnd` が使う部分集合（文字列からの構築・子の [[Get]]・原始値の [[Put]]・`child`・`length`・XMLList の数の添字・フィルター・文字列化・E4X の等価）と、`AsObject`・`URLVariables` の for-in（足した順）。ほかの形は形ごとに部分の印。
-- 描画と表示物（同 §4.4。`BitmapData.cs`・`Display.cs`）: `BitmapData` の中間αの格納・SWF 13 の寸法の上限・`copyPixels` の alpha の画像・`draw`（線形部が単位なら CPU の複写、ほかは画素の中心の最近傍）・`threshold`、`scaleX`（Ruffle の百分率）・`z`（書くと f32 の 1/20 で持つ）、2^31 以上の添字を持つ長い配列（`AsArray`）、Vector の数値の文字列の添字（`AsVector`）。表示リストの合成は `DisplayComposition.ComposeStage`（画素。乗算済み ARGB）と `ComposeStageWithTexts`（画素と、TextField の文字の一覧 `ComposedText`。Runtime は文字を描かず、ホストが上に描く）で、`stage.quality` が low のときだけ（原作は `Main.as:212` で最初のフレームに low）。一般の回転・曲線・縮小・AS3 が作った TextField の文字ほかは部分の印。
+- 描画と表示物（同 §4.4。`BitmapData.cs`・`Display.cs`）: `BitmapData` の中間αの格納・SWF 13 の寸法の上限・`copyPixels` の alpha の画像・`draw`（線形部が単位なら CPU の複写、ほかは画素の中心の最近傍）・`threshold`、`scaleX`（Ruffle の百分率）・`z`（書くと f32 の 1/20 で持つ）、2^31 以上の添字を持つ長い配列（`AsArray`）、Vector の数値の文字列の添字（`AsVector`）。表示リストの合成は `DisplayComposition.ComposeStage`（画素。乗算済み ARGB）と `ComposeStageWithTexts`（画素と、TextField の文字の一覧 `ComposedText`。Runtime は文字を描かず、ホストが上に描く）で、`stage.quality` が low のときだけ（原作は `Main.as:212` で最初のフレームに low）。一般の回転・曲線・縮小・文字に重なる後の描画ほかは部分の印。AS3 が作った TextField（入力欄）は、background を画素へ塗り、文字は書式・字の幅（`TextLayout`。機器のフォント ＭＳ ゴシックの字の幅の表 `DeviceFont`）・キャレットと一緒に一覧へ入れる。入力欄の編集とフォーカスの移動（押下・Tab）は `Text.cs`・`Focus.cs`（Host が入力を配るときに呼ぶ）。
 - 音（同 §4.5。`Sound.cs`）: `Sound.play`・`SoundChannel`（`position`・`soundTransform`・`stop`）・`new Sound(URLRequest)` と `load`（音の口の `Load` で同期に読む。BGM の意図差分）。再生の終わりと位置は、Runtime が音の口の `Length` と時計（`Timer`）から決め（実時間の再生を見ない。決定性のため）、Host が毎フレームの Exit の段の後に呼ぶ `SoundChannel.__as3_UpdateSounds` が、再生を始めた順に SOUND_COMPLETE を配る。
 - 記録（`FlashRecord`）: `Mouse.cursor` の書込み・`fillRect`・`copyPixels`・`draw` を、環境の 1 列に発生順で持つ（`Records`・`TakeRecords`）。Probe が照合に使う。`RecordsEnabled = false` で記録しない（Host の既定）。
 
@@ -397,7 +397,7 @@ git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1�
 | `project.godot`・`Main.tscn`・`As3Transpiler.GodotHost.csproj` | 窓 960×720（ステージ 480×360 の 2 倍）・物理 30Hz・補間なし。C# は Host・Runtime・`GeneratedAll` をプロジェクトで参照する（生成物は静的に参照せず、`Main` を名前で引く: 生成物が無くてもビルドでき、起動で案内して止まる） |
 | `HostMain.cs` | 時計（物理の 1 回 = `HostTick.Run` 1 回）・Godot の入力と窓の信号の取り込み（`InputQueue` へ）・画面（合成の画素の Texture・文字・カーソル・止まった所）・保存（`FileSave`）・終わり方・遊びの記録の配線（`PlayRecord` へ） |
 | `GodotAudio.cs` | 音の口の Godot の側（`AudioSchedule` の更新を `AudioStreamPlayer` へ写す） |
-| `TextLayer.cs` | `ComposedText`（Runtime が描かない TextField の文字）を画素の上に描く |
+| `TextLayer.cs` | `ComposedText`（Runtime が描かない TextField の文字）を画素の上に描く。AS3 が作った入力欄は字の幅の位置に 1 字ずつとキャレット |
 | `Logic/*.cs` | Godot に依らない部分（`StageView`・`FlashKeys`・`InputQueue`・`HostTick`・`HostArgs`・`AudioSchedule`・`StageOutput`・`StageReport`・`PlayRecord`）。tests も同じソースをコンパイルする |
 | `prepare_assets.py` | 資産の配置の道具 |
 
@@ -414,12 +414,13 @@ godot --path tools/As3Transpiler/GodotHost -- --save-dir=<保存> --record=<記�
 - **資産の配置:** `prepare_assets.py` が、画像 `ffdec_export/assets/images/{ID}_{クラス名}.png`（66 枚）を `GodotHost/assets/images/` へ、SE `audio/se/Snd0〜Snd175.wav|.mp3`（AGENTS.md「原作の素材」の 2 段の道具で作ったもの。git 管理外）を `GodotHost/assets/sounds/` へ写し（写す前に `images/`・`sounds/` を空にする）、`assets/.gdignore` を置く（Host の `FileAssets` が import を通さずに読む形。`assets/` は追跡しない）。SE は、この worktree の `audio/se` に全部があればそれを、無ければ main の作業ツリーの `audio/se` を使う（`--se-source` で指定もできる）。どれにも全部が無ければ、再生成の 2 段階を示して失敗し、何も写さない。BGM はリポジトリのルートの `bgm/audiostock_*.mp3`（原作の素材。追跡しない）をそのまま読む。
 - **毎 Tick（物理 30Hz の 1 回。`HostTick`）:** 溜めた入力の列で `RunFrame` → そのフレームの Error・trace をログへ → 音の口の更新 → カーソル（`Mouse.cursor` の auto は矢印、button は手）→ 表示リストの変化をログへ → `DisplayComposition.ComposeStageWithTexts`。HostMain が音の再生・カーソル・画素の `ImageTexture`・文字を写す。Runtime の合成は `stage.quality` が low のときだけ実装してあるので、low になる前（`Main` の構築が `Main.as:212` より前で AS3 の Error で抜けたとき）は、その部分の印で止まる（ホストで飛ばさない）。AS3 の delta を掛けない。
 - **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒（最小はステージの 1 倍）。
-- **入力（`InputQueue`）:** マウスの位置は窓の座標を拡大の逆の floor でステージの整数へ戻して `PointerMoveInput`（ステージの外も寄せない。前に溜めた位置と同じなら足さない）、左ボタンの押離はその位置を先に足してから `PointerButtonInput`、窓へ入る・出るを `PointerPresenceInput`、キーを Flash の keyCode の `KeyInput`（`FlashKeys`。原作が見るキーは原作の keyCode、ほかは 0〔手書き版の表と同じく Shift・Ctrl・Enter・Tab も写すが、原作は見ない〕。OS の自動リピートも KEY_DOWN。charCode は原作が読まないので 0）、窓のフォーカスを `ActivationInput`。届いた順に溜め、次の `RunFrame` の Idle の段で Host が配る。
-- **文字:** `ComposedText` を、枠の内側の余白 2 px（Ruffle `edit_text.rs` の GUTTER）・揃え・行の間・折り返しで描く。改行は `\n`・`\r` の 1 文字ずつ（`\r\n` は 2 つ。Ruffle の配置と同じ）。原作のフォント 6（ＭＳ ゴシック。機器のフォント）は Windows の `MS Gothic` を `SystemFont` で引き（字形の埋込みのビットマップを使う）、1 倍の大きさの字形を最近傍で拡大する。無ければ起動のログに書き、Godot の既定のフォントで描く。
+- **入力（`InputQueue`）:** マウスの位置は窓の座標を拡大の逆の floor でステージの整数へ戻して `PointerMoveInput`（ステージの外も寄せない。前に溜めた位置と同じなら足さない）、左ボタンの押離はその位置を先に足してから `PointerButtonInput`、窓へ入る・出るを `PointerPresenceInput`、キーを Flash の keyCode の `KeyInput`（`FlashKeys`。原作が見るキーは原作の keyCode、ほかは 0〔手書き版の表と同じく Shift・Ctrl・Enter・Tab も写すが、原作は見ない。入力欄の編集の Home・End も写す〕。OS の自動リピートも KEY_DOWN。charCode は Godot の `InputEventKey.Unicode`〔打った字。字の無いキーは 0〕）、窓のフォーカスを `ActivationInput`。届いた順に溜め、次の `RunFrame` の Idle の段で Host が配る。
+- **文字:** `ComposedText` を、枠の内側の余白 2 px（Ruffle `edit_text.rs` の GUTTER）・揃え・行の間・折り返しで描く。改行は `\n`・`\r` の 1 文字ずつ（`\r\n` は 2 つ。Ruffle の配置と同じ）。原作のフォント 6（ＭＳ ゴシック。機器のフォント）は Windows の `MS Gothic` を `SystemFont` で引き（字形の埋込みのビットマップを使う）、1 倍の大きさの字形を最近傍で拡大する。無ければ起動のログに書き、Godot の既定のフォントで描く。AS3 が作った入力欄（ひみつのコードほか。書式の font "ＭＳ　ゴシック" も `MS Gothic`）は、Runtime の字の幅（`ComposedText.Advances`。押した所のキャレットの位置と同じ置き方）の位置に 1 字ずつ置き（太字は 1 px 右へずらして重ねる）、フォーカスのある欄にキャレット（字の色の 1 px の縦の線。1000 ms の周期の前半だけ見せる）を描く。
+- **入力欄（[plan「実機プレイで B10 まで」](../../docs/superpowers/plans/2026-12-02-as3-transpiler-play-b10.md) §6 の Task 4）:** 押下で当たった入力欄へフォーカスが移り（押した所へキャレット）、欄の外を押すと外れる。フォーカスのある欄へ、字（Ctrl・Alt なし。`restrict`・`maxChars` のとおり）・Backspace・Delete・←・→・Home・End が効き、Tab は欄の間を回す。範囲の選択（ドラッグ・ダブルクリック・Shift と移動のキー）・語の単位（Ctrl と移動・消去のキー）・クリップボード（Ctrl+A・C・V・X）は作っていない（キーは部分の印で止まる。ドラッグとダブルクリックは範囲を作らない）。IME は使わない（原作は `IME.enabled = false`）。
 - **音（`AudioSchedule`）:** `Length` は `HostSound.LengthMilliseconds`（Godot の流れの長さを使わない。ヘッドレスの口と SOUND_COMPLETE のフレームを同じにする）、`Load` は `./bgm/` をリポジトリの `bgm/` の mp3 へ（`RecordingAudio` と同じ）。Godot の再生は、`Play` を受けたフレームの後に、そのフレームの最後の音量で始める。終わりは Runtime と同じ時計と式（`始めた時刻 + 回数 × (長さ − 開始)`）で口が持ち、時計がそこに達したフレームで止める（Runtime が SOUND_COMPLETE を配るフレーム。Tick が実時間より進んでも口の再生が残らず、遅れても回数を超えて鳴らし直さない）。繰り返し（BGM の `play(50,99)`）は開始の位置からの繰り返しの流れで鳴らす。`BGM0`（FFDec は `.flv` に書き出す）は鳴らさない（無音）。左右（pan）は鳴らし分けない（「限界」）。
 - **保存:** `FileSave(user://save)`（`--save-dir` で変えられる）。
-- **種:** `Math.random` の種は起動の時刻（`--seed` で固定できる）。
-- **遊びの記録（`--record=D`。`PlayRecord`。[plan「実機プレイで B10 まで」](../../docs/superpowers/plans/2026-12-02-as3-transpiler-play-b10.md) §3）:** D は無いか空のディレクトリ（中身があれば起動の誤り）。起動のときに保存の場所の直下のファイルを `D/save-start/` へ写し、各フレームの `RunFrame` へ渡す入力を `D/inputs.txt` へ Host/Run の台本の形で書き（入力の無いフレームは書かない。先頭のコメントに種と保存の場所）、終わり（`--quit-at`・窓の ×・止まり）に `end N`（最後に回したフレーム。止まったときは止まったフレーム）を足す。ログはコンソールと同じ行を `D/log.txt` へ。どちらも書くたびに書き出す（強制終了でも残る）。再生は「Host のヘッドレスの実行」。
+- **種と今の時刻:** `Math.random` の種は起動の時刻（`--seed` で固定できる）。今の時刻（`new Date()`）は起動の時刻（UTC のミリ秒。`[起動]` のログと記録に書く）+ `getTimer`。
+- **遊びの記録（`--record=D`。`PlayRecord`。[plan「実機プレイで B10 まで」](../../docs/superpowers/plans/2026-12-02-as3-transpiler-play-b10.md) §3）:** D は無いか空のディレクトリ（中身があれば起動の誤り）。起動のときに保存の場所の直下のファイルを `D/save-start/` へ写し、各フレームの `RunFrame` へ渡す入力を `D/inputs.txt` へ Host/Run の台本の形で書き（入力の無いフレームは書かない。先頭のコメントに種・起動の時刻〔今の時刻の口。再生の `--start-time`〕・保存の場所）、終わり（`--quit-at`・窓の ×・止まり）に `end N`（最後に回したフレーム。止まったときは止まったフレーム）を足す。ログはコンソールと同じ行を `D/log.txt` へ。どちらも書くたびに書き出す（強制終了でも残る）。再生は「Host のヘッドレスの実行」。
 - **ヘッドレスの判定（`godot --headless … -- <引数>`）:** `--quit-at=N`（フレーム N の後に音を止めて自前で終える。`--quit-after` で代えない）・`--shot-at=N`（フレーム N の合成の画素を PNG へ書く。Godot の描画を通さないので文字は入らず、文字の一覧をログに書く）・`--shot-path=P`（既定 `user://shot-F<N>.png`）・`--seed=N`・`--save-dir=D`・`--record=D`。ログ（標準出力。PowerShell では先に `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8`）は、`[起動]`（資産・フォント・種・保存・記録）、`[画面] F<n> <表示リストの上の 2 段>`（変わったときだけ）、`[trace]`、`[AS3 の Error]`（捕まえられなかった AS3 の Error。Host のヘッドレスの実行と同じく、原作の位置と Runtime の位置の行を続ける）、`[写し]`、`[終了]`（画面の型〔TitleScreen・PlayScreen〕・表示リスト・Error の数）。止まった（未実装か AS3 でない例外）ときは `[止] F<n>` と原作の位置・Runtime の位置を書き、画面にも出す（`--quit-at` があれば終了コード 1 で終える）。終了コードは、最後まで回った 0、止まった 1、起動の誤り（生成物・資産が無い・引数の誤り）2。
 - **限界:** 左右（pan。原作の `sndPlay2` の `(x − 480) / 480`）を鳴らし分けない（Godot の `AudioStreamPlayer` に左右が無い）。TextField の枠での切り取りをしない。窓へ入る・出るは窓の全体で決める（ステージの外の余白を含む）。ヘッドレスの判定で確かめるのは、表示リスト・Error・止まり・合成の画素で、Godot の描画（Texture・文字）・音・入力の配線は実機確認（plan の Task 8）。
 
@@ -432,6 +433,7 @@ godot --path tools/As3Transpiler/GodotHost -- --save-dir=<保存> --record=<記�
 - Host と駆動・環境の口（Godot での起動の設計 §4.1・§4.2）: `HostDrivingTests`（文書クラスの構築・1 フレームの中の順・enterFrame の broadcast・タイムライン・リスナーの中の例外・記録・入力）・`EnvironmentPortTests`（`SharedObject`・`URLLoader`・`Security`・`Capabilities`・`IME`・`loaderInfo`・`Math.random`・`getTimer`）・`HostPortTests`（SWF の表・ファイルの口・ヘッドレスの台本）。
 - E4X と for-in（同 §4.3）: `E4XTests`（形ごとの規則と、原作の `data/inishie*.xml` を原作の式で読む値）。
 - 描画と表示物（同 §4.4）: `DrawingTests`（中間αの格納・寸法・`copyPixels` の alpha の画像・`draw`・`threshold`）・`DisplayCompositionTests`（原作の SWF の値の読込み画面の合成と文字の一覧・`scaleX`・`z`）・`SparseIndexTests`（長い配列・Vector の文字列の添字）。
+- 入力欄と Date（plan「実機プレイで B10 まで」の Task 4）: `TextInputTests`（押下のフォーカスとキャレット・当たり判定の順・外した欄のフォーカス・字の入力と restrict・maxChars・編集のキー・Tab・AS3 が作った欄の合成・字の幅・台本の実行の合成・`Date` と今の時刻の口）。
 - 音（同 §4.5）: `SoundTests`（再生・停止・音量・SOUND_COMPLETE の時機・URL からの読込み・Host の音の口）・`SoundGenerationTests`（BGM の意図差分を当てた `bgmLoad` を生成・実行）。
 - Probe: `WindowProbeTests`・`WindowProbeDrawingTests`。
 - GodotHost の Godot に依らない部分: `GodotHostLogicTests`（窓の拡大と座標の戻し・キーの表・入力の列・毎 Tick の順〔low でない合成は部分の印で止まる〕・引数・音の口の段取り〔Runtime が SOUND_COMPLETE を配るフレームで止める・終わった再生の音量は渡さない・BGM0 は止める再生に入れない〕・画面への出し方・判定ログ）と `test_godot_host_assets.py`（資産の配置の道具）。
@@ -440,7 +442,7 @@ godot --path tools/As3Transpiler/GodotHost -- --save-dir=<保存> --record=<記�
 ## 限界
 
 - **意味の一致は未検証。** 生成成立・コンパイル成立は、原作との意味の一致を示さない。自動テストが確かめているのは、規則ごとの小さい入力と、原作の MTrandom・MyMath・3クラス（Probe）だけ。全体の実行時の検証は段2（ヘッドレス実行と手書き版との比較）。原作 Flash との実機の比較はしていない。
-- **未実装の印が残っている**（進捗表）。テキスト（TextField の文字の描画はホスト）・音の原作に無い形・`Loader`・描画の一般の回転・曲線・縮小・E4X の部分集合の外の形（Godot での起動の設計 §4.3 の部分の印）・`Date`・for-in の整数の名前ほか。実行して印を踏むと `AsNotImplementedException`。Host のヘッドレスの実行（`dotnet run --project tools/As3Transpiler/Host/Run -- --frames N`）で、生成物の `Main` が最初に止まる所は Godot での起動の plan §6 の記録にある。
+- **未実装の印が残っている**（進捗表）。テキスト（TextField の文字の描画はホスト）・音の原作に無い形・`Loader`・描画の一般の回転・曲線・縮小・E4X の部分集合の外の形（Godot での起動の設計 §4.3 の部分の印）・`Date` の有効な時刻の読み・for-in の整数の名前ほか。実行して印を踏むと `AsNotImplementedException`。Host のヘッドレスの実行（`dotnet run --project tools/As3Transpiler/Host/Run -- --frames N`）で、生成物の `Main` が最初に止まる所は Godot での起動の plan §6 の記録にある。
 - **原作に無い形は規則を置いていない**（診断）。入力を原作のほかの AS3 へ広げると診断になる形がある（「生成の規則」の末尾・設計 §4.8 の表）。
 - **avmplus の手順を移していない所**（Number の文字列化〔1e21 以上は 15 桁までで切り捨て、末尾の 0 を残す・ちょうど中間の最後の桁は切り上げ〕・16 桁以上か 10 の 23 乗以上の指数の文字列の数値化・整数の指数の `Math.pow`〔`powInt`〕・2^32 以上の deleteCount の `splice`〔部分の印〕・RegExp の split・replace の結果の対にならないサロゲート〔avmplus は U+FFFD〕）は、印の無い所も含めて、Runtime の結果が Flash Player と違いうる。読んだ avmplus の行と違いうる形は plan §6 の「Task 5 修正ラウンド1」の記録（「観測でなく、読めば決まるもの」）。移すのは段2。
 - **根拠が Flash Player の観測に依る所**（`Math.sin`・`cos` と整数でない指数の `Math.pow` の最下位の桁・エラーの文言・`deflate` のバイト列・イベントのリスナーの中の例外ほか）は、仕様か avmplus・Ruffle の実装で決めていて、観測していない。一覧は plan §6 の「Task 5」の記録の観測の表。

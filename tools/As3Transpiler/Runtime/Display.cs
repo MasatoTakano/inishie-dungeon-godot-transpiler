@@ -100,8 +100,20 @@ public abstract partial class DisplayObject : EventDispatcher, IBitmapDrawable, 
     [As3PartialStub("拡大・回転のある物か z を書いた物（自分か親）の局所マウス")]
     public double mouseY => LocalMouse(__as3_environment.StageMouseYTwips, horizontal: false);
 
-    // 親（表示リストに入っていなければ null）。書くのは DisplayObjectContainer だけ。
-    public DisplayObjectContainer? parent { get; internal set; }
+    // 親（表示リストに入っていなければ null）。書くのは DisplayObjectContainer だけ。親から外れた物がフォーカスを持っていれば、フォーカスを
+    // 落とす（Ruffle f442d833 core/src/display_object.rs:1928-1940 set_parent → interactive.rs:632-637 drop_focus。祖先が外れたときは落とさない）。
+    // 原作は入力欄を removeChild で外す（CodeWindow.as:214 ほか）。落とさないと、キーが表示リストの外の欄へ行き、stage のリスナーへ届かない。
+    private DisplayObjectContainer? _parent;
+
+    public DisplayObjectContainer? parent
+    {
+        get => _parent;
+        internal set
+        {
+            if (_parent is not null && value is null && ReferenceEquals(__as3_environment.Stage.focus, this)) __as3_environment.Stage.focus = null;
+            _parent = value;
+        }
+    }
 
     // 表示リストの根が Stage ならその Stage、そうでなければ null（ActionScript 3.0 Reference の DisplayObject.stage:
     // 「If a display object is not added to the display list, its stage property is set to null」）。Stage 自身は自分を返す。
@@ -294,13 +306,14 @@ public abstract partial class DisplayObjectContainer : InteractiveObject
 
 // flash.display.Stage。環境に1つ（FlashEnvironment.Stage）。AS3 から構築できない。
 [As3Package("flash.display")]
-public sealed class Stage : DisplayObjectContainer
+public sealed partial class Stage : DisplayObjectContainer
 {
     private string _quality = "high";
 
     internal Stage(FlashEnvironment environment) : base(environment) { }
 
-    // キーボードのフォーカスを持つ物。値を持つだけ（クリックでの移動はホストが書く）。原作は読むだけ（LoginWindow.as:250 ほか）。
+    // キーボードのフォーカスを持つ物。原作は読むだけ（LoginWindow.as:250 ほか）。押下と Tab での移動は Focus.cs（Host が呼ぶ）。書込みは値を
+    // 持つ（Ruffle stage.rs の focus の書込み → focus_tracker.rs:91-95 set。AVM2 は選択を変えない）。
     public InteractiveObject? focus { get; set; }
 
     // 描画の品質。書込みは値を持つ（ホストが __as3_quality で読む）。読取りは、Flash Player が大文字の名前を返す
@@ -421,7 +434,8 @@ public static class DisplayComposition
 
     [As3PartialStub("stage.quality が low でない合成")]
     [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
-    [As3PartialStub("文字の後に描く物があるとき・AS3 が作った TextField の文字・平行移動でない行列の文字・background・border")]
+    [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
+    [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
     [As3PartialStub("縮小する画像（mip-mapping）")]
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
     public static uint[] ComposeStage(Stage stage, int width, int height, uint backgroundRgb) => ComposeStageWithTexts(stage, width, height, backgroundRgb).Pixels;
@@ -429,7 +443,8 @@ public static class DisplayComposition
     // 合成の画素と、描かなかった TextField の文字の一覧（ホストが上に描く。描く順は一覧の順）。
     [As3PartialStub("stage.quality が low でない合成")]
     [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
-    [As3PartialStub("文字の後に描く物があるとき・AS3 が作った TextField の文字・平行移動でない行列の文字・background・border")]
+    [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
+    [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
     [As3PartialStub("縮小する画像（mip-mapping）")]
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
     public static ComposedStage ComposeStageWithTexts(Stage stage, int width, int height, uint backgroundRgb)
@@ -485,8 +500,15 @@ public static class DisplayComposition
         // draw の先の画像の格納値（元の中の Bitmap が同じ画像を表示していないかを見る）。
         public uint[]? Target { get; init; }
 
-        // 文字（ホストが上に描く）の後に描く物があるか。
-        public bool TextSeen { get; set; }
+        // ホストが上に描く文字の場所（stage の px。描いた順）。後に描く画素がここに重なると、文字の下に入るはずの物が上に見えるので部分の印。
+        // タイムラインの欄の文字は枠の外へ出うる（ホストは切り取らない）ので、全体を場所にする。
+        public List<(double X0, double Y0, double X1, double Y1)> TextAreas { get; } = new();
+
+        public void RequireNoTextUnder(double x0, double y0, double x1, double y1, string what)
+        {
+            if (TextAreas.Any(area => x0 < area.X1 && area.X0 < x1 && y0 < area.Y1 && area.Y0 < y1))
+                throw new AsNotImplementedException($"文字（ホストが上に描く）に重なる後の{what}");
+        }
 
         // 画素の列の範囲（中心が [x0, x1) の画素。左・上の辺を含み、右・下の辺を含まない）を、先と clip の範囲へ収める。
         public (long From, long To) Columns(double x0, double x1) => Span(x0, x1, Clip?.XMin ?? 0, Math.Min(Width, Clip?.XMax ?? Width));
@@ -533,7 +555,6 @@ public static class DisplayComposition
     // 画像を行列で写し、先の画素の中心で最近傍に引いて blend_over で重ねる。線形部は対角（b = c = 0）か反対角（a = d = 0）だけ。
     private static void RenderBitmap(Canvas canvas, BitmapData data, RenderMatrix matrix, bool snap, bool requireIntegerEdges)
     {
-        if (canvas.TextSeen) throw new AsNotImplementedException("文字（ホストが上に描く）の後に描く画像");
         if (ReferenceEquals(data.StoredPixels, canvas.Target)) throw new AsNotImplementedException("draw の先の画像を表示する Bitmap を含む元");
         // render/src/bitmap.rs:102-113 PixelSnapping::Auto: 拡大が 0.999〜1.001 で回転・傾きが無ければ、拡大を 1 にし、移動を px で丸める
         // （Rust の f64::round は 0.5 を 0 から遠い方へ。Twips::from_pixels は 0 の方へ切り捨て）。
@@ -557,6 +578,7 @@ public static class DisplayComposition
         // 写した矩形: 対角は x = a·u + tx・y = d·v + ty、反対角は x = c·v + tx・y = b·u + ty。
         double xEnd = tx + (diagonal ? a * w : c * h), yEnd = ty + (diagonal ? d * h : b * w);
         double x0 = Math.Min(tx, xEnd), x1 = Math.Max(tx, xEnd), y0 = Math.Min(ty, yEnd), y1 = Math.Max(ty, yEnd);
+        canvas.RequireNoTextUnder(x0, y0, x1, y1, "画像");
         if (requireIntegerEdges && (x0 != Math.Floor(x0) || x1 != Math.Floor(x1) || y0 != Math.Floor(y0) || y1 != Math.Floor(y1)))
             throw new AsNotImplementedException("stage.quality が low でないときの、辺が整数の px に乗らない画像の draw（MSAA の覆い）");
         uint[] pixels = data.StoredPixels;
@@ -578,7 +600,6 @@ public static class DisplayComposition
     // 曲線は、Ruffle の分割（lyon の許容誤差）を写していないので部分の印（原作の曲線はエラーの枠〔フレーム 4〕だけ）。
     private static void RenderShape(Canvas canvas, TimelineShapeCharacter shape, RenderMatrix matrix)
     {
-        if (canvas.TextSeen) throw new AsNotImplementedException("文字（ホストが上に描く）の後に描く図形");
         if (shape.Records.Any(record => record.Kind == TimelineShapeRecordKind.Curve))
             throw new AsNotImplementedException($"曲線のある図形の合成（DefineShape {shape.Id}）");
         var edges = new List<(double X0, double Y0, double X1, double Y1)>[shape.FillColors.Count + 1];
@@ -598,6 +619,8 @@ public static class DisplayComposition
         for (int style = 1; style < edges.Length; style++)
         {
             if (edges[style] is not { } list) continue;
+            canvas.RequireNoTextUnder(list.Min(e => Math.Min(e.X0, e.X1)), list.Min(e => Math.Min(e.Y0, e.Y1)), list.Max(e => Math.Max(e.X0, e.X1)),
+                list.Max(e => Math.Max(e.Y0, e.Y1)), "図形");
             uint color = BitmapData.Store(shape.FillColors[style - 1], transparent: true);
             var (rowFrom, rowTo) = canvas.Rows(list.Min(e => Math.Min(e.Y0, e.Y1)), list.Max(e => Math.Max(e.Y0, e.Y1)));
             var crossings = new List<double>();
@@ -617,25 +640,64 @@ public static class DisplayComposition
         }
     }
 
-    // TextField の文字は描かず、文字の一覧へ入れる（ホストが上に描く。設計 §4.4）。タイムラインの DefineEditText の書式と、TextField の枠
-    // （置いたときは DefineEditText の枠。width・height の書込みで変わる）を使う。
+    // TextField の文字は描かず、文字の一覧へ入れる（ホストが上に描く。設計 §4.4）。border は原作が書かない（false だけ書く）ので部分の印。
     private static void RenderText(Canvas canvas, TextField field, RenderMatrix matrix)
     {
-        if (field.background || field.border) throw new AsNotImplementedException("background・border のある TextField の合成");
+        if (field.border) throw new AsNotImplementedException("border のある TextField の合成");
+        if (field.__as3_timelineCharacter is TimelineEditTextCharacter character) RenderTimelineText(canvas, field, character, matrix);
+        else RenderScriptText(canvas, field, matrix);
+    }
+
+    // タイムラインの欄: DefineEditText の書式と、TextField の枠（置いたときは DefineEditText の枠。width・height の書込みで変わる）を使う。
+    private static void RenderTimelineText(Canvas canvas, TextField field, TimelineEditTextCharacter character, RenderMatrix matrix)
+    {
+        if (field.background) throw new AsNotImplementedException("タイムラインの TextField の background の合成");
         if (field.text.Length == 0) return;
         if (canvas.Texts is null) throw new AsNotImplementedException("文字のある TextField を含む DisplayObject の draw");
-        if (field.__as3_timelineCharacter is not TimelineEditTextCharacter character)
-            throw new AsNotImplementedException("AS3 が作った TextField の文字の合成（書式は defaultTextFormat）");
         // 原作が書くのは text だけ。AS3 が書いた書式は、タイムラインの書式と違う見た目にする。textColor は書いたかを持たないので、既定の 0 と
         // 違う値で見る（0 を書いた形は見分けられない）。
-        if (field.__as3_defaultTextFormat is not null || field.textColor != 0 || field.displayAsPassword)
+        if (field.__as3_format != TextFieldFormat.Unset || field.textColor != 0 || field.displayAsPassword)
             throw new AsNotImplementedException("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字の合成");
         if (matrix is not { A: 1, B: 0, C: 0, D: 1 }) throw new AsNotImplementedException("拡大・回転のある TextField の文字の合成");
         var bounds = field.__as3_bounds;
         canvas.Texts.Add(new ComposedText((matrix.Tx + (double)bounds.XMin) / 20, (matrix.Ty + (double)bounds.YMin) / 20,
             ((double)bounds.XMax - bounds.XMin) / 20, ((double)bounds.YMax - bounds.YMin) / 20, field.text, character.FontId,
             character.FontHeightTwips / 20.0, character.ColorArgb, character.Align, character.LeadingTwips / 20.0, character.WordWrap, character.Multiline));
-        canvas.TextSeen = true;
+        canvas.TextAreas.Add((double.NegativeInfinity, double.NegativeInfinity, double.PositiveInfinity, double.PositiveInfinity));
+    }
+
+    // AS3 が作った欄（原作の入力欄: CodeWindow.as:92-119 ほか。1 行・左揃え・機器のフォント「ＭＳ　ゴシック」）。background は枠を画素へ塗る
+    // （Ruffle edit_text.rs:2713-2741 → :2854-2880 draw_device_text_box: 写した枠の左・上の辺と幅・高さを偶数丸めの px にした矩形）。文字は
+    // 書式（defaultTextFormat）・textColor・表示する文字（displayAsPassword は `*`）・字の幅（TextLayout）・キャレット（フォーカスがあり編集
+    // できる欄だけ: :1053-1071 visible_selection。点滅はホスト）を一覧へ入れる。字は枠の内側（左右の余白 2 px を除く幅）に収まる物だけ
+    // （収まらない文字は Flash が横に送る〔hscroll〕か切り取るので部分の印。原作の欄は maxChars で収まる）。文字の場所は枠の全体。
+    private static void RenderScriptText(Canvas canvas, TextField field, RenderMatrix matrix)
+    {
+        if (matrix is not { A: 1, B: 0, C: 0, D: 1 }) throw new AsNotImplementedException("拡大・回転のある AS3 の TextField の合成");
+        var bounds = field.__as3_bounds;
+        double x0 = (matrix.Tx + (double)bounds.XMin) / 20, y0 = (matrix.Ty + (double)bounds.YMin) / 20;
+        double width = ((double)bounds.XMax - bounds.XMin) / 20, height = ((double)bounds.YMax - bounds.YMin) / 20;
+        if (field.background)
+        {
+            double left = Math.Round(x0, MidpointRounding.ToEven), top = Math.Round(y0, MidpointRounding.ToEven);
+            double right = left + Math.Round(width, MidpointRounding.ToEven), bottom = top + Math.Round(height, MidpointRounding.ToEven);
+            canvas.RequireNoTextUnder(left, top, right, bottom, "TextField の background");
+            uint color = 0xFF000000 | (field.backgroundColor & 0xFFFFFF);
+            var (rowFrom, rowTo) = canvas.Rows(top, bottom);
+            var (columnFrom, columnTo) = canvas.Columns(left, right);
+            for (long py = rowFrom; py < rowTo; py++)
+                for (long px = columnFrom; px < columnTo; px++) canvas.Blend(px, py, color);
+        }
+        string shown = field.__as3_displayedText;
+        int? caret = ReferenceEquals(field.__as3_environment.Stage.focus, field) && field.type == TextFieldType.INPUT ? field.__as3_caret : null;
+        if (shown.Length == 0 && caret is null) return;
+        if (canvas.Texts is null) throw new AsNotImplementedException("文字のある TextField を含む DisplayObject の draw");
+        var layout = field.__as3_layout;
+        var advances = layout.AdvancesTwips(shown).Select(advance => advance / 20.0).ToArray();
+        if (advances.Sum() > width - 4) throw new AsNotImplementedException($"枠の幅に収まらない AS3 の TextField の文字（横のスクロール）: {shown}");
+        canvas.Texts.Add(new ComposedText(x0, y0, width, height, shown, 0, layout.Size, 0xFF000000 | (field.textColor & 0xFFFFFF), 0, 0, false, false,
+            layout.Font, layout.Bold, advances, caret));
+        canvas.TextAreas.Add((x0, y0, x0 + width, y0 + height));
     }
 }
 
@@ -643,7 +705,9 @@ public static class DisplayComposition
 public sealed record ComposedStage(uint[] Pixels, IReadOnlyList<ComposedText> Texts);
 
 // 描かなかった TextField の文字。X・Y・Width・Height は stage の px の枠（DefineEditText の枠を、TextField の位置へ移したもの。Flash の
-// 枠の内側の余白 2px は含まない）。FontId は SWF の DefineFont の番号（原作は 6 =「ＭＳ ゴシック」の機器のフォント）、Size と Leading は px、
-// ColorArgb は 0xAARRGGBB（乗算していない）、Align は SWF の値（0 左・1 右・2 中・3 両端）。
+// 枠の内側の余白 2px は含まない）。FontId は SWF の DefineFont の番号（タイムラインの欄。原作は 6 =「ＭＳ ゴシック」の機器のフォント。AS3 が
+// 作った欄は 0）、Size と Leading は px、ColorArgb は 0xAARRGGBB（乗算していない）、Align は SWF の値（0 左・1 右・2 中・3 両端）。
+// AS3 が作った欄（1 行・左揃え）は、FontName（AS3 の書式の font。機器のフォントの名前）・Bold・Advances（字ごとの幅の px。letterSpacing を
+// 含む。ホストは字をこの位置に置く）・Caret（キャレットを置く文字の位置。フォーカスの無い欄・編集できない欄は null）も持つ。
 public sealed record ComposedText(double X, double Y, double Width, double Height, string Text, int FontId, double Size, uint ColorArgb, int Align,
-    double Leading, bool WordWrap, bool Multiline);
+    double Leading, bool WordWrap, bool Multiline, string? FontName = null, bool Bold = false, IReadOnlyList<double>? Advances = null, int? Caret = null);

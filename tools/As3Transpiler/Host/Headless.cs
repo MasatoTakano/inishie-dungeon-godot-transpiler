@@ -83,10 +83,12 @@ public sealed record HostStop(int Frame, string Kind, string Message, IReadOnlyL
 // 台本の実行の結果。FramesRun は Host が実行したフレームの数（止まったフレームを含む）。
 public sealed record HeadlessReport(int FramesRun, HostStop? Stop, IReadOnlyList<FlashUncaughtError> UncaughtErrors);
 
-// 台本でヘッドレスに回す（テストとコマンドラインが使う）。止まったら、そこで終える（Host は止まったまま）。
+// 台本でヘッドレスに回す（テストとコマンドラインが使う）。止まったら、そこで終える（Host は止まったまま）。compose なら、GodotHost と同じく
+// 各フレームの後に画面を合成し（FlashHost.CaptureScreen。GodotHost の HostTick と同じ DisplayComposition）、合成の中の未実装も止まりにする
+// （遊びの記録の再生が GodotHost と同じ所で止まる: plan「実機プレイで B10 まで」§6 の Task 1 の差）。
 public static class HeadlessRunner
 {
-    public static HeadlessReport Run(FlashHost host, HeadlessScript script, int? untilFrame = null, Action<string>? log = null)
+    public static HeadlessReport Run(FlashHost host, HeadlessScript script, int? untilFrame = null, Action<string>? log = null, bool compose = false)
     {
         int last = untilFrame ?? script.EndFrame;
         int errorsBefore = host.UncaughtErrors.Count;
@@ -106,6 +108,7 @@ public static class HeadlessRunner
                     log?.Invoke($"      Runtime の位置: {string.Join(" ← ", where.RuntimeFrames.Take(4))}");
                 }
                 foreach (string line in result.Traces) log?.Invoke($"[trace] F{frame} {line}");
+                if (compose) host.CaptureScreen();
             }
             catch (Exception exception)
             {

@@ -4,8 +4,12 @@ using As3Transpiler.Host;
 using As3Transpiler.Runtime;
 
 // ヘッドレスの台本の実行（Godot での起動の plan §3 の契約 1）。全ファイルの生成物の Main を、原作の資産（ffdec_export/assets）・データ
-// （data/）・メモリの保存（新規開始）の Host で回し、止まった所を書く。
-//   dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--save-dir <dir>] [--log <ファイル>]
+// （data/）・メモリの保存（新規開始）の Host で回し、止まった所を書く。各フレームの後に GodotHost と同じく画面を合成する（合成の中の未実装も
+// 止まりにする: HeadlessRunner の compose）。
+//   dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--start-time <ミリ秒>] [--save-dir <dir>]
+//     [--log <ファイル>]
+// --start-time は起動の時刻（1970-01-01 UTC からのミリ秒。GodotHost の遊びの記録の先頭のコメントの値）。今の時刻（new Date()）は、これ +
+// getTimer。無ければ new Date() は未実装で止まる。
 // 終了コード: 最後まで回った 0、止まった 1、引数・準備の誤り 2。
 Console.OutputEncoding = Encoding.UTF8;
 var log = new StringBuilder();
@@ -25,6 +29,7 @@ string repository = FindRepository();
 var script = Option("--script") is { } scriptPath ? HeadlessScript.Parse(File.ReadAllText(scriptPath)) : HeadlessScript.Parse("");
 int frames = Option("--frames") is { } frameText ? int.Parse(frameText, CultureInfo.InvariantCulture) : Math.Max(script.EndFrame, 300);
 uint seed = Option("--seed") is { } seedText ? uint.Parse(seedText, CultureInfo.InvariantCulture) : 1;
+double? startTime = Option("--start-time") is { } startText ? long.Parse(startText, CultureInfo.InvariantCulture) : null;
 
 // 生成物のアセンブリ（プロジェクトの参照で出力の場所へ写してある。静的には参照しない）。
 System.Reflection.Assembly? generated;
@@ -48,14 +53,15 @@ IFlashSave save = Option("--save-dir") is { } saveDirectory ? new FileSave(saveD
 var host = new FlashHost(new FlashHostOptions
 {
     RandomSeed = seed,
+    StartTime = startTime,
     Assets = new FileAssets(Path.Combine(repository, "ffdec_export", "assets"), Classes),
     Data = new FileData(repository),
     Save = save,
     Audio = new RecordingAudio(repository),
 });
-Log($"== Host のヘッドレスの実行: 文書クラス {main.FullName}・種 {seed}・{frames} フレームまで・台本 {Option("--script") ?? "（なし）"} ==");
+Log($"== Host のヘッドレスの実行: 文書クラス {main.FullName}・種 {seed}・起動の時刻 {(startTime is double start ? start.ToString(CultureInfo.InvariantCulture) : "（なし）")}・{frames} フレームまで・台本 {Option("--script") ?? "（なし）"} ==");
 host.LoadDocument(main);
-var report = HeadlessRunner.Run(host, script, frames, Log);
+var report = HeadlessRunner.Run(host, script, frames, Log, compose: true);
 Log($"回したフレーム: {report.FramesRun}・捕まえられなかった AS3 の Error: {report.UncaughtErrors.Count} 件");
 Log($"表示リスト: {Describe(host.Environment.Stage)}");
 Log(report.Stop is null ? "== 最後まで回った ==" : $"== F{report.Stop.Frame} で止まった ==");

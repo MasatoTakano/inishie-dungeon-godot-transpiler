@@ -16,6 +16,13 @@ public sealed class HostTypeTests
             field.displayAsPassword, field.maxChars, field.restrict, field.selectable, field.textColor));
         Assert.Equal(("", "dynamic"), (field.text, field.type));
 
+        // 書式は値を写す（後で TextFormat を変えても欄は変わらない）。null の値は前の値のまま。
+        var format = new TextFormat { size = 14d, font = "ＭＳ　ゴシック", align = TextFormatAlign.LEFT, bold = true, letterSpacing = 1d };
+        field.defaultTextFormat = format;
+        format.size = 20d;
+        field.defaultTextFormat = new TextFormat { bold = false };
+        Assert.Equal(new TextFieldFormat("ＭＳ　ゴシック", 14, false, 1, "left"), field.__as3_format);
+
         field.background = true;
         field.backgroundColor = 0x112233;
         field.border = true;
@@ -31,9 +38,8 @@ public sealed class HostTypeTests
             field.displayAsPassword, field.maxChars, field.restrict, field.selectable, field.textColor));
         Assert.Equal(("abc", "input", 10.25), (field.text, field.type, field.x));
 
-        var format = new TextFormat();
-        field.defaultTextFormat = format;
-        Assert.Same(format, field.__as3_defaultTextFormat);
+        // 文字のある欄への書込みは、既にある文字の書式が変わらず書式が 2 つになるので部分の印（原作は文字の無いときに書く）。
+        Assert.Throws<AsNotImplementedException>(() => field.defaultTextFormat = new TextFormat());
         // 動的な受け手からの書込み（原作の `x.displayAsPassword = …` 12 件・`x.textColor = …` 16 件）。宣言型へ変換して格納する。
         AsOps.Set(field, "textColor", 255d);
         AsOps.Set(field, "displayAsPassword", false);

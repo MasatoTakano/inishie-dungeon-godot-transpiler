@@ -32,6 +32,15 @@ public static class StageOutput
     public static string FontName(int fontId) =>
         fontId == 6 ? "MS Gothic" : throw new NotSupportedException($"SWF のフォント {fontId} は原作に無い（原作は 6 だけ）。");
 
+    // AS3 の書式の font（機器のフォントの名前）→ Godot の SystemFont で引く名前。原作の AS3 の欄は "ＭＳ　ゴシック"（全角の空白: CodeWindow.as:98
+    // ほか）だけで、Windows の MS Gothic（Runtime の DeviceFont の字の幅もこのフォント）。
+    public static string DeviceFontName(string font) =>
+        font == DeviceFont.ScriptMsGothic ? "MS Gothic" : throw new NotSupportedException($"機器のフォント {font} は原作の AS3 の欄に無い。");
+
+    // キャレットの点滅（Ruffle f442d833 edit_text.rs:3293・:3376-3384: 周期 1000 ms。キャレットか文字が変わった時から、周期の前半は見せ、
+    // 後半は隠す）。
+    public static bool CaretVisible(long millisecondsSinceChange) => 2 * (millisecondsSinceChange % 1000) < 1000;
+
     // 0xAARRGGBB（非乗算）→ Godot の Color(uint) の 0xRRGGBBAA。
     public static uint ToRgba(uint argb) => argb << 8 | argb >> 24;
 

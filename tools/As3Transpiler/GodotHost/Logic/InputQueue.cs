@@ -27,11 +27,12 @@ public sealed class InputQueue
         _inputs.Add(new PointerButtonInput(down));
     }
 
-    // キー。keyCode は FlashKeys の表（原作が見るキーのほかは 0）、charCode は 0（原作が読まない: FlashKeys の注）、修飾の旗は Godot の旗の
-    // まま。押したままのキーの OS の自動リピートも、届いたまま KEY_DOWN として足す（間引かない。手書き版が 2026-11-25 に Flash Player 32 で
-    // 観測: 約 0.5 秒の後、約 30 ms ごと。Scripts/Player/LiveInputSource.cs の注）。
-    public void Key(string godotKey, bool down, bool alt, bool ctrl, bool shift) =>
-        _inputs.Add(new KeyInput(down, FlashKeys.KeyCode(godotKey), 0, alt, ctrl, shift));
+    // キー。keyCode は FlashKeys の表（原作が見るキーと入力欄の編集のキーのほかは 0）、charCode は Godot の InputEventKey.Unicode（打った字。
+    // 字の無いキーは 0。Host が入力欄へ入れる: FlashHost.TypeIntoFocus）、修飾の旗は Godot の旗のまま。押したままのキーの OS の自動リピートも、
+    // 届いたまま KEY_DOWN として足す（間引かない。手書き版が 2026-11-25 に Flash Player 32 で観測: 約 0.5 秒の後、約 30 ms ごと。
+    // Scripts/Player/LiveInputSource.cs の注）。
+    public void Key(string godotKey, bool down, uint charCode, bool alt, bool ctrl, bool shift) =>
+        _inputs.Add(new KeyInput(down, FlashKeys.KeyCode(godotKey), charCode, alt, ctrl, shift));
 
     // 窓へ入る・出る（窓の全体で決める）。
     public void Presence(bool inside) => _inputs.Add(new PointerPresenceInput(inside));
