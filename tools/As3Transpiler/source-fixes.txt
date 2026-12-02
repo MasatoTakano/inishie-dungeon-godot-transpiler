@@ -146,3 +146,11 @@ intent Sounds.as:619
 + {
 + url = new URLRequest(this.Main.url + "bgm/" + this.bgm_name[bgm_no] + ".mp3");
 + this.bgm[bgm_no] = new Sound(url);
+
+# 初期化の後の quest の意図差分（設計 §5。plan「実機プレイで B10 まで」の Task 2）。疑似サーバの初期化（gameclear。AccessClass.as:1139-1149）は
+# quest を "" にするが、gamestart は undefined のときだけ初期値を入れる（chara・item・party は "" も空として扱う: :404・:415・:437）。
+# 続く mapload（loaderComp_mapload）は :1216-1224 で quest を "/" で 40 件に分けて読み、2 件目で TypeError #1010 になる（記録 20261202-141206 の F1056）。
+intent AccessClass.as:439
+根拠: ユーザーの決定（2026-12-02「意図差分で直す」）: gamestart は quest が "" のときも初期値を入れる（行の数は変えない）
+- if(this.main.mso.data.quest == undefined)
++ if(this.main.mso.data.quest == undefined || this.main.mso.data.quest == "")

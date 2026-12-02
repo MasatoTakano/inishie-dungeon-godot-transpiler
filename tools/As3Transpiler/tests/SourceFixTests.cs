@@ -10,13 +10,14 @@ namespace As3Transpiler.Tests;
 // 原作の一覧を、原作の入力（ffdec_export/script/scripts）の写しへ差分の道具（source_fixes.py apply）で当て、当てた関数（原作の行のまま）を
 // 小さいクラス（関数が読むフィールドと、相手の代わりの記録係）へ入れて、fresh に解析 → 生成 → 実コンパイル → 実行する。
 // 期待値は、一覧の根拠の p-code の命令から手で計算した値。FFDec の文のままなら違う値になる（段1 plan §6 の Task 5 の未決 6 の影響の表。
-// 値は括弧の中）。BGM の意図差分（Sounds.as）は、Runtime の Sound に URLRequest からの読込みが入るまで（plan の Task 5）生成できないので、
-// ここでは扱わない（当てた文の形は tests/test_source_fixes.py）。
+// 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）をここで確かめる。BGM の意図差分
+// （Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
-        { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as" };
+        { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
+          "AccessClass.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -746,6 +747,29 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // AccessClass.as:439-442（疑似サーバの gamestart の quest の初期値）。main は * 型なので、mso.data の代わりは Object。
+        ["QuestProbe.as"] = $$"""
+            package
+            {
+               public class QuestProbe
+               {
+                  public var main:*;
+
+                  public function QuestProbe()
+                  {
+                     this.main = new Object();
+                     this.main.mso = new Object();
+                     this.main.mso.data = new Object();
+                  }
+
+                  public function gamestart() : *
+                  {
+            {{Lines("AccessClass.as", 439, 442)}}
+                     return this.main.mso.data.quest;
+                  }
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -907,5 +931,21 @@ public sealed class SourceFixTests
         for (int y = 0; y < 3; y++)
             for (int x = 0; x < 3; x++)
                 Assert.Equal(0x3C321Eu, result.getPixel(x, y));
+    }
+
+    [Fact]
+    public void AccessClassのgamestartはquestが空かundefinedなら初期値の40件を入れる()
+    {
+        // 意図差分（2026-12-02 ユーザー決定）: 初期化（gameclear。AccessClass.as:1139-1149）は quest を "" にし、続く mapload（:1216-1224）は
+        // quest を "/" で 40 件に分けて読む。初期値は当てた :441 の文字列（原作の文を写さない）。空でない quest は入れ替えない。
+        string initial = Lines("AccessClass.as", 441, 441).Split('"')[1];
+        Assert.Equal(40, initial.Split('/').Length);
+        Assert.Equal(initial, AsOps.Call(New("QuestProbe"), "gamestart"));
+        var cleared = New("QuestProbe");
+        AsOps.Set(Path3(cleared, "main", "mso", "data"), "quest", "");
+        Assert.Equal(initial, AsOps.Call(cleared, "gamestart"));
+        var kept = New("QuestProbe");
+        AsOps.Set(Path3(kept, "main", "mso", "data"), "quest", "1,0/0,0");
+        Assert.Equal("1,0/0,0", AsOps.Call(kept, "gamestart"));
     }
 }
