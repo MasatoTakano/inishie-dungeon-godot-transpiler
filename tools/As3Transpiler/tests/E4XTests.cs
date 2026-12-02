@@ -588,9 +588,10 @@ public sealed class E4XTests
             Assert.Equal(Expected(Body(raw, name)), AsOps.CoerceString(AsOps.Get(variables, name)));
     }
 
-    // AccessClass.as:1241 `emerge = xml.emergeX.(@emerge_no == mapNoNL)` と :1276 `emerge = xml.emerge`（String の変数）。B20（4_1000）・B40
-    // （8_1000）・area 14 の 1000 の絞り込みと、B10 の再訪（2_1000）の emerge は 2 件以上の列で、文字列は toXMLString の書式（値は
-    // :1286-1296 で上書きされて使われない）。全部の地図（A1〜A15）の全部の emerge_no と emerge を、別の計算と比べる。別の計算: コメントを
+    // AccessClass.as:1241（emergeX を emerge_no で絞り込んで String の変数へ）と :1276（emerge の全部を String の変数へ）。B20（4_1000）・B40
+    // （8_1000）・area 14 の 1000 の絞り込みと、B10 の再訪（2_1000）の emerge は 2 件以上の列で、文字列は toXMLString の書式。A4・A8・A14 の
+    // 値は :1286-1296・:1318-1331・:1354-1373 で上書きされるが、A2 の :1276 の値は :1437 の emergeConv へ渡る（Flash でも要素のつなぎ目で
+    // 率が NaN の表になる）。全部の地図（A1〜A15）の全部の emerge_no と emerge を、別の計算と比べる。別の計算: コメントを
     // 除いて <data> の直下の要素を正規表現で切り出し、1 件なら中身の前後の空白を削った文字列、2 件以上なら要素ごとに
     // `<名前 属性="値">中身</名前>`（中身が空なら `<名前 属性="値"/>`）を "\n" でつなぐ。
     [Fact]
