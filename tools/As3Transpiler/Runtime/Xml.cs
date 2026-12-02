@@ -42,7 +42,6 @@ public sealed class XML : IAsNamed, IAsIndexed
     public int length() => 1;
 
     // XMLObject.cpp toString :2444-2477
-    [As3PartialStub("複雑な内容（子に要素を持つ要素。toXMLString の書式）")]
     public string toString() => Node.ToAsString();
 
     // [[Get]]（XMLObject.cpp getMultinameProperty :436-528）: 名前の一致する子の要素の列（孫・テキストは含まない）。
@@ -117,14 +116,21 @@ public sealed class XMLList : IAsNamed, IAsIndexed
     public int length() => Nodes.Count;
 
     // XMLListObject.cpp toString :1220-1249: 単純な内容（hasSimpleContent :1080-1102: 空・単純な内容の節 1 つ・要素を含まない列）なら、
-    // 節の文字列を連ねる。
-    [As3PartialStub("複雑な内容（要素を 2 つ以上含む列・子に要素を持つ要素 1 つ。toXMLString の書式）")]
+    // 節の文字列を連ねる。ほかは toXMLString（__toXMLString :893-918）: 節ごとに段 0 から書き、2 つ目から前に "\n"（prettyPrinting に
+    // よらない）。B20 の読込みの AccessClass.as:1241（emergeX の 2 件）・B10 の再訪の :1276（emerge の 3 件）が通る。
     public string toString()
     {
         bool simple = Nodes.Count == 1 ? Nodes[0].HasSimpleContent : Nodes.TrueForAll(node => node.Kind != E4XKind.Element);
-        if (!simple) throw new AsNotImplementedException("複雑な内容の XMLList の文字列化（toXMLString の書式）");
         var text = new StringBuilder();
-        foreach (var node in Nodes) text.Append(node.ToAsString());
+        for (int i = 0; i < Nodes.Count; i++)
+        {
+            if (simple) text.Append(Nodes[i].ToAsString());
+            else
+            {
+                if (i != 0) text.Append('\n');
+                Nodes[i].AppendXmlString(text, 0);
+            }
+        }
         return text.ToString();
     }
 
@@ -192,14 +198,95 @@ internal sealed class E4XNode
     // E4XNode.cpp hasSimpleContent :1124-1141（コメント・処理命令の節は無い）。
     public bool HasSimpleContent => Children.TrueForAll(child => child.Kind != E4XKind.Element);
 
-    // XMLObject.cpp toString :2444-2477: テキスト・属性は値、単純な内容の要素は子（テキストだけ）の値を連ねる。
+    // XMLObject.cpp toString :2444-2477: テキスト・属性は値、単純な内容の要素は子（テキストだけ）の値を連ねる。複雑な内容は toXMLString。
     public string ToAsString()
     {
         if (Kind != E4XKind.Element) return Value!;
-        if (!HasSimpleContent) throw new AsNotImplementedException("複雑な内容の XML の文字列化（toXMLString の書式）");
         var text = new StringBuilder();
-        foreach (var child in Children) text.Append(child.Value);
+        if (HasSimpleContent)
+            foreach (var child in Children) text.Append(child.Value);
+        else AppendXmlString(text, 0);
         return text.ToString();
+    }
+
+    // toXMLString の書式（XMLObject.cpp __toXMLString :1147-1474）。XML の既定の設定（XMLClass.cpp:27-28: prettyPrinting は真・
+    // prettyIndent は 2。原作は変えない）なので、okToPrettyPrint（XMLClass.h:63）はいつも真。
+    //  - 段の数の空白（:1153-1159）。テキストは前後の空白を削って戻す（:1160-1168・AvmCore.cpp EscapeElementValue :3557-3612: < > & NUL を
+    //    &lt; &gt; &amp; &#x0; に。空白は String::isSpace）。属性の節は値を戻す（:1181-1185・EscapeAttributeValue :3614-3651: " < & LF CR
+    //    タブ NUL を &quot; &lt; &amp; &#xA; &#xD; &#x9; &#x0; に）。
+    //  - 要素: `<名前`、属性ごとに ` 名前="値"`（:1278-1331）。子が無ければ `/>`（:1357-1362）、あれば `>`（:1364-1365）。子が 2 つ以上か
+    //    最初の子がテキストでなければ（:1373-1376 bIndentChildren）、子ごとに "\n" と段 +2 で書き、"\n" と自分の段の空白の後に閉じる
+    //    （:1378-1383・:1427-1458）。そうでなければ子を段 0 で続けて書く。最後に `</名前>`（:1460-1470）。
+    //  - 名前空間（:1209-1277・:1333-1355）: 節は名前空間を持たない（構築の名前空間・接頭辞は部分の印）。要素と属性の名前の URI は空で、
+    //    GetNamespace（XMLObject.cpp:2950-2977）の新しい名前空間は接頭辞が空（AvmCore.cpp newNamespace :4621-4649）なので、接頭辞を付けず
+    //    （Namespace.cpp hasPrefix :46-49）、xmlns も書かない（URI が空）。
+    public void AppendXmlString(StringBuilder s, int indentLevel)
+    {
+        s.Append(' ', indentLevel);
+        switch (Kind)
+        {
+            case E4XKind.Text:
+                AppendElementValue(s, Value!);
+                return;
+            case E4XKind.Attribute:
+                AppendAttributeValue(s, Value!);
+                return;
+        }
+        s.Append('<').Append(Name);
+        foreach (var attribute in Attributes)
+        {
+            s.Append(' ').Append(attribute.Name).Append("=\"");
+            AppendAttributeValue(s, attribute.Value!);
+            s.Append('"');
+        }
+        if (Children.Count == 0)
+        {
+            s.Append("/>");
+            return;
+        }
+        s.Append('>');
+        bool indentChildren = Children.Count > 1 || Children[0].Kind != E4XKind.Text;
+        int nextIndentLevel = indentChildren ? indentLevel + PrettyIndent : 0;
+        foreach (var child in Children)
+        {
+            if (indentChildren) s.Append('\n');
+            child.AppendXmlString(s, nextIndentLevel);
+        }
+        if (indentChildren) s.Append('\n').Append(' ', indentLevel);
+        s.Append("</").Append(Name).Append('>');
+    }
+
+    // XMLClass.cpp:28 の prettyIndent の既定。
+    private const int PrettyIndent = 2;
+
+    // EscapeElementValue（AvmCore.cpp:3557-3612）の前後の空白を削る形（removeLeadingTrailingWhitespace が真）。
+    private static void AppendElementValue(StringBuilder s, string value)
+    {
+        int last = value.Length - 1;
+        while (last >= 0 && E4XParser.IsSpace(value[last])) last--;
+        int i = 0;
+        while (i <= last && E4XParser.IsSpace(value[i])) i++;
+        for (; i <= last; i++)
+        {
+            char c = value[i];
+            string? escaped = c switch { '<' => "&lt;", '>' => "&gt;", '&' => "&amp;", '\0' => "&#x0;", _ => null };
+            if (escaped is null) s.Append(c);
+            else s.Append(escaped);
+        }
+    }
+
+    // EscapeAttributeValue（AvmCore.cpp:3614-3651）。
+    private static void AppendAttributeValue(StringBuilder s, string value)
+    {
+        foreach (char c in value)
+        {
+            string? escaped = c switch
+            {
+                '"' => "&quot;", '<' => "&lt;", '&' => "&amp;", '\n' => "&#xA;", '\r' => "&#xD;", '\t' => "&#x9;", '\0' => "&#x0;", _ => null,
+            };
+            if (escaped is null) s.Append(c);
+            else s.Append(escaped);
+        }
     }
 
     // E4XNode.cpp _equals :833-927: 種類・名前・属性の数・子の数・値が同じで、属性は順によらず対になり、子は順に等しい。
@@ -493,7 +580,7 @@ internal static class E4XParser
     }
 
     // String::isSpace（StringObject.h:617-628）: 空白・タブ・LF・CR。
-    private static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r';
+    public static bool IsSpace(char c) => c is ' ' or '\t' or '\n' or '\r';
 
     private static void SkipSpaces(string s, ref int pos)
     {

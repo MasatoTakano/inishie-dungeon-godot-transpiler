@@ -292,14 +292,41 @@ public sealed class E4XTests
         Assert.Same(xml, AsOps.Call(xml, "valueOf"));
     }
 
+    // 複雑な内容は toXMLString の書式（XMLObject.cpp toString :2444-2477・XMLListObject.cpp toString :1220-1249 → __toXMLString）。
+    // XML の既定の設定（XMLClass.cpp:27-28: prettyPrinting は真・prettyIndent は 2）で、XMLList は節ごとに段 0 から書いて "\n" で
+    // つなぐ（XMLListObject.cpp:893-918）。要素（XMLObject.cpp __toXMLString :1147-1474）: 段の数の空白・`<名前`・属性ごとに
+    // ` 名前="値"`・子が無ければ `/>`。子が 2 つ以上か最初の子がテキストでなければ、子ごとに "\n" と段 +2 で書き、"\n" と自分の段の
+    // 空白の後に `</名前>`。そうでなければ（テキストの子 1 つ）段 0 でつなげて書く。テキストは前後の空白を削って `<`・`>`・`&`・NUL を
+    // 戻し、属性の値は `"`・`<`・`&`・タブ・LF・CR を戻す（AvmCore.cpp EscapeElementValue :3557-3612・EscapeAttributeValue :3614-3651）。
     [Fact]
-    public void 経路の外の文字列化と呼出しの形は未実装の印()
+    public void 複雑な内容の文字列化はtoXMLStringの書式()
+    {
+        var xml = Parse("<r><e a=\"1\" b='x'>  t1 </e><e>t2</e><f/></r>");
+        Assert.Equal("<e a=\"1\" b=\"x\">t1</e>\n<e>t2</e>", Text(AsOps.Get(xml, "e")));
+        Assert.Equal("<e a=\"1\" b=\"x\">t1</e>\n<e>t2</e>", AsOps.Call(AsOps.Get(xml, "e"), "toString"));
+        // 入れ子・空の要素・要素の子 1 つ。XMLList の節は段 0 から。
+        var nested = Parse("<r><a x=\"1\"><b>v</b><c/></a><d></d><p><q>z</q></p></r>");
+        Assert.Equal("<r>\n  <a x=\"1\">\n    <b>v</b>\n    <c/>\n  </a>\n  <d/>\n  <p>\n    <q>z</q>\n  </p>\n</r>", nested.toString());
+        Assert.Equal("<a x=\"1\">\n  <b>v</b>\n  <c/>\n</a>", Text(AsOps.Get(nested, "a")));
+        Assert.Equal("<p>\n  <q>z</q>\n</p>", Text(At(AsOps.Get(nested, "p"), 0)));
+        // テキストと要素の混ざった子は、テキストも段をつけて行ごと。
+        Assert.Equal("<r>\n  t\n  <b>v</b>\n  u\n</r>", Parse("<r>t<b>v</b>u</r>").toString());
+        // 戻し（テキストは < > &、属性の値は " < & タブ LF CR。> と ' はそのまま）。
+        Assert.Equal("<r>\n  <t>&lt;&gt;&amp;\"'</t>\n  <a v=\"&quot;&lt;>&amp;'&#x9;&#xA;&#xD;\"/>\n</r>",
+            Parse("<r><t>&lt;&gt;&amp;\"'</t><a v='&quot;&lt;&gt;&amp;&apos;&#9;&#10;&#13;'/></r>").toString());
+        // テキストの前後の空白は書くときに削る（単純な内容の文字列化は削らない）。空白だけなら空。NUL は &#x0;。
+        var put = Parse("<r><a/></r>");
+        AsOps.Set(put, "b", "  v  ");
+        AsOps.Set(put, "c", "   ");
+        AsOps.Set(put, "n", "<\0>");
+        Assert.Equal("  v  ", Text(AsOps.Get(put, "b")));
+        Assert.Equal("<r>\n  <a/>\n  <b>v</b>\n  <c></c>\n  <n>&lt;&#x0;&gt;</n>\n</r>", put.toString());
+    }
+
+    [Fact]
+    public void 経路の外の呼出しの形は未実装の印()
     {
         var xml = Parse("<r><a>1</a><a>2</a><c><d>x</d></c></r>");
-        // 複雑な内容（toXMLString の書式）。
-        Assert.Throws<AsNotImplementedException>(() => xml.toString());
-        Assert.Throws<AsNotImplementedException>(() => AsOps.CoerceString(AsOps.Get(xml, "c")));
-        Assert.Throws<AsNotImplementedException>(() => AsOps.CoerceString(AsOps.Get(xml, "a")));
         // valueOf のほかの宣言のない名前の呼出し（プロトタイプの関数・単純な内容の文字列のメソッド）。
         Assert.Throws<AsNotImplementedException>(() => AsOps.Call(AsOps.Get(xml, "c"), "split", "_"));
         Assert.Throws<AsNotImplementedException>(() => AsOps.Call(At(AsOps.Get(xml, "a"), 0), "split", "_"));
@@ -345,8 +372,9 @@ public sealed class E4XTests
         Assert.False(AsOps.Eq(two, AsUndefined.Value));
         Assert.True(AsOps.Eq(two, AsOps.Get(Parse("<q><a>1</a><a>1</a></q>"), "a")));
         Assert.False(AsOps.Eq(two, a));
-        // 複雑な内容と原始値の比較は toXMLString の文字列（未実装）。
-        Assert.Throws<AsNotImplementedException>(() => AsOps.Eq(AsOps.Get(xml, "c"), "x"));
+        // 複雑な内容と文字列・数の比較は ToPrimitive（toString は toXMLString の書式）と比べる（AvmCore.cpp:1484-1492）。
+        Assert.False(AsOps.Eq(AsOps.Get(xml, "c"), "x"));
+        Assert.True(AsOps.Eq(AsOps.Get(xml, "c"), "<c>\n  <d/>\n</c>"));
         Assert.False(AsOps.Eq(AsOps.Get(xml, "c"), null));
         // 両方が XML の + は XMLList の連結（instr.cpp op_add の E4X の枝）で、未実装。片方が文字列なら文字列の連結。
         Assert.Throws<AsNotImplementedException>(() => AsOps.Add(a, a));
@@ -559,4 +587,52 @@ public sealed class E4XTests
         foreach (string name in new[] { "mapdata1", "mapdata2", "mapdata3", "soukomap" })
             Assert.Equal(Expected(Body(raw, name)), AsOps.CoerceString(AsOps.Get(variables, name)));
     }
+
+    // AccessClass.as:1241 `emerge = xml.emergeX.(@emerge_no == mapNoNL)` と :1276 `emerge = xml.emerge`（String の変数）。B20（4_1000）・B40
+    // （8_1000）・area 14 の 1000 の絞り込みと、B10 の再訪（2_1000）の emerge は 2 件以上の列で、文字列は toXMLString の書式（値は
+    // :1286-1296 で上書きされて使われない）。全部の地図（A1〜A15）の全部の emerge_no と emerge を、別の計算と比べる。別の計算: コメントを
+    // 除いて <data> の直下の要素を正規表現で切り出し、1 件なら中身の前後の空白を削った文字列、2 件以上なら要素ごとに
+    // `<名前 属性="値">中身</名前>`（中身が空なら `<名前 属性="値"/>`）を "\n" でつなぐ。
+    [Fact]
+    public void 原作の地図のemergeXとemergeをloaderComp_maploadの式で文字列にできる()
+    {
+        var counts = new Dictionary<(int Area, string Name, string No), int>();
+        for (int area = 1; area <= 15; area++)
+        {
+            string raw = Read($"inishieMapA{area}.xml");
+            Assert.DoesNotContain('&', raw);     // 別の計算の前提（実体が無い）
+            string live = Regex.Replace(raw, "<!--.*?-->", "", RegexOptions.Singleline);
+            var xml = new XML(raw);
+            var emergeXs = Children(live, "emergeX");
+            foreach (string no in emergeXs.Select(e => e.Attribute("emerge_no")).Distinct())
+            {
+                var expected = emergeXs.FindAll(e => e.Attribute("emerge_no") == no);
+                counts[(area, "emergeX", no)] = expected.Count;
+                var filtered = AsOps.Filter(AsOps.Get(xml, "emergeX"), e => AsOps.Eq(AsOps.FilterAttribute(e, "emerge_no"), (object)(double)int.Parse(no)));
+                Assert.Equal(ListString("emergeX", expected), AsOps.CoerceString(filtered));
+            }
+            var emerges = Children(live, "emerge");
+            counts[(area, "emerge", "")] = emerges.Count;
+            Assert.Equal(ListString("emerge", emerges), AsOps.CoerceString(AsOps.Get(xml, "emerge")));
+        }
+        Assert.Equal((2, 2, 3, 3), (counts[(4, "emergeX", "1000")], counts[(8, "emergeX", "1000")], counts[(14, "emergeX", "1000")], counts[(2, "emerge", "")]));
+    }
+
+    private sealed record DataChild(List<(string Name, string Value)> Attributes, string Body)
+    {
+        public string Attribute(string name) => Attributes.Find(a => a.Name == name).Value;
+    }
+
+    private static List<DataChild> Children(string live, string name) =>
+        Regex.Matches(live, $"^    <{name} ([^>]*)>(.*?)</{name}>", RegexOptions.Singleline | RegexOptions.Multiline)
+            .Select(m => new DataChild(
+                Regex.Matches(m.Groups[1].Value, "(\\w+)\\s*=\\s*\"([^\"]*)\"").Select(a => (a.Groups[1].Value, a.Groups[2].Value)).ToList(),
+                m.Groups[2].Value.Trim(' ', '\t', '\n', '\r')))
+            .ToList();
+
+    private static string ListString(string name, List<DataChild> elements) =>
+        elements.Count == 1
+            ? elements[0].Body
+            : string.Join("\n", elements.Select(e => $"<{name}" + string.Concat(e.Attributes.Select(a => $" {a.Name}=\"{a.Value}\""))
+                + (e.Body.Length == 0 ? "/>" : $">{e.Body}</{name}>")));
 }

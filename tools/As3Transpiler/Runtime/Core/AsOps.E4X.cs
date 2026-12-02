@@ -62,7 +62,7 @@ public static partial class AsOps
     //  - XML と XML でないオブジェクト: 等しくない（:1397-1408）。
     //  - XML と原始値: XML が単純な内容なら、文字列にして比べる（E4X 11.5.1 の手順 4。:1467-1474。Boolean の数への変換 :1476-1482 より
     //    先。null は "null"・undefined は "undefined"〔:3027-3060〕）。複雑な内容なら、Boolean は数にし、null・undefined は等しくなく、
-    //    文字列・数は ToPrimitive（valueOf は自分 → toString。toXMLString の書式は未実装）と比べる（:1484-1492）。
+    //    文字列・数は ToPrimitive（valueOf は自分 → toString。toXMLString の書式）と比べる（:1484-1492）。
     private static bool E4XEquals(object? left, object? right)
     {
         if (left is XMLList list) return ListEquals(list, right);
