@@ -441,7 +441,8 @@ public static class DisplayComposition
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
     public static uint[] ComposeStage(Stage stage, int width, int height, uint backgroundRgb) => ComposeStageWithTexts(stage, width, height, backgroundRgb).Pixels;
 
-    // 合成の画素と、描かなかった TextField の文字の一覧（ホストが上に描く。描く順は一覧の順）。
+    // 合成の画素と、描かなかった TextField の文字の一覧（ホストが上に描く。描く順は一覧の順）と、描いた Bitmap の画像の一覧。replacements の
+    // BitmapData は、格納値の代わりにその列（同じ寸法・行優先）で描く（BitmapData は変えない。Host の補間の中間の絵: 設計 §4.4）。
     [As3PartialStub("stage.quality が low でない合成")]
     [As3PartialStub("z を書いた表示物・曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
@@ -449,19 +450,20 @@ public static class DisplayComposition
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
     [As3PartialStub("縮小する画像（mip-mapping）")]
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
-    public static ComposedStage ComposeStageWithTexts(Stage stage, int width, int height, uint backgroundRgb)
+    public static ComposedStage ComposeStageWithTexts(Stage stage, int width, int height, uint backgroundRgb,
+        IReadOnlyDictionary<BitmapData, uint[]>? replacements = null)
     {
         RequireLowQuality(stage, "合成");
         var pixels = new uint[width * height];
         Array.Fill(pixels, 0xFF000000 | backgroundRgb);
-        var canvas = new Canvas(pixels, width, height, Opaque: true, Clip: null, new List<ComposedText>());
+        var canvas = new Canvas(pixels, width, height, Opaque: true, Clip: null, new List<ComposedText>()) { Replacements = replacements };
         RenderObject(canvas, stage, RenderMatrix.Identity, applyTransform: true);
-        return new ComposedStage(pixels, canvas.Texts!);
+        return new ComposedStage(pixels, canvas.Texts!, canvas.Bitmaps);
     }
 
     // BitmapData.draw の (2) の枝（元が BitmapData）。stage.quality が low でなければ、線形部が対角か反対角で写した矩形の辺が整数の px に乗るとき（MSAA の覆いと
     // 中心の標本が同じ）だけ。BitmapData の元は画素へ寄せない（operations.rs:1510 の PixelSnapping::Never）。
-    internal static void DrawBitmapData(BitmapData target, BitmapData source, RenderMatrix transform, BitmapData.Region? clip)
+    internal static void DrawBitmapData(BitmapData target, BitmapData source, RenderMatrix transform, PixelRegion? clip)
     {
         var canvas = Begin(target, clip);
         RenderBitmap(canvas, source, transform, snap: false, requireIntegerEdges: !IsLowQuality(target.__as3_environment.Stage));
@@ -469,7 +471,7 @@ public static class DisplayComposition
     }
 
     // BitmapData.draw の (2) の枝（元が DisplayObject。operations.rs:1513-1518: 根の自分の行列は使わない）。
-    internal static void DrawDisplayObject(BitmapData target, DisplayObject source, RenderMatrix transform, BitmapData.Region? clip)
+    internal static void DrawDisplayObject(BitmapData target, DisplayObject source, RenderMatrix transform, PixelRegion? clip)
     {
         RequireLowQuality(target.__as3_environment.Stage, "DisplayObject の draw");
         var canvas = Begin(target, clip);
@@ -478,7 +480,7 @@ public static class DisplayComposition
     }
 
     // 先の写しへ描いて、全部描けたら先へ戻す（途中の未実装で先を半端に変えない）。
-    private static Canvas Begin(BitmapData target, BitmapData.Region? clip)
+    private static Canvas Begin(BitmapData target, PixelRegion? clip)
     {
         if (clip is { } region && (region.XMax < region.XMin || region.YMax < region.YMin))
             throw new AsNotImplementedException("行列のある draw の負の幅・高さの clipRect（Ruffle は向きの逆の矩形を覆いにする）");
@@ -497,10 +499,16 @@ public static class DisplayComposition
         if (!IsLowQuality(stage)) throw new AsNotImplementedException($"stage.quality が low でない{what}（{stage.__as3_quality}）");
     }
 
-    private sealed record Canvas(uint[] Pixels, int Width, int Height, bool Opaque, BitmapData.Region? Clip, List<ComposedText>? Texts)
+    private sealed record Canvas(uint[] Pixels, int Width, int Height, bool Opaque, PixelRegion? Clip, List<ComposedText>? Texts)
     {
         // draw の先の画像の格納値（元の中の Bitmap が同じ画像を表示していないかを見る）。
         public uint[]? Target { get; init; }
+
+        // 格納値の代わりに描く列（ComposeStageWithTexts の replacements）。
+        public IReadOnlyDictionary<BitmapData, uint[]>? Replacements { get; init; }
+
+        // 描いた Bitmap の画像（最初に描いた順・重なりなし）。
+        public List<BitmapData> Bitmaps { get; } = new();
 
         // ホストが上に描く文字の場所（stage の px。描いた順）。後に描く画素がここに重なると、文字の下に入るはずの物が上に見えるので部分の印。
         // タイムラインの欄の文字は枠の外へ出うる（ホストは切り取らない）ので、全体を場所にする。
@@ -538,6 +546,7 @@ public static class DisplayComposition
                 {
                     if (data.__as3_environment != node.__as3_environment)
                         throw new AsNotImplementedException("別の環境の画像を表示する Bitmap の合成");
+                    if (!canvas.Bitmaps.Contains(data)) canvas.Bitmaps.Add(data);
                     // AS3 の Bitmap とタイムラインの画像は PixelSnapping auto（core/src/display_object/bitmap.rs:141-163）。
                     RenderBitmap(canvas, data, matrix, snap: true, requireIntegerEdges: false);
                 }
@@ -595,7 +604,7 @@ public static class DisplayComposition
         static bool OpensAtZero(double gx, double gy) => gx > 0 || gx == 0 && gy > 0;
         bool uFromZero = OpensAtZero(d / det, -c / det), vFromZero = OpensAtZero(-b / det, a / det);
         static bool Inside(double t, int size, bool fromZero) => fromZero ? t >= 0 && t < size : t > 0 && t <= size;
-        uint[] pixels = data.StoredPixels;
+        uint[] pixels = canvas.Replacements?.GetValueOrDefault(data) ?? data.StoredPixels;
         var (rowFrom, rowTo) = canvas.Rows(y0, y1);
         var (columnFrom, columnTo) = canvas.Columns(x0, x1);
         for (long py = rowFrom; py < rowTo; py++)
@@ -749,8 +758,9 @@ public static class DisplayComposition
     }
 }
 
-// 合成の結果: 画素（乗算済み ARGB・行優先・不透明）と、描かなかった文字の一覧（ホストが一覧の順に上に描く）。
-public sealed record ComposedStage(uint[] Pixels, IReadOnlyList<ComposedText> Texts);
+// 合成の結果: 画素（乗算済み ARGB・行優先・不透明）と、描かなかった文字の一覧（ホストが一覧の順に上に描く）と、描いた Bitmap の画像の一覧
+// （画面の外の物も。最初に描いた順・重なりなし）。
+public sealed record ComposedStage(uint[] Pixels, IReadOnlyList<ComposedText> Texts, IReadOnlyList<BitmapData> Bitmaps);
 
 // 描かなかった TextField の文字。X・Y・Width・Height は stage の px の枠（DefineEditText の枠を、TextField の位置へ移したもの。Flash の
 // 枠の内側の余白 2px は含まない）。FontId は SWF の DefineFont の番号（タイムラインの欄。原作は 6 =「ＭＳ ゴシック」の機器のフォント。AS3 が

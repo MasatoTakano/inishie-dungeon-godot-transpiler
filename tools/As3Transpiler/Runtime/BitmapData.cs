@@ -111,6 +111,9 @@ public class BitmapData : IBitmapDrawable
     // 表示リストの合成（DisplayComposition）が読み書きする格納値の列（行優先）。
     internal uint[] StoredPixels => _stored;
 
+    // 画素の面（列はこの画像の物そのもの）。画素の手順（BitmapPixels）へ渡す。Host（描画の記録の口の側）は読んで写すだけ（書くと AS3 の画像が変わる）。
+    [As3Hidden] public PixelSurface Surface => new(_stored, _width, _height, Transparent);
+
     // 非乗算RGB（αなし）。範囲外は0（operations.rs:129-137）。中間αの非乗算はFlash実測由来の丸め表
     // （bitmap_data.rs:112-153）を要するため実装せず、対象外として失敗させる。α=0/255は表に依らず恒等。
     [As3PartialStub("中間α（1〜254）の画素の読戻し")]
@@ -126,13 +129,11 @@ public class BitmapData : IBitmapDrawable
     [As3PartialStub("非有限・int32 の範囲外の矩形の値")]
     public void fillRect(Rectangle rect, uint color)
     {
-        var (x, y, xMax, yMax) = PixelRect(rect);
-        if (xMax < x || yMax < y) throw new AsNotImplementedException("負の幅・高さのfillRectは対象外です。");
-        uint value = Store(color, Transparent);
-        for (int row = Math.Max(y, 0); row < Math.Min(yMax, height); row++)
-            for (int column = Math.Max(x, 0); column < Math.Min(xMax, width); column++)
-                _stored[row * width + column] = value;
+        var region = PixelRect(rect);
+        if (region.XMax < region.XMin || region.YMax < region.YMin) throw new AsNotImplementedException("負の幅・高さのfillRectは対象外です。");
+        BitmapPixels.FillRect(Surface, region, color);
         __as3_environment.Record(new FillRectCall(Id, rect.Snapshot(), color));
+        __as3_environment.DrawRecorder?.FillRect(this, region, color);
     }
 
     [As3PartialStub("同じ画像の中の複写（元か alpha の画像が先と同じ画像）")]
@@ -141,7 +142,7 @@ public class BitmapData : IBitmapDrawable
     public void copyPixels(BitmapData sourceBitmapData, Rectangle sourceRect, Point destPoint,
         BitmapData? alphaBitmapData = null, Point? alphaPoint = null, bool mergeAlpha = false)
     {
-        var (sx, sy, sxMax, syMax) = PixelRect(sourceRect);
+        var region = PixelRect(sourceRect);
         int dx = AsNumber.ToInt32(destPoint.x);
         int dy = AsNumber.ToInt32(destPoint.y);
         // null・undefined の alphaPoint は (0, 0)（avm2 bitmap_data.rs:254-268）。
@@ -152,95 +153,14 @@ public class BitmapData : IBitmapDrawable
         // 識別子と記録は環境ごと。
         if (sourceBitmapData.__as3_environment != __as3_environment || alphaBitmapData is not null && alphaBitmapData.__as3_environment != __as3_environment)
             throw new AsNotImplementedException("別環境の画像からのcopyPixelsは対象外です。");
-        // alpha の画像が元と同じ画像で、原点が元の矩形の左上なら通常の形（operations.rs:1093-1105）。
-        if (alphaBitmapData is not null && !(ReferenceEquals(alphaBitmapData, sourceBitmapData) && ax == sx && ay == sy))
-            CopyWithAlphaSource(sourceBitmapData, sx, sy, sxMax - sx, syMax - sy, dx, dy, alphaBitmapData, ax, ay, mergeAlpha);
-        else
-        {
-            // operations.rs:1044-1081: 先の全体と元の全体と元の矩形の大きさを交わらせて、copy_on_cpu の合成の条件は
-            // `(元透過 && !先透過) || mergeAlpha`（copy_on_cpu.rs:15-18 が不透明元の合成を止める）。
-            var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
-                (sx, sy), ((long)sxMax - sx, (long)syMax - sy));
-            CopyOnCpu(sourceBitmapData, sourceRegion, destRegion, sourceBitmapData.Transparent && !Transparent || mergeAlpha);
-        }
+        // alpha の画像が元と同じ画像で、原点が元の矩形の左上なら通常の形（operations.rs:1093-1105）。画素の手順と記録の口へは alpha を null で渡す。
+        var alpha = alphaBitmapData is not null && !(ReferenceEquals(alphaBitmapData, sourceBitmapData) && ax == region.XMin && ay == region.YMin)
+            ? alphaBitmapData
+            : null;
+        BitmapPixels.CopyPixels(Surface, sourceBitmapData.Surface, region, dx, dy, alpha?.Surface, ax, ay, mergeAlpha);
         __as3_environment.Record(new CopyPixelsCall(Id, sourceBitmapData.Id, sourceRect.Snapshot(), destPoint.Snapshot(),
             alphaBitmapData?.Id, alphaPoint?.Snapshot(), mergeAlpha));
-    }
-
-    // operations.rs:1083-1232 copy_pixels_with_alpha_source の画素の手順（設計 §4.4）。元の矩形の各画素を、先・元・alpha の画像の
-    // 範囲外は飛ばして、alpha の画像の α で乗算し直してから、mergeAlpha か不透明な先なら blend_over で合成する（α を 255 にしない）。
-    private void CopyWithAlphaSource(BitmapData source, int sx, int sy, long sourceWidth, long sourceHeight, int dx, int dy,
-        BitmapData alpha, int ax, int ay, bool mergeAlpha)
-    {
-        for (long sourceY = sy; sourceY < sy + sourceHeight; sourceY++)
-            for (long sourceX = sx; sourceX < sx + sourceWidth; sourceX++)
-            {
-                long destX = sourceX - sx + dx, destY = sourceY - sy + dy;
-                if (!InBounds(this, destX, destY) || !InBounds(source, sourceX, sourceY)) continue;
-                uint sourceColor = source._stored[sourceY * source.width + sourceX];
-                uint sourceAlpha = sourceColor >> 24;
-                uint finalAlpha;
-                if (alpha.Transparent)
-                {
-                    long alphaX = sourceX - sx + ax, alphaY = sourceY - sy + ay;
-                    if (!InBounds(alpha, alphaX, alphaY)) continue;
-                    uint a = alpha._stored[alphaY * alpha.width + alphaX] >> 24;
-                    finalAlpha = !source.Transparent ? a : a == 255 ? sourceAlpha : (a * sourceAlpha) >> 8;
-                }
-                else finalAlpha = source.Transparent ? sourceAlpha : 255;
-                // 非乗算へ戻す: (c ÷ (α ÷ 255)).round() as u8（Rust の round は 0.5 を 0 から遠い方へ、as u8 は NaN を 0、範囲外を端へ）。
-                double factor = sourceAlpha / 255.0;
-                uint Unmultiply(int shift)
-                {
-                    double value = Channel(sourceColor, shift) / factor;
-                    return double.IsNaN(value) ? 0 : (uint)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
-                }
-                uint intermediate = Store(finalAlpha << 24 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0), transparent: true);
-                long index = destY * width + destX;
-                _stored[index] = mergeAlpha || !Transparent ? BlendOver(_stored[index], intermediate, opaque: false) : intermediate;
-            }
-    }
-
-    private static bool InBounds(BitmapData bitmap, long x, long y) => x >= 0 && x < bitmap.width && y >= 0 && y < bitmap.height;
-
-    // copy_on_cpu.rs:6-93（別の画像どうし）。合成しないなら格納値の複写、合成するなら blend_over（先が不透明なら α を 255）。
-    // 不透明な元は合成しない（α = 255 で結果が複写と同じ。:15-18）。透過の元を合成せずに不透明な先へ写す枝（:54-63）は、呼び手
-    // （copyPixels・draw）の条件では通らない。
-    private void CopyOnCpu(BitmapData source, Region sourceRegion, Region destRegion, bool blend)
-    {
-        blend &= source.Transparent;
-        for (int y = 0; y < destRegion.Height; y++)
-            for (int x = 0; x < destRegion.Width; x++)
-            {
-                uint color = source._stored[(sourceRegion.YMin + y) * source.width + sourceRegion.XMin + x];
-                int index = (destRegion.YMin + y) * width + destRegion.XMin + x;
-                _stored[index] = blend ? BlendOver(_stored[index], color, opaque: !Transparent) : color;
-            }
-    }
-
-    // 画素の矩形（半開区間）。
-    internal readonly record struct Region(int XMin, int YMin, int XMax, int YMax)
-    {
-        public int Width => XMax - XMin;
-        public int Height => YMax - YMin;
-    }
-
-    // Ruffle render/src/bitmap.rs:619-674 clamp_with_intersection（self は先の全体、other は元の全体）。両方を自分の点の座標へ移して交わらせ、
-    // さらに (0, 0, size) と交わらせて戻す。空なら両方とも空。
-    internal static (Region Dest, Region Source) ClampWithIntersection(int destWidth, int destHeight, (long X, long Y) destPoint,
-        int sourceWidth, int sourceHeight, (long X, long Y) sourcePoint, (long Width, long Height) size)
-    {
-        static (long, long, long, long) Intersect((long X0, long Y0, long X1, long Y1) r1, (long X0, long Y0, long X1, long Y1) r2)
-        {
-            long x0 = Math.Max(Math.Min(r1.X0, r1.X1), Math.Min(r2.X0, r2.X1)), y0 = Math.Max(Math.Min(r1.Y0, r1.Y1), Math.Min(r2.Y0, r2.Y1));
-            long x1 = Math.Min(r1.X1, r2.X1), y1 = Math.Min(r1.Y1, r2.Y1);
-            return (Math.Min(x0, x1), Math.Min(y0, y1), x1, y1);
-        }
-        var (x0, y0, x1, y1) = Intersect(Intersect((-destPoint.X, -destPoint.Y, destWidth - destPoint.X, destHeight - destPoint.Y),
-            (-sourcePoint.X, -sourcePoint.Y, sourceWidth - sourcePoint.X, sourceHeight - sourcePoint.Y)), (0, 0, size.Width, size.Height));
-        if (x0 == x1 || y0 == y1) return (default, default);
-        return (new Region((int)(x0 + destPoint.X), (int)(y0 + destPoint.Y), (int)(x1 + destPoint.X), (int)(y1 + destPoint.Y)),
-            new Region((int)(x0 + sourcePoint.X), (int)(y0 + sourcePoint.Y), (int)(x1 + sourcePoint.X), (int)(y1 + sourcePoint.Y)));
+        __as3_environment.DrawRecorder?.CopyPixels(this, sourceBitmapData, region, dx, dy, alpha, ax, ay, mergeAlpha);
     }
 
     // 規則は Godot での起動の設計 §4.4 の draw の行（Ruffle operations.rs:1375-1567）。行列の a・b・c・d は f32、tx・ty は twips へ 0 の方へ
@@ -278,7 +198,7 @@ public class BitmapData : IBitmapDrawable
             throw new AsNotImplementedException("恒等以外のColorTransformは対象外です。");
         if (blendMode is not (null or BlendMode.NORMAL)) throw new AsNotImplementedException($"対象外のblendModeです: {blendMode}");
         var transform = matrix is null ? RenderMatrix.Identity : RenderMatrix.FromAs3(matrix);
-        Region? clip = clipRect is null ? null : ClipRegion(clipRect);
+        PixelRegion? clip = clipRect is null ? null : ClipRegion(clipRect);
         switch (source)
         {
             case BitmapData bitmap:
@@ -298,23 +218,24 @@ public class BitmapData : IBitmapDrawable
     }
 
     // clipRect の偶数丸め（avm2 display_object.rs:919-939。twips へ ×20 するので、その範囲に収まる値だけ）。
-    private static Region ClipRegion(Rectangle clipRect)
+    private static PixelRegion ClipRegion(Rectangle clipRect)
     {
-        var (x, y, xMax, yMax) = PixelRect(clipRect);
+        var region = PixelRect(clipRect);
+        var (x, y, xMax, yMax) = region;
         const int limit = int.MaxValue / 20;
         if (Math.Abs((long)x) > limit || Math.Abs((long)y) > limit || Math.Abs((long)xMax) > limit || Math.Abs((long)yMax) > limit)
             throw new AsNotImplementedException($"twips の範囲外の clipRect です: {x},{y},{xMax},{yMax}");
-        return new Region(x, y, xMax, yMax);
+        return region;
     }
 
     // operations.rs:1397-1460（a・b・c・d が 1・0・0・1）: 平行移動は px の floor、clip は x・y の floor と幅・高さの ceil（偶数丸めの整数なので
     // そのまま）で、先の全体と元の全体と clip を交わらせ、元が透過なら合成する。
-    private void DrawTranslated(BitmapData source, RenderMatrix transform, Region? clip)
+    private void DrawTranslated(BitmapData source, RenderMatrix transform, PixelRegion? clip)
     {
         long tx = (long)Math.Floor(transform.Tx / 20.0), ty = (long)Math.Floor(transform.Ty / 20.0);
         var (cx, cy, cw, ch) = clip is { } c ? (c.XMin, c.YMin, (long)c.XMax - c.XMin, (long)c.YMax - c.YMin) : (0, 0, width, height);
-        var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (cx, cy), source.width, source.height, (cx - tx, cy - ty), (cw, ch));
-        CopyOnCpu(source, sourceRegion, destRegion, blend: source.Transparent);
+        var (destRegion, sourceRegion) = BitmapPixels.ClampWithIntersection(width, height, (cx, cy), source.width, source.height, (cx - tx, cy - ty), (cw, ch));
+        BitmapPixels.CopyOnCpu(Surface, source.Surface, sourceRegion, destRegion, blend: source.Transparent);
     }
 
     // ARGB（非乗算）。範囲外は0。不透明画像は格納値そのまま（α=255）。透過画像は非乗算へ戻す（operations.rs:93-103 get_pixel32）。
@@ -399,7 +320,7 @@ public class BitmapData : IBitmapDrawable
         if (sourceBitmapData.__as3_environment != __as3_environment) throw new AsNotImplementedException("別環境の画像からのthresholdは対象外です。");
         uint maskedThreshold = threshold & mask;
         uint replacement = Store(color, transparent: true);
-        var (destRegion, sourceRegion) = ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
+        var (destRegion, sourceRegion) = BitmapPixels.ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
             (sx, sy), ((long)sxMax - sx, (long)syMax - sy));
         uint count = 0;
         for (int y = 0; y < destRegion.Height; y++)
@@ -431,7 +352,7 @@ public class BitmapData : IBitmapDrawable
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
     }
 
-    private static uint Channel(uint argb, int shift) => (argb >> shift) & 0xFF;
+    internal static uint Channel(uint argb, int shift) => (argb >> shift) & 0xFF;
 
     // Ruffle bitmap_data.rs:98-110 to_premultiplied_alpha: 透過なら α はそのまま、各成分 (c × α + 127) ÷ 255（整数の割り算）。不透明なら
     // α = 255 で色はそのまま（(c × 255 + 127) ÷ 255 = c）。Ruffle 自身が「This has some accuracy issues with some alpha values」と注記する
@@ -451,8 +372,8 @@ public class BitmapData : IBitmapDrawable
         return (opaque ? 255 : Blend(24)) << 24 | Blend(16) << 16 | Blend(8) << 8 | Blend(0);
     }
 
-    private static (int X, int Y, int XMax, int YMax) PixelRect(Rectangle rect) =>
-        (RoundToEven(rect.x), RoundToEven(rect.y), RoundToEven(rect.x + rect.width), RoundToEven(rect.y + rect.height));
+    private static PixelRegion PixelRect(Rectangle rect) =>
+        new(RoundToEven(rect.x), RoundToEven(rect.y), RoundToEven(rect.x + rect.width), RoundToEven(rect.y + rect.height));
 
     // Ruffle core/src/ecma_conversions.rs:64-72 round_to_even。範囲外の i32::MIN 置換は採らず失敗させる。
     private static int RoundToEven(double value)
@@ -461,6 +382,119 @@ public class BitmapData : IBitmapDrawable
         if (!double.IsFinite(rounded) || rounded < int.MinValue || rounded > int.MaxValue)
             throw new AsNotImplementedException($"矩形の値が非有限またはint32範囲外です: {value}");
         return (int)rounded;
+    }
+}
+
+// 画素の面: 格納値の列（行優先。透過なら乗算済みの ARGB、不透明なら α = 255 の ARGB）・寸法・透過。BitmapData の中身（BitmapData.Surface。
+// 列はその画像の物）と、描画の記録の口の側が写した画素（Host の補間）を、同じ画素の手順（BitmapPixels）で描く。
+public readonly record struct PixelSurface(uint[] Pixels, int Width, int Height, bool Transparent);
+
+// 画素の矩形（半開区間）。copyPixels・fillRect の解決した矩形（round_to_even の後。範囲の外へ出ることも、copyPixels では幅・高さが負のことも
+// ある）と、clamp_with_intersection の結果。
+public readonly record struct PixelRegion(int XMin, int YMin, int XMax, int YMax)
+{
+    public int Width => XMax - XMin;
+    public int Height => YMax - YMin;
+}
+
+// copyPixels・fillRect の画素の手順（設計 §4.4）。引数は解決した値で、描画の記録の口（IFlashDrawRecorder）が受ける値と同じ。BitmapData はこれを
+// 通し、Host の補間は写した画素で同じ関数を呼んで描き直す（plan「GodotHost の 60fps 表示」§2 の 5。置き場所を変えなければ同じ画素）。検査
+// （同じ画像・別の環境・負の幅の fillRect・非有限の値）は呼び手（BitmapData）がする。元・alpha の面は先の面と別の列であること。
+public static class BitmapPixels
+{
+    // copyPixels（Ruffle operations.rs:1044-1081）。alpha が null なら通常の形: 先の全体と元の全体と元の矩形の大きさを交わらせて、copy_on_cpu の
+    // 合成の条件は `(元透過 && !先透過) || mergeAlpha`（copy_on_cpu.rs:15-18 が不透明元の合成を止める）。alpha の画像が元と同じ画像で原点が元の
+    // 矩形の左上の形（:1093-1105）は、呼び手が null にする。
+    public static void CopyPixels(PixelSurface target, PixelSurface source, PixelRegion sourceRect, int destX, int destY,
+        PixelSurface? alpha, int alphaX, int alphaY, bool mergeAlpha)
+    {
+        if (alpha is { } alphaSurface)
+            CopyWithAlphaSource(target, source, sourceRect.XMin, sourceRect.YMin, sourceRect.Width, sourceRect.Height, destX, destY, alphaSurface,
+                alphaX, alphaY, mergeAlpha);
+        else
+        {
+            var (destRegion, sourceRegion) = ClampWithIntersection(target.Width, target.Height, (destX, destY), source.Width, source.Height,
+                (sourceRect.XMin, sourceRect.YMin), ((long)sourceRect.XMax - sourceRect.XMin, (long)sourceRect.YMax - sourceRect.YMin));
+            CopyOnCpu(target, source, sourceRegion, destRegion, source.Transparent && !target.Transparent || mergeAlpha);
+        }
+    }
+
+    // fillRect（operations.rs:32-69 fill_rect）: 色を先の透過で格納値にして（設計 §4.4 の中間αの格納）、先の範囲の中を塗る。
+    public static void FillRect(PixelSurface target, PixelRegion rect, uint color)
+    {
+        uint value = BitmapData.Store(color, target.Transparent);
+        for (int row = Math.Max(rect.YMin, 0); row < Math.Min(rect.YMax, target.Height); row++)
+            for (int column = Math.Max(rect.XMin, 0); column < Math.Min(rect.XMax, target.Width); column++)
+                target.Pixels[row * target.Width + column] = value;
+    }
+
+    // operations.rs:1083-1232 copy_pixels_with_alpha_source の画素の手順（設計 §4.4）。元の矩形の各画素を、先・元・alpha の画像の
+    // 範囲外は飛ばして、alpha の画像の α で乗算し直してから、mergeAlpha か不透明な先なら blend_over で合成する（α を 255 にしない）。
+    private static void CopyWithAlphaSource(PixelSurface target, PixelSurface source, int sx, int sy, long sourceWidth, long sourceHeight, int dx, int dy,
+        PixelSurface alpha, int ax, int ay, bool mergeAlpha)
+    {
+        for (long sourceY = sy; sourceY < sy + sourceHeight; sourceY++)
+            for (long sourceX = sx; sourceX < sx + sourceWidth; sourceX++)
+            {
+                long destX = sourceX - sx + dx, destY = sourceY - sy + dy;
+                if (!InBounds(target, destX, destY) || !InBounds(source, sourceX, sourceY)) continue;
+                uint sourceColor = source.Pixels[sourceY * source.Width + sourceX];
+                uint sourceAlpha = sourceColor >> 24;
+                uint finalAlpha;
+                if (alpha.Transparent)
+                {
+                    long alphaX = sourceX - sx + ax, alphaY = sourceY - sy + ay;
+                    if (!InBounds(alpha, alphaX, alphaY)) continue;
+                    uint a = alpha.Pixels[alphaY * alpha.Width + alphaX] >> 24;
+                    finalAlpha = !source.Transparent ? a : a == 255 ? sourceAlpha : (a * sourceAlpha) >> 8;
+                }
+                else finalAlpha = source.Transparent ? sourceAlpha : 255;
+                // 非乗算へ戻す: (c ÷ (α ÷ 255)).round() as u8（Rust の round は 0.5 を 0 から遠い方へ、as u8 は NaN を 0、範囲外を端へ）。
+                double factor = sourceAlpha / 255.0;
+                uint Unmultiply(int shift)
+                {
+                    double value = BitmapData.Channel(sourceColor, shift) / factor;
+                    return double.IsNaN(value) ? 0 : (uint)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
+                }
+                uint intermediate = BitmapData.Store(finalAlpha << 24 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0), transparent: true);
+                long index = destY * target.Width + destX;
+                target.Pixels[index] = mergeAlpha || !target.Transparent ? BitmapData.BlendOver(target.Pixels[index], intermediate, opaque: false) : intermediate;
+            }
+    }
+
+    private static bool InBounds(PixelSurface surface, long x, long y) => x >= 0 && x < surface.Width && y >= 0 && y < surface.Height;
+
+    // copy_on_cpu.rs:6-93（別の画像どうし）。合成しないなら格納値の複写、合成するなら blend_over（先が不透明なら α を 255）。
+    // 不透明な元は合成しない（α = 255 で結果が複写と同じ。:15-18）。透過の元を合成せずに不透明な先へ写す枝（:54-63）は、呼び手
+    // （copyPixels・draw）の条件では通らない。
+    internal static void CopyOnCpu(PixelSurface target, PixelSurface source, PixelRegion sourceRegion, PixelRegion destRegion, bool blend)
+    {
+        blend &= source.Transparent;
+        for (int y = 0; y < destRegion.Height; y++)
+            for (int x = 0; x < destRegion.Width; x++)
+            {
+                uint color = source.Pixels[(sourceRegion.YMin + y) * source.Width + sourceRegion.XMin + x];
+                int index = (destRegion.YMin + y) * target.Width + destRegion.XMin + x;
+                target.Pixels[index] = blend ? BitmapData.BlendOver(target.Pixels[index], color, opaque: !target.Transparent) : color;
+            }
+    }
+
+    // Ruffle render/src/bitmap.rs:619-674 clamp_with_intersection（self は先の全体、other は元の全体）。両方を自分の点の座標へ移して交わらせ、
+    // さらに (0, 0, size) と交わらせて戻す。空なら両方とも空。
+    internal static (PixelRegion Dest, PixelRegion Source) ClampWithIntersection(int destWidth, int destHeight, (long X, long Y) destPoint,
+        int sourceWidth, int sourceHeight, (long X, long Y) sourcePoint, (long Width, long Height) size)
+    {
+        static (long, long, long, long) Intersect((long X0, long Y0, long X1, long Y1) r1, (long X0, long Y0, long X1, long Y1) r2)
+        {
+            long x0 = Math.Max(Math.Min(r1.X0, r1.X1), Math.Min(r2.X0, r2.X1)), y0 = Math.Max(Math.Min(r1.Y0, r1.Y1), Math.Min(r2.Y0, r2.Y1));
+            long x1 = Math.Min(r1.X1, r2.X1), y1 = Math.Min(r1.Y1, r2.Y1);
+            return (Math.Min(x0, x1), Math.Min(y0, y1), x1, y1);
+        }
+        var (x0, y0, x1, y1) = Intersect(Intersect((-destPoint.X, -destPoint.Y, destWidth - destPoint.X, destHeight - destPoint.Y),
+            (-sourcePoint.X, -sourcePoint.Y, sourceWidth - sourcePoint.X, sourceHeight - sourcePoint.Y)), (0, 0, size.Width, size.Height));
+        if (x0 == x1 || y0 == y1) return (default, default);
+        return (new PixelRegion((int)(x0 + destPoint.X), (int)(y0 + destPoint.Y), (int)(x1 + destPoint.X), (int)(y1 + destPoint.Y)),
+            new PixelRegion((int)(x0 + sourcePoint.X), (int)(y0 + sourcePoint.Y), (int)(x1 + sourcePoint.X), (int)(y1 + sourcePoint.Y)));
     }
 }
 

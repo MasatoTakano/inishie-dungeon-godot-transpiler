@@ -76,6 +76,10 @@ public sealed class FlashEnvironment
     // Copy・Cut がクリップボードを書いたとき（GodotHost が OS のクリップボードへ写す。Host/Run は置かない）。
     public Action<string>? ClipboardWritten { get; set; }
 
+    // 描画の記録の口（設計 §4.4。plan「GodotHost の 60fps 表示」§2 の 1）。copyPixels・fillRect が描いた後に、解決した引数と画像を渡す。
+    // 未設定なら渡さない（今と同じ）。Records・RecordsEnabled とは別（長い実行で記録を止めても渡す）。
+    public IFlashDrawRecorder? DrawRecorder { get; set; }
+
     // ---- 記録
 
     // 記録するか（既定は記録する）。Host は長く動かすとき false にして、記録をためない（1 フレームに約 80 件。設計 §4.1）。
@@ -252,6 +256,21 @@ public interface IFlashAudio
     void SetTransform(int channel, double volume, double pan);
     double Length(object sound);
     object? Load(string url);
+}
+
+// 描画の記録の口（設計 §4.4）。観測だけで、戻りは無く、Runtime の状態（Records・BitmapData の Id・乱数）に触れない。AS3 の Error・部分の印で
+// 止まった呼出しと、ほかの書込み（draw・setPixel・floodFill・threshold・merge）は渡さない。画像は渡した時点の画素で、口の側が要る分を写して
+// 持つ（同じフレームの後の書込みで変わる）。値は画素の手順（BitmapPixels.CopyPixels・FillRect）の引数と同じ:
+//  - sourceRect・rect は round_to_even の後（半開区間。範囲の外へ出ることも、copyPixels では幅・高さが負のこともある）。
+//  - destX・destY・alphaX・alphaY は ToInt32 の後（alphaPoint の null は (0, 0)）。
+//  - alpha は、元と同じ画像で原点が元の矩形の左上の形（通常の形。画素の手順が alpha の無い形と同じ）なら null。
+//  - color は AS3 の値（格納値は先の透過で決まる）。
+public interface IFlashDrawRecorder
+{
+    void CopyPixels(BitmapData target, BitmapData source, PixelRegion sourceRect, int destX, int destY, BitmapData? alpha, int alphaX, int alphaY,
+        bool mergeAlpha);
+
+    void FillRect(BitmapData target, PixelRegion rect, uint color);
 }
 
 // 読込みの情報（Host が SWF の値で作る）。BytesTotal は SWF のファイルの大きさ（圧縮したまま）。Parameters は起動の引数（FlashVars）。
