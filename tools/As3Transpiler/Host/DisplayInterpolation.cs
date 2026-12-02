@@ -15,9 +15,9 @@ public enum InterpolationOutcome
 }
 
 // 表示の補間（Godot での起動の設計 §6「表示の補間（Host の分）」。plan「GodotHost の 60fps 表示」§2 の 1〜6・8）。描画の記録の口として、前の Tick の
-// 合成が表示した画像への copyPixels・fillRect を区切りから記録し、Tick の終わり（EndTick）に前と今の手順を突き合わせて、中間の置き場所で今の手順を
-// 描き直した絵を合成する。生成物を呼ばず、Runtime の状態（BitmapData の Id の払出し・中身・Records・乱数）を変えない: 描き直しは写した画素と自分の
-// 列へ Runtime の画素の手順（BitmapPixels）で行い、中間の絵は合成の差し替えで出す。
+// 合成が表示した画像への copyPixels・fillRect を区切りから記録し、Tick の終わり（EndTick）に前と今の手順を突き合わせて（InterpolationMatching）、
+// 中間の置き場所で今の手順を描き直した絵を合成する。生成物を呼ばず、Runtime の状態（BitmapData の Id の払出し・中身・Records・乱数）を変えない:
+// 描き直しは写した画素と自分の列へ Runtime の画素の手順（BitmapPixels）で行い、中間の絵は合成の差し替えで出す。
 public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecorder
 {
     // T（補う動きの上限。px。plan §2）。
@@ -100,10 +100,10 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
             InterpolationOutcome result;
             if (!same) result = InterpolationOutcome.Mismatch;
             else if (!_previous.TryGetValue(image, out var before)) result = InterpolationOutcome.NoProcedure;
-            else if (Distance(Origin(steps[0]), Origin(before[0])) > Limit) result = InterpolationOutcome.OriginJump;
+            else if (InterpolationMatching.Distance(Origin(steps[0]), Origin(before[0])) > Limit) result = InterpolationOutcome.OriginJump;
             else
             {
-                Replay(buffer, image, steps, Match(before, steps));
+                Replay(buffer, image, steps, InterpolationMatching.Match(Shapes(before), Shapes(steps), Origin(before[0]), Origin(steps[0])));
                 intermediates[image] = buffer;
                 result = InterpolationOutcome.Interpolated;
             }
@@ -166,64 +166,16 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
     }
 
     // 画面の原点 F（plan §2 の 3）: 区切りが copyPixels なら元の矩形の左上、fillRect なら (0, 0)。
-    private static (long X, long Y) Origin(Step boundary) => boundary is CopyStep copy ? SourceOrigin(copy) : (0, 0);
+    private static (long X, long Y) Origin(Step boundary) => boundary is CopyStep copy ? (copy.SourceRect.XMin, copy.SourceRect.YMin) : (0, 0);
 
-    private static (long X, long Y) SourceOrigin(CopyStep copy) => (copy.SourceRect.XMin, copy.SourceRect.YMin);
-
-    private static long Distance((long X, long Y) a, (long X, long Y) b) => Math.Max(Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
-
-    // ⌊(a + b) ÷ 2⌋（負でも下へ切り捨てる）。
-    private static long Mid(long a, long b) => (a + b) >> 1;
-
-    // 置き場所の画面の差 Ds と世界の差 Dw（w = s + F。plan §2 の 4）。
-    private static (long Screen, long World) Differences(CopyStep before, CopyStep after, (long X, long Y) f0, (long X, long Y) f1) =>
-        (Distance((after.DestX, after.DestY), (before.DestX, before.DestY)),
-            Distance((after.DestX + f1.X, after.DestY + f1.Y), (before.DestX + f0.X, before.DestY + f0.Y)));
-
-    // 突き合わせ（plan §2 の 4）: 元の画像・元の矩形の幅と高さ・全体を覆う写しかが同じ copyPixels どうしで、距離（全体を覆う写しは元の矩形の左上の差、
-    // ほかは Ds と Dw の小さい方）が T 以下の組を、距離・元の矩形の左上が同じか・手順の番号の差・今と前の番号の小さい順に決める。返すのは、今の手順の
-    // 番号ごとの中間の元の矩形の左上と置き場所（plan §2 の 5。組の無い手順は null で、今のまま）。
-    private static (int SourceX, int SourceY, int DestX, int DestY)?[] Match(List<Step> before, List<Step> after)
-    {
-        var (f0, f1) = (Origin(before[0]), Origin(after[0]));
-        static (BitmapData, int, int, bool) Key(CopyStep copy) => (copy.Source, copy.SourceRect.Width, copy.SourceRect.Height, copy.Covers);
-        var groups = Enumerable.Range(0, before.Count).Where(i => before[i] is CopyStep).ToLookup(i => Key((CopyStep)before[i]));
-        var candidates = new List<(long Distance, int OriginDiffers, int Gap, int After, int Before)>();
-        for (int j = 0; j < after.Count; j++)
-        {
-            if (after[j] is not CopyStep now) continue;
-            foreach (int i in groups[Key(now)])
-            {
-                var then = (CopyStep)before[i];
-                var (screen, world) = Differences(then, now, f0, f1);
-                long distance = now.Covers ? Distance(SourceOrigin(now), SourceOrigin(then)) : Math.Min(screen, world);
-                if (distance <= Limit) candidates.Add((distance, SourceOrigin(now) == SourceOrigin(then) ? 0 : 1, Math.Abs(i - j), j, i));
-            }
-        }
-        candidates.Sort();
-        var placements = new (int, int, int, int)?[after.Count];
-        var paired = new bool[before.Count];
-        foreach (var (_, _, _, j, i) in candidates)
-        {
-            if (placements[j] is not null || paired[i]) continue;
-            paired[i] = true;
-            var (then, now) = ((CopyStep)before[i], (CopyStep)after[j]);
-            var (screen, world) = Differences(then, now, f0, f1);
-            // 全体を覆う写しは元の矩形の左上を、ほかは置き場所を中間にする。Ds > Dw なら世界の中間から画面の原点の中間を引く（世界に止まった物と背景が、
-            // 奇数の差の切り捨てで 1px ずれないように）。
-            placements[j] = now.Covers
-                ? ((int)Mid(SourceOrigin(then).X, SourceOrigin(now).X), (int)Mid(SourceOrigin(then).Y, SourceOrigin(now).Y), now.DestX, now.DestY)
-                : screen <= world
-                    ? (now.SourceRect.XMin, now.SourceRect.YMin, (int)Mid(then.DestX, now.DestX), (int)Mid(then.DestY, now.DestY))
-                    : (now.SourceRect.XMin, now.SourceRect.YMin, (int)(Mid(then.DestX + f0.X, now.DestX + f1.X) - Mid(f0.X, f1.X)),
-                        (int)(Mid(then.DestY + f0.Y, now.DestY + f1.Y) - Mid(f0.Y, f1.Y)));
-        }
-        return placements;
-    }
+    // 突き合わせ（InterpolationMatching）の入力: copyPixels の元・寸法・置き場所（fillRect は空き）。
+    private static MatchStep?[] Shapes(List<Step> steps) =>
+        steps.Select(step => step is CopyStep copy ? new MatchStep(copy.Source, copy.SourceRect, copy.DestX, copy.DestY, copy.Covers) : (MatchStep?)null)
+            .ToArray();
 
     // 画像の今の画素から始めて、手順を写した画素で描き直す（placements が null なら記録した置き場所のまま）。元の矩形は写しの座標へ移す（写しは元の
     // 画像の範囲で切ってあり、中間の左上の元の矩形も写しの中にあるので、範囲の外へ出る所の扱いは元の画像で描くのと同じ）。
-    private static void Replay(uint[] buffer, BitmapData image, List<Step> steps, (int SourceX, int SourceY, int DestX, int DestY)?[]? placements)
+    private static void Replay(uint[] buffer, BitmapData image, List<Step> steps, MatchPlacement?[]? placements)
     {
         var surface = image.Surface;
         surface.Pixels.CopyTo(buffer, 0);
@@ -235,7 +187,7 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
                     BitmapPixels.FillRect(target, fill.Rect, fill.Color);
                     break;
                 case CopyStep copy:
-                    var (sx, sy, dx, dy) = placements?[index] ?? (copy.SourceRect.XMin, copy.SourceRect.YMin, copy.DestX, copy.DestY);
+                    var (sx, sy, dx, dy) = placements?[index] ?? new MatchPlacement(copy.SourceRect.XMin, copy.SourceRect.YMin, copy.DestX, copy.DestY);
                     int x = sx - copy.Pixels.X, y = sy - copy.Pixels.Y;
                     BitmapPixels.CopyPixels(target, copy.Pixels.Surface, new PixelRegion(x, y, x + copy.SourceRect.Width, y + copy.SourceRect.Height), dx, dy,
                         copy.Alpha?.Surface, copy.AlphaX - (copy.Alpha?.X ?? 0), copy.AlphaY - (copy.Alpha?.Y ?? 0), copy.MergeAlpha);
