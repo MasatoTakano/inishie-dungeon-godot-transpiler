@@ -2,9 +2,9 @@
 
 原作 AS3（`ffdec_export/script/scripts/`）を、構文解析（frontend）→ AST JSON → C# の生成（生成器）で `*.g.cs` へ変換し、互換ランタイム（Runtime）と一緒にコンパイルする道具。動的型は A2（動的オブジェクトモデル）: `*` は動的な値のまま残し、実行時に名前でメンバーを解決する。
 
-- 手書きの C# 移植版がメインラインで、この道具は比較・研究用。ゲーム本体（`project.csproj`・`Scripts/**`）を置き換えない。
+- 目標は、生成物を Godot（GodotHost）で動かして原作のゲームを最後まで再現すること。手書きの C# 移植版は別のリポジトリ（`inishie-dungeon-godot-cs`）。
 - 設計は [AS3機械変換の完成・設計](../../docs/superpowers/specs/2026-11-30-as3-transpiler-completion-design.md)（以下「設計」）、段1の実行と記録は [段1の plan](../../docs/superpowers/plans/2026-11-30-as3-transpiler-stage1.md)、現在の数値は [進捗表](../../docs/coverage/As3Transpiler.md)。
-- 段1（全ファイルの生成とコンパイル）まで終わっている。原作の全クラス（Logic 766・AccessClass 1・資産 246）を手編集 0 で生成し、Runtime と一緒に 1 回のビルドでエラー 0。**生成成立・コンパイル成立は、原作との意味の一致を示さない**（実行時の検証は段2。「限界」）。続く [Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md)（G3: 街で PC を動かし NPC と話す所まで）を進めていて、Host・駆動・環境の口・E4X の部分集合・描画・音・入力の差分の一覧まで入っている。
+- 段1（全ファイルの生成とコンパイル）まで終わっている。原作の全クラス（Logic 766・AccessClass 1・資産 246）を手編集 0 で生成し、Runtime と一緒に 1 回のビルドでエラー 0。**生成成立・コンパイル成立は、原作との意味の一致を示さない**（実行時の検証は段2。「限界」）。続く [Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md)（G3: タイトル → 新規開始 → B1F → 街で PC を動かし NPC と話す所まで）も終わった（2026-12-02 に実機で確認）。G3 の経路はヘッドレスの台本 `Host/Run/scripts/g3-town.txt` で回せる（「Host のヘッドレスの実行」）。
 - この README は今の作りだけを書く。試作（2026-10-05〜10-07）からの経緯は git の履歴と、Historical の plan・設計にある。
 
 ## 構成
@@ -24,7 +24,7 @@
 | `script-globals.txt` | 宣言のない裸の名前の確認済みの一覧（生成器の入力。原作の全ソースと対） |
 | `source-fixes.txt`・`source_fixes.py` | 入力の差分の一覧（FFDec の文を原作の命令に直す `fix` と、ユーザーが決めた意図差分 `intent`）と、それを解析の前の AS3 の写しへ当てる道具（「入力の差分の一覧」） |
 | `diagnose.py`・`GeneratedAll/` | 全ソースの生成・1 回のビルド・進捗表。全ファイルの生成物の置き場（`*.g.cs` と `outside-closure.txt` は git で追跡しない。追跡するのは csproj と `.gitignore`） |
-| `regenerate.py`・`Generated/` | 追跡生成物 `MTrandom.g.cs`（ゲーム本体のテストが使う）と、fresh 再生成との一致の確認 |
+| `regenerate.py`・`Generated/` | 追跡生成物 `MTrandom.g.cs` と、fresh 再生成との一致の確認 |
 | `usage_survey.py` | 原作の使用の集計（Flash・組込みの型とメンバー、NodeID ほか）。出力は `docs/superpowers/references/2026-11-30-as3-usage-survey.md`・`.json` |
 | `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約） |
 | `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
@@ -55,7 +55,6 @@ py tools/As3Transpiler/tests/test_regenerate.py                    # regenerate.
 py tools/As3Transpiler/tests/test_source_fixes.py                  # 入力の差分の一覧と当てる道具
 py tools/As3Transpiler/regenerate.py check                         # 追跡生成物と fresh 再生成の一致
 py tools/As3Transpiler/diagnose.py                                 # 全ソースの生成・ビルド・進捗表
-dotnet test tests/InishieDungeon.Tests/InishieDungeon.Tests.csproj --filter Mt19937MapRandomOriginalParity   # 追跡生成物を使うゲーム本体のテスト
 ```
 
 ### frontend（`frontend/frontend.py`）
@@ -71,7 +70,6 @@ py tools/As3Transpiler/frontend/frontend.py summarize <survey の出力>        
 - `parse` は診断なしで終了 0、診断ありで 1。`survey`・`summarize` は失敗ファイルがあれば 1。欠落・空の入力、依存の取得・検証・コンパイル・JVM の失敗は非ゼロで止まる。失敗のとき、過去の出力を成功として使わない。
 - `survey` の出力: `ast/<相対パス>.json`（ファイルごとの AST・原文の指紋・全診断）、`source-manifest.json`（全入力の相対パス・SHA256・バイト数・行数）、`survey.json`（成否・診断・NodeID の頻度・入力と依存の指紋）。
 - 解析の範囲: `ASParser.parseFile` を `CALCULATE_OFFSETS` だけで使う。プロジェクト・SWC・playerglobal・外部定義の読込み、意味検査、式の型解決はしない（`typeResolution = declarations-only`）。include と条件付きコンパイルは無効（原作に該当の記述は無い）。
-- frontend と AST JSON の契約は、精度向上計画の全数一覧（`tools/As3Inventory`）も入力に使う。ブリッジを変えると `docs/coverage/inventory/README.md` の指紋の行が古くなる（`py tools/As3Inventory/inventory.py check`）。
 
 ### 生成器の CLI（`dotnet run --project tools/As3Transpiler -- <コマンド>`）
 
@@ -131,9 +129,11 @@ dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--fram
 
 全ファイルの生成物の `Main` を、Host（原作の資産 `ffdec_export/assets`・データ `data/`・保存はメモリ〔新規開始〕か `--save-dir` のファイル・音は要求の記録〔`RecordingAudio`。BGM の `./bgm/` は `bgm/` の mp3 へ解決する。再生の終わり〔SOUND_COMPLETE〕は Runtime が音の長さとフレームから決める〕）で、台本の入力を配りながら N フレーム（既定は台本の `end N`〔無ければ最後の入力のフレーム〕と 300 の大きい方）回し、止まった所（例外・原作の行・フレーム）と表示リストを書く（リスナーの中の AS3 の Error は止まらずに記録されるが、同じく原作の位置と Runtime の位置を書く）。終了コードは、最後まで回った 0、止まった 1、生成物が無い・引数の誤り 2。台本の形は `Host/Headless.cs` の先頭（1 行に「フレーム 命令 [引数…]」。命令は move・down・up・enter・leave・key・keyup・activate・deactivate。終わりは `end N` の 1 行で、フレームを前に置かない）。
 
+台本は `Host/Run/scripts/` に置く。`g3-town.txt`（種 1・メモリの保存）は G3 の経路（タイトル → 新規開始 → B1F → 上り階段 → 街 → NPC と話す）で、最後まで回り（終了 0）、捕まえられなかった AS3 の Error が 0 件、F704 に B1F・F906 に街の `mapload` の trace が出る。会話の窓は PlayScreen の画像に描かれ、表示リストと記録には出ない。
+
 ## AST JSON 契約（`schemaVersion = 1`）
 
-frontend が出し、生成器・`usage_survey.py`・`tools/As3Inventory` が読む。既存の項目は変えない（足すときは、既存の項目を変えずに足す。設計 §1）。
+frontend が出し、生成器・`usage_survey.py` が読む（手書き版のリポジトリの全数一覧 `tools/As3Inventory` も同じ契約を読む）。既存の項目は変えない（足すときは、既存の項目を変えずに足す。設計 §1）。
 
 ### ファイル
 
@@ -249,7 +249,7 @@ AS3 の裸の名前のうち、ローカル・自クラスと基底のメンバ�
 
 ## 入力の差分の一覧（`source-fixes.txt`）
 
-FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユーザーが決めた意図差分を、入力（`ffdec_export`。手書き版と共有）を変えずに、機械変換の側だけで当てる（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §5）。道具は `source_fixes.py`。
+FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユーザーが決めた意図差分を、入力（`ffdec_export`）を変えずに、機械変換の側だけで当てる（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §5）。道具は `source_fixes.py`。
 
 - 形（1 件。行頭〔空白の後〕が `#` の行と空行は読まない）:
 
@@ -261,7 +261,7 @@ FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユー
   ```
 
   種類は `fix`（FFDec の文の差。直した文は原作の命令の意味。根拠は p-code の命令の行）か `intent`（ユーザーが決めた意図差分。根拠はユーザーの決定）。ファイルは入力ルートからの相対パス（`/` 区切り）、行は FFDec の文の最初の行。p-code の書き出し方はファイルの先頭に書いてある。
-- 当て方: `diagnose.py` は入力の全部の `*.as` を Temp の写しへ写して全部の差分を当て、その写しを frontend で解析する（原文マニフェストは写しのもの。一覧の指紋 `sourceFixesSha256` と差分の表を、結果と進捗表に出す）。`regenerate.py` は生成元のファイル（`MTrandom.as`）を写して、そのファイルの差分だけを当てる。全数一覧（`tools/As3Inventory`）は当てない（手書き版と FFDec の文を比べる道具なので）。当てた行は、入力の行の字下げと行末（CRLF・LF）を保ち、行の数を変えない（生成物の `#line` と診断の位置は入力の行を指したまま）。差分の無いファイルはバイトのまま写す。
+- 当て方: `diagnose.py` は入力の全部の `*.as` を Temp の写しへ写して全部の差分を当て、その写しを frontend で解析する（原文マニフェストは写しのもの。一覧の指紋 `sourceFixesSha256` と差分の表を、結果と進捗表に出す）。`regenerate.py` は生成元のファイル（`MTrandom.as`）を写して、そのファイルの差分だけを当てる。当てた行は、入力の行の字下げと行末（CRLF・LF）を保ち、行の数を変えない（生成物の `#line` と診断の位置は入力の行を指したまま）。差分の無いファイルはバイトのまま写す。
 - 生成物のヘッダの指紋（「原文: … / LF正規化テキストSHA256」と全ファイルの「入力集合指紋SHA256」）と進捗表の原文マニフェストは、差分を当てた写しの値になる（差分のあるファイルの指紋は、入力〔`ffdec_export`〕の原文の指紋と違う。例 `FontClass.g.cs`）。生成物の指紋を入力の原文と照らす道具は、差分を当てた写しと照らす。
 - 入力の誤り（解析の前に止まり、何も書かない。`diagnose.py`・`regenerate.py` とも終了 1。文言は「一覧の名前:行: …（入力の差分の一覧の誤り）」で、行は差分の全体の誤り〔`-`・`+` の数・重なり・入力と合わない〕では見出しの行、1 行の形の誤りではその行）: 形の誤り（見出し・根拠・`-`・`+` の順と数、直した文が FFDec の文と同じ、行が ASCII の数字でない）、同じファイルの行の重なり（同じ行の重複）、一覧のファイルが入力に無い（`diagnose.py`。`regenerate.py` は生成元のファイルの差分だけを見る）、当てる文が入力に無い（文が違う・行が入力の外。FFDec の出力が変わった）、UTF-8 で読めない一覧・当てる入力。存在しない一覧は引数の誤り（終了 2）。
 - 中身: `fix` 15 件（段1 plan §6 の Task 5 の未決 6: FFDec が複合代入の文を 2 回出す 13 か所と、`EndingImage.sepiaTone` の `_loc5_`〜`_loc7_` の宣言の型。Godot での起動の plan の Task 6 で見つけた、`PlayScreen.mainFunc` の `while(true)` の本体の終わりの `return` の落ち〔設計 §5〕）と、`intent` 1 件（`Sounds.bgmLoad` の 2 つの `new BGM0()` を、作った URL を読む `new Sound(url)` にする。設計 §4.5）。1 か所ずつの確かめは [Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §6 の Task 2 の記録（15 件目は Task 6 ラウンド1 の記録）。`new Sound(url)` は、Runtime の `Sound` の `URLRequest` を取る構築（同 plan の Task 5）で生成する。
@@ -346,11 +346,11 @@ FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユー
 
 ## 追跡生成物（`Generated/`）
 
-git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1）。`As3Transpiler.Generated.csproj` が、Runtime（`As3Transpiler.Runtime`）を参照する別のアセンブリ `As3Transpiler.Generated` へコンパイルし（`ProjectLayoutTests`）、ゲーム本体のテスト `tests/InishieDungeon.Tests/Map/Mt19937MapRandomOriginalParityTests.cs` が、原作の MTrandom と手書きの `Mt19937MapRandom` を同じ種で並べて比べるのに使う。手で編集しない（`regenerate.py check` が fresh 再生成とのバイトの一致を確かめる）。
+git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1）。`As3Transpiler.Generated.csproj` が、Runtime（`As3Transpiler.Runtime`）を参照する別のアセンブリ `As3Transpiler.Generated` へコンパイルし（`ProjectLayoutTests`。テストのプロジェクトが参照する）。分ける前は、手書き版のテストが原作の MTrandom と手書きの `Mt19937MapRandom` を比べるのに使っていた。手で編集しない（`regenerate.py check` が fresh 再生成とのバイトの一致を確かめる）。
 
 ## Probe
 
-原作3クラス（`Effect`・`CloseButton`・`WindowBase`）の生成物を、原作の所有者（`PlayScreen.mainFunc`）の順で駆動して意味を確かめる回帰（[試作の設計書](../../docs/superpowers/specs/2026-10-06-as3-window-poc-design.md)・[経路調査](../../docs/superpowers/references/2026-10-06-as3-window-poc-route.md)）。期待値（座標列・記録の順・画素の指紋）は、原作の式と経路調査の格納規則を別実装（Python）で計算したもの。
+原作3クラス（`Effect`・`CloseButton`・`WindowBase`）の生成物を、原作の所有者（`PlayScreen.mainFunc`）の順で駆動して意味を確かめる回帰（試作の設計書 `specs/2026-10-06-as3-window-poc-design.md`・経路調査 `references/2026-10-06-as3-window-poc-route.md`。どちらも手書き版のリポジトリの `docs/superpowers/` にある）。期待値（座標列・記録の順・画素の指紋）は、原作の式と経路調査の格納規則を別実装（Python）で計算したもの。
 
 ### 生成物と親
 
@@ -377,11 +377,11 @@ git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1�
 
 所有者は `moveBase` の戻り値だけで窓の継続と参照の解除を決め、押離判定・移動・閉鎖条件・描画は生成物に任せる。記録（`Probe/ProbeRecords.cs`）は、Runtime の記録と同じ環境の 1 列に発生順で並び、フレームごとに `TakeRecords` で取り出す。
 
-ホスト独自の処理（登録簿 #475）: 描画前の親 img の固定色塗り（`0xFF204060`。原作ではマップ描画が先行する位置）、存在中の窓への生成要求の無視、素材の格納値への戻し（非乗算 RGBA8 から `ceil(p*a/255)`）、`snds` は要求の記録だけ、`myFont` は供給した固定画像から呼出しごとに新しい画像を返す。持たないもの: リプレイによる入力の上書き、`deadEffect` による窓処理の停止、`Main.out_flag`、MenuWindow の項目。
+ホスト独自の処理: 描画前の親 img の固定色塗り（`0xFF204060`。原作ではマップ描画が先行する位置）、存在中の窓への生成要求の無視、素材の格納値への戻し（非乗算 RGBA8 から `ceil(p*a/255)`）、`snds` は要求の記録だけ、`myFont` は供給した固定画像から呼出しごとに新しい画像を返す。持たないもの: リプレイによる入力の上書き、`deadEffect` による窓処理の停止、`Main.out_flag`、MenuWindow の項目。
 
 ## GodotHost（Godot）
 
-`GodotHost/` は、全ファイルの生成物（`GeneratedAll/`）の `Main` を、Host（Flash Player の役。純粋 .NET）で Godot 4.6.3 .NET の上に動かすプロジェクト（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6・[plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) の Task 7）。ゲーム本体（ルートの `project.godot`・`Scripts/**`）とは別のプロジェクトで、手書き版のファイルへリンクしない。
+`GodotHost/` は、全ファイルの生成物（`GeneratedAll/`）の `Main` を、Host（Flash Player の役。純粋 .NET）で Godot 4.6.3 .NET の上に動かすプロジェクト（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6・[plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) の Task 7）。
 
 | 場所 | 内容 |
 |---|---|
@@ -401,7 +401,7 @@ godot --path tools/As3Transpiler/GodotHost                                   # �
 godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=400 --shot-at=300   # ヘッドレスの判定
 ```
 
-- **資産の配置:** `prepare_assets.py` が、画像 `ffdec_export/assets/images/{ID}_{クラス名}.png`（66 枚）を `GodotHost/assets/images/` へ、SE `audio/se/Snd0〜Snd175.wav|.mp3`（AGENTS.md「SE音声アセットの再生成」で直したもの。git 管理外）を `GodotHost/assets/sounds/` へ写し（写す前に `images/`・`sounds/` を空にする）、`assets/.gdignore` を置く（Host の `FileAssets` が import を通さずに読む形。`assets/` は追跡しない）。SE は、この worktree の `audio/se` に全部があればそれを、無ければ main の作業ツリーの `audio/se` を使う（`--se-source` で指定もできる）。どれにも全部が無ければ、再生成の 2 段階を示して失敗し、何も写さない。BGM はリポジトリの `bgm/audiostock_*.mp3`（追跡している）をそのまま読む。
+- **資産の配置:** `prepare_assets.py` が、画像 `ffdec_export/assets/images/{ID}_{クラス名}.png`（66 枚）を `GodotHost/assets/images/` へ、SE `audio/se/Snd0〜Snd175.wav|.mp3`（AGENTS.md「原作の素材」の 2 段の道具で作ったもの。git 管理外）を `GodotHost/assets/sounds/` へ写し（写す前に `images/`・`sounds/` を空にする）、`assets/.gdignore` を置く（Host の `FileAssets` が import を通さずに読む形。`assets/` は追跡しない）。SE は、この worktree の `audio/se` に全部があればそれを、無ければ main の作業ツリーの `audio/se` を使う（`--se-source` で指定もできる）。どれにも全部が無ければ、再生成の 2 段階を示して失敗し、何も写さない。BGM はリポジトリのルートの `bgm/audiostock_*.mp3`（原作の素材。追跡しない）をそのまま読む。
 - **毎 Tick（物理 30Hz の 1 回。`HostTick`）:** 溜めた入力の列で `RunFrame` → そのフレームの Error・trace をログへ → 音の口の更新 → カーソル（`Mouse.cursor` の auto は矢印、button は手）→ 表示リストの変化をログへ → `DisplayComposition.ComposeStageWithTexts`。HostMain が音の再生・カーソル・画素の `ImageTexture`・文字を写す。Runtime の合成は `stage.quality` が low のときだけ実装してあるので、low になる前（`Main` の構築が `Main.as:212` より前で AS3 の Error で抜けたとき）は、その部分の印で止まる（ホストで飛ばさない）。AS3 の delta を掛けない。
 - **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒（最小はステージの 1 倍）。
 - **入力（`InputQueue`）:** マウスの位置は窓の座標を拡大の逆の floor でステージの整数へ戻して `PointerMoveInput`（ステージの外も寄せない。前に溜めた位置と同じなら足さない）、左ボタンの押離はその位置を先に足してから `PointerButtonInput`、窓へ入る・出るを `PointerPresenceInput`、キーを Flash の keyCode の `KeyInput`（`FlashKeys`。原作が見るキーは原作の keyCode、ほかは 0〔手書き版の表と同じく Shift・Ctrl・Enter・Tab も写すが、原作は見ない〕。OS の自動リピートも KEY_DOWN。charCode は原作が読まないので 0）、窓のフォーカスを `ActivationInput`。届いた順に溜め、次の `RunFrame` の Idle の段で Host が配る。

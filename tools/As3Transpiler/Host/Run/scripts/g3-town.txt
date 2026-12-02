@@ -1,0 +1,46 @@
+# G3 の台本: タイトル → 新規開始 → B1F → 上り階段 → 街で PC を動かす → NPC と話す（Godot での起動の設計 §7・plan の Task 6）。
+# 種 1・メモリの保存（新規開始）で回す: dotnet run --project tools/As3Transpiler/Host/Run -- --script tools/As3Transpiler/Host/Run/scripts/g3-town.txt
+# 座標とフレームは、生成物の状態（ボタン・階段・NPC の位置）を読んで決めた値（台本は状態を読む命令を持たない）。種や生成物が変わると合わなくなりうる。
+# タイトル → NEW GAME（RegistIcon）→ 名前「あ」（文字盤 SelectText）→ 職業 0 → けってい（CreateWindow.as:146-151）→ オープニング送り（Opening.as:99-157）
+300 move 240 302  # NEW GAME
+305 down
+308 up
+430 move 77 185   # 文字盤の「あ」
+432 down
+434 up
+440 move 237 88   # 職業 0 の枠
+442 down
+444 up
+480 move 337 275  # けってい
+482 down
+484 up
+520 down          # オープニング送り
+523 up
+# B1F（PlayScreen.Start は F725）。PC は上り階段の升 (21,26)（Maps.as:3767-3778 の "301,up1"）の上から始まる。
+# 操作の説明の窓（TalkDialog.as:759-883）: D・A・W・S とクリックを 1 回ずつで OK が出る。
+770 key 68        # D: 右の升 (22,26) へ
+780 keyup 68
+790 key 65        # A: 上り階段の升へ戻る（階段のラベルが出る: PlayerChara.as:508-528）
+800 keyup 65
+810 key 87        # W（壁で動かない）
+812 keyup 87
+820 key 83        # S（壁で動かない）
+822 keyup 83
+830 move 240 200  # クリック（わざ）
+832 down
+834 up
+860 move 430 262  # 操作の説明の窓の OK
+862 down
+864 up
+900 move 240 131  # 上り階段のラベル → kaidanUp（ItemName.as:587-606）→ 街（0_0。F906 の mapload）
+902 down
+904 up
+# 街: PC は (29,7)（PlayScreen.as:801-812）から下へ 2 升 (29,9) へ動く。
+960 key 83        # S
+972 keyup 83
+# NPC（TownData.as:648-657 の (28,12)）に重ねて名前を出し（Npc.as:112-140）、押して離して話す（NpcName.as:126-139・:185-212）
+# → 会話の窓（talkDialog）が F1020 から開く。窓は PlayScreen の画像に描かれ、表示リストと記録には出ない（目で見るのは GodotHost の実機確認）。
+1010 move 216 253
+1015 down
+1018 up
+end 1100

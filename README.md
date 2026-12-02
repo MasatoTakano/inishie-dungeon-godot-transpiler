@@ -27,6 +27,15 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 | `ffdec_export/assets/images/`・`sounds/` | 原作の画像・音 | FFDec で `inishie.swf` の画像・音をエクスポートする |
 | `audio/se/` | 原作の SE（wav・mp3） | `ffdec_export/assets/sounds` から `AGENTS.md`「原作の素材」の 2 段の道具で作る |
 
+**worktree での作業:** 素材は追跡しないので、`git worktree add` で作った worktree には無い。道具とテストは worktree のルートから読むので、worktree のルートに main の作業ツリーの素材へのジャンクションを置く（`audio/se` は `prepare_assets.py` が main の作業ツリーから読む）。worktree を消す前に、ジャンクションを `rmdir`（`/s` を付けない）で外す（中身は main の作業ツリーの物）。
+
+```bat
+cd .worktrees\<ブランチ名>
+for %d in (ffdec_export data bgm) do mklink /J %d ..\..\%d
+```
+
+ブランチ名に `/` があるときは、`..\..\` を深さに合わせる（例 `chore/x` は `..\..\..\%d`）。
+
 ## 始め方（Windows・cmd）
 
 1. 上の「原作の素材」を置く。
