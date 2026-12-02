@@ -21,3 +21,6 @@ audio/se/*.mp3
 
 # 作業の worktree
 .worktrees/
+
+# run-movie.cmd の録画（起動したときのフォルダへ書く）
+*.avi

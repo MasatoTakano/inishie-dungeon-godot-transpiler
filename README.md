@@ -54,7 +54,7 @@ godot --path tools/As3Transpiler/GodotHost -- --save-dir=%TEMP%\as3t-save --seed
 | バッチ | 中身 |
 |---|---|
 | `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`。再生は `tools/As3Transpiler/README.md`）を残す |
-| `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動ごとの場所の `movie.avi`。30 fps・実時間）を足す |
+| `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動したときのフォルダの `movie-<日時>.avi`。30 fps・実時間）を足す |
 
 ## 来歴
 
