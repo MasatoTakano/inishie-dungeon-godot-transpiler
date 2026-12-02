@@ -207,6 +207,20 @@ public sealed class InterpolationMatchingTests
     }
 
     [Fact]
+    public void 全体を覆う写しかだけが違う同じ形は組にしない()
+    {
+        // 前の 0 と今の 1（画像 0）、前の 1 と今の 2（画像 1）は、元の画像・幅・高さが同じで全体を覆う写しかだけが違う。鍵に全体を覆う写しかが無いと、
+        // 今の 1 が前の 0 を置き場所の差 0 で取り（今の 0 は組なし）、今の 2 が前の 1 と元の矩形の左上の差 10 で組になる。
+        (long X, long Y) f0 = (100, 50), f1 = (132, 50);
+        MatchStep?[] before = [Cover(100, 50, image: 0), Copy(0, 0, image: 1, width: 48, height: 36)];
+        MatchStep?[] after =
+            [Cover(132, 50, image: 0, x: 300, y: -400), Copy(0, 0, image: 0, width: 48, height: 36, sourceX: 132, sourceY: 50), Cover(10, 0, image: 1)];
+        var expected = AssertSame(before, after, f0, f1);
+        // 0: 前の 0 と左上の差 32 → (⌊232/2⌋, 50) と今の置き場所。1・2: 同じ形の前の手順は全体を覆う写しかが違う物だけで、組なし。
+        Assert.Equal(new MatchPlacement?[] { new(116, 50, 300, -400), null, null }, expected);
+    }
+
+    [Fact]
     public void 同じ距離なら元の矩形の左上が同じ組が先で距離が先に効く()
     {
         // 前の 0（左上 (0, 0)）と 1（左上 (8, 0)）は今の 0（左上 (8, 0)）から同じ距離 4。左上が同じ 1 が、番号の差が大きくても先。
