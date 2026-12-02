@@ -433,7 +433,7 @@ public static class DisplayComposition
     private const double QuarterTurnEpsilon = 1.0 / (1L << 40);
 
     [As3PartialStub("stage.quality が low でない合成")]
-    [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
+    [As3PartialStub("z を書いた表示物・曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
     [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
@@ -443,7 +443,7 @@ public static class DisplayComposition
 
     // 合成の画素と、描かなかった TextField の文字の一覧（ホストが上に描く。描く順は一覧の順）。
     [As3PartialStub("stage.quality が low でない合成")]
-    [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
+    [As3PartialStub("z を書いた表示物・曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
     [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
@@ -459,7 +459,7 @@ public static class DisplayComposition
         return new ComposedStage(pixels, canvas.Texts!);
     }
 
-    // BitmapData.draw の (2) の枝（元が BitmapData）。stage.quality が low でなければ、写した矩形の辺が整数の px に乗るとき（MSAA の覆いと
+    // BitmapData.draw の (2) の枝（元が BitmapData）。stage.quality が low でなければ、線形部が対角か反対角で写した矩形の辺が整数の px に乗るとき（MSAA の覆いと
     // 中心の標本が同じ）だけ。BitmapData の元は画素へ寄せない（operations.rs:1510 の PixelSnapping::Never）。
     internal static void DrawBitmapData(BitmapData target, BitmapData source, RenderMatrix transform, BitmapData.Region? clip)
     {
@@ -554,7 +554,11 @@ public static class DisplayComposition
         }
     }
 
-    // 画像を行列で写し、先の画素の中心で最近傍に引いて blend_over で重ねる。線形部は対角（b = c = 0）か反対角（a = d = 0）だけ。
+    // 画像を行列で写し、先の画素の中心で最近傍に引いて blend_over で重ねる（設計 §4.4 の draw の (2)）。線形部は一般の回転・傾きも
+    // 同じ規則: 中心を逆に写した (u, v) が 0〜幅・0〜高さの中の画素を覆い、texel は floor を範囲へ収める。Ruffle の一般の行列は GPU の
+    // render_offscreen（operations.rs:1511・:1558）で、写した 4 頂点の uv を補間して LOW では標本 1（quality.rs:65-75・wgpu surface.rs:50-52）、
+    // smoothing が偽なら clamp・nearest の sampler（wgpu bitmaps.rs:154-161）で引く。辺に乗る中心の含め方（top-left の規則）と逆の写しの
+    // 計算は Host の決めた値（GPU の頂点の固定小数点への寄せと uv の f32 の補間は写していない。観測の一覧 #11）。
     private static void RenderBitmap(Canvas canvas, BitmapData data, RenderMatrix matrix, bool snap, bool requireIntegerEdges)
     {
         if (ReferenceEquals(data.StoredPixels, canvas.Target)) throw new AsNotImplementedException("draw の先の画像を表示する Bitmap を含む元");
@@ -570,31 +574,57 @@ public static class DisplayComposition
         double a = matrix.A, b = matrix.B, c = matrix.C, d = matrix.D, tx = matrix.Tx / 20.0, ty = matrix.Ty / 20.0;
         int w = data.width, h = data.height;
         bool diagonal = b == 0 && c == 0;
-        bool quarterTurn = !diagonal && b != 0 && c != 0 && Math.Abs(a) <= Math.Abs(b) * QuarterTurnEpsilon && Math.Abs(d) <= Math.Abs(c) * QuarterTurnEpsilon;
-        if (!diagonal && !quarterTurn) throw new AsNotImplementedException($"一般の回転・傾きの行列の画像（{a}, {b}, {c}, {d}）");
-        // 縮小（1 texel が 1 px より小さくなる軸がある）は mip-mapping（Reference の StageQuality.LOW）を写していない。倍率 0 の軸があると
-        // 覆う画素が無い。
-        double scaleU = Math.Abs(diagonal ? a : b), scaleV = Math.Abs(diagonal ? d : c);
-        if (scaleU != 0 && scaleV != 0 && (scaleU < 1 || scaleV < 1))
+        if (!diagonal && b != 0 && c != 0 && Math.Abs(a) <= Math.Abs(b) * QuarterTurnEpsilon && Math.Abs(d) <= Math.Abs(c) * QuarterTurnEpsilon)
+            (a, d) = (0, 0);
+        bool axisAligned = diagonal || a == 0 && d == 0;
+        // 写した面積が 0 なら覆う画素が無い。
+        double det = a * d - b * c;
+        if (det == 0) return;
+        // 縮小（写した 1 texel の辺の長さが 1 px より短い軸がある）は mip-mapping（Reference の StageQuality.LOW）を写していない。f32 へ
+        // 丸めた回転の長さは 1 を 4e-8 ほど下回る（Ray.as の角度）ので、1 − 2^-20 未満を縮小とする（Host の決めた値）。
+        if (Math.Sqrt(a * a + b * b) < MinificationLimit || Math.Sqrt(c * c + d * d) < MinificationLimit)
             throw new AsNotImplementedException($"縮小する画像の描画（mip-mapping。{a}, {b}, {c}, {d}）");
-        // 写した矩形: 対角は x = a·u + tx・y = d·v + ty、反対角は x = c·v + tx・y = b·u + ty。
-        double xEnd = tx + (diagonal ? a * w : c * h), yEnd = ty + (diagonal ? d * h : b * w);
-        double x0 = Math.Min(tx, xEnd), x1 = Math.Max(tx, xEnd), y0 = Math.Min(ty, yEnd), y1 = Math.Max(ty, yEnd);
+        // 写した四辺形の外接矩形（x = a·u + c·v + tx、y = b·u + d·v + ty の 4 隅）。右・下の端に乗る中心は覆わないので半開区間で足りる。
+        double[] xs = [tx, tx + a * w, tx + c * h, tx + a * w + c * h], ys = [ty, ty + b * w, ty + d * h, ty + b * w + d * h];
+        double x0 = xs.Min(), x1 = xs.Max(), y0 = ys.Min(), y1 = ys.Max();
         canvas.RequireNoTextUnder(x0, y0, x1, y1, "画像");
-        if (requireIntegerEdges && (x0 != Math.Floor(x0) || x1 != Math.Floor(x1) || y0 != Math.Floor(y0) || y1 != Math.Floor(y1)))
-            throw new AsNotImplementedException("stage.quality が low でないときの、辺が整数の px に乗らない画像の draw（MSAA の覆い）");
+        if (requireIntegerEdges && (!axisAligned || x0 != Math.Floor(x0) || x1 != Math.Floor(x1) || y0 != Math.Floor(y0) || y1 != Math.Floor(y1)))
+            throw new AsNotImplementedException("stage.quality が low でないときの、回転・傾きのある画像か辺が整数の px に乗らない画像の draw（MSAA の覆い）");
+        // 辺に乗る中心は top-left の規則: 先の画素で見た u の勾配 (d, −c) ÷ det が右向き（x 成分が正か、0 で y 成分が正）なら u = 0 の辺が
+        // 左か上の辺なので含み、u = 幅の辺を含まない。逆なら u = 幅を含み u = 0 を含まない。v は勾配 (−b, a) ÷ det で同じ。
+        static bool OpensAtZero(double gx, double gy) => gx > 0 || gx == 0 && gy > 0;
+        bool uFromZero = OpensAtZero(d / det, -c / det), vFromZero = OpensAtZero(-b / det, a / det);
+        static bool Inside(double t, int size, bool fromZero) => fromZero ? t >= 0 && t < size : t > 0 && t <= size;
         uint[] pixels = data.StoredPixels;
         var (rowFrom, rowTo) = canvas.Rows(y0, y1);
         var (columnFrom, columnTo) = canvas.Columns(x0, x1);
         for (long py = rowFrom; py < rowTo; py++)
             for (long px = columnFrom; px < columnTo; px++)
             {
-                double cx = px + 0.5, cy = py + 0.5;
-                double u = diagonal ? (cx - tx) / a : (cy - ty) / b;
-                double v = diagonal ? (cy - ty) / d : (cx - tx) / c;
+                var (u, v) = Unmap(a, b, c, d, px + 0.5 - tx, py + 0.5 - ty);
+                if (!Inside(u, w, uFromZero) || !Inside(v, h, vFromZero)) continue;
                 long iu = Math.Clamp((long)Math.Floor(u), 0, w - 1), iv = Math.Clamp((long)Math.Floor(v), 0, h - 1);
                 canvas.Blend(px, py, pixels[iv * w + iu]);
             }
+    }
+
+    // 縮小とみなす写した 1 texel の辺の長さ（RenderBitmap のコメント）。
+    private const double MinificationLimit = 1 - 1.0 / (1 << 20);
+
+    // a·u + c·v = x、b·u + d·v = y を解く。u の係数の大きい方の式を軸にして消去するので、対角（b = c = 0）は u = x ÷ a・v = y ÷ d、
+    // 反対角（a = d = 0）は u = y ÷ b・v = x ÷ c と、1 回の割り算と同じ値になる。
+    private static (double U, double V) Unmap(double a, double b, double c, double d, double x, double y)
+    {
+        if (Math.Abs(a) >= Math.Abs(b))
+        {
+            double m = b / a, v = (y - m * x) / (d - m * c);
+            return ((x - c * v) / a, v);
+        }
+        else
+        {
+            double m = a / b, v = (x - m * y) / (c - m * d);
+            return ((y - d * v) / b, v);
+        }
     }
 
     // タイムラインの図形（render/src/shape_utils.rs: 辺を左右両方の塗りへ足し〔:509-522〕、塗りの番号の順に描き〔:537-560〕、DefineShape 4 の

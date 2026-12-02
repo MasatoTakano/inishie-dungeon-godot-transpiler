@@ -284,16 +284,183 @@ public sealed class DrawingTests
         Assert.All(All(target), pixel => Assert.Equal(0xFFFF7F7Fu, pixel));
     }
 
+    // ---- draw の (2) の一般の回転（plan「実機プレイで B20 まで」Task 2。期待値は Runtime と別に有理数で書いた
+    // %TEMP%\opencode\as3t-play\b20-task2\tools\expected.py〔追跡しない〕。中心と辺・texel の境の距離は
+    // 最小 0.0097 で、double の丸めでは変わらない）
+    private static readonly uint[] Source43 =
+    [
+        0xFF000000, 0xFF000001, 0xFF000002, 0xFF000003,
+        0xFF000010, 0x80402010, 0xFF000012, 0xFF000013,
+        0xFF000020, 0xFF000021, 0xFF000022, 0xFF000023,
+    ];
+
     [Fact]
-    public void 一般の回転と傾きと対象外の引数のdrawは失敗し何も描かない()
+    public void 一般の角度の回転は先の画素の中心を逆に写して最近傍に引き範囲の外は描かない()
+    {
+        var environment = new FlashEnvironment();
+        environment.Stage.quality = StageQuality.LOW;
+        // 30 度と平行移動 (2, 0.25)。透過の先を不透明な色で塗っておくと、写した四辺形の外の画素は残り、半透明の画素は blend_over で重なる。
+        var target = new BitmapData(environment, 6, 6, true, 0xFF000080);
+        var matrix = new Matrix();
+        matrix.rotate(Math.PI / 6);
+        matrix.translate(2, 0.25);
+        target.draw(Pixels(environment, 4, 3, Source43), matrix);
+        Assert.Equal(new uint[]
+        {
+            0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000010, 0xFF000001, 0xFF000001, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000020, 0xFF402050, 0xFF000012, 0xFF000003, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000022, 0xFF000022, 0xFF000013, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000080, 0xFF000023, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080,
+        }, All(target));
+    }
+
+    [Fact]
+    public void 負の角度の回転は先の外へ出た所を描かず不透明な先のαは255()
+    {
+        var environment = new FlashEnvironment();
+        environment.Stage.quality = StageQuality.LOW;
+        // −40 度と平行移動 (0.5, 2)。写した四辺形の上の端（y < 0）は先の外。
+        var target = new BitmapData(environment, 6, 6, false, 0x000080);
+        var matrix = new Matrix();
+        matrix.rotate(Math.PI / 180 * -40);
+        matrix.translate(0.5, 2);
+        target.draw(Pixels(environment, 4, 3, Source43), matrix);
+        Assert.Equal(new uint[]
+        {
+            0xFF000080, 0xFF000080, 0xFF000002, 0xFF000003, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000001, 0xFF000001, 0xFF000012, 0xFF000023, 0xFF000080,
+            0xFF000080, 0xFF000010, 0xFF402050, 0xFF000021, 0xFF000022, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000020, 0xFF000080, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080,
+            0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080, 0xFF000080,
+        }, All(target));
+    }
+
+    // 辺に乗る中心は top-left の規則: 傾き (1, 1, 0, 1) は v = 中心の y − x で、v の勾配 (−1, 1) は左向きなので v = 0 の辺（y = x。
+    // 四辺形の右の辺）を含まず、v = 高さの辺（左の辺）を含む。texel は floor(v) = 2 を 1 へ収める。
+    [Fact]
+    public void 斜めの辺に乗る中心はtop_leftの規則で左の辺だけを含む()
+    {
+        var environment = new FlashEnvironment();
+        environment.Stage.quality = StageQuality.LOW;
+        var target = new BitmapData(environment, 2, 4, true, 0);
+        target.draw(Pixels(environment, 2, 2, 0xFF000001, 0xFF000002, 0xFF000011, 0xFF000012), new Matrix(1, 1, 0, 1, 0, 0));
+        Assert.Equal(new uint[] { 0, 0, 0xFF000011, 0, 0xFF000011, 0xFF000012, 0, 0xFF000012 }, All(target));
+    }
+
+    // Ray.as:27-38 の形: 16×8 を translate(−8, −4)・rotate(MyMath.PI ÷ 180 × 角度。PI = 3.141592)・translate(9, 5) で 18×18 へ描き、
+    // それを 3 倍で 54×54 へ描く。元の画素 0xFF00vvuu を、u の 16 進 1 桁と v の 1 桁で書く（空は ".."）。
+    private static BitmapData RayImage(FlashEnvironment environment, int angle, out BitmapData rotated)
+    {
+        var bullet = Pixels(environment, 16, 8, Enumerable.Range(0, 128).Select(i => 0xFF000000u | (uint)(i / 16) << 8 | (uint)(i % 16)).ToArray());
+        var matrix = new Matrix(1, 0, 0, 1, 0, 0);
+        matrix.translate(-8, -4);
+        matrix.rotate(3.141592 / 180 * angle);
+        matrix.translate(9, 5);
+        rotated = new BitmapData(environment, 18, 18, true, 0);
+        rotated.draw(bullet, matrix, new ColorTransform(1, 1, 1, 1, 0, 0, 0, 0), BlendMode.NORMAL, new Rectangle(0, 0, 18, 18), false);
+        var scale = new Matrix(1, 0, 0, 1, 0, 0);
+        scale.scale(3, 3);
+        var lightning = new BitmapData(environment, 54, 54, true, 0);
+        lightning.draw(rotated, scale, new ColorTransform(1, 1, 1, 1, 0, 0, 0, 0), BlendMode.NORMAL, new Rectangle(0, 0, 54, 54), false);
+        return lightning;
+    }
+
+    [Theory]
+    [InlineData(45, new[]
+    {
+        "....0504132332314150................",
+        "..06061524333342515160..............",
+        "..0716263534435352617170............",
+        "....2736364554536372718190..........",
+        "......374656556473738291A1A0........",
+        "........57566675748393A2A1B1C0......",
+        "..........6776768594A3A3B2C1C1D0....",
+        "............778696A5A4B3C3C2D1E1F0..",
+        "..............97A6A6B5C4C3D3E2F1F1..",
+        "................A7B6C6C5D4E3F3F2....",
+        "..................C7C6D6E5F4F3......",
+        "....................D7E6F6F5........",
+        "......................F7F6..........",
+        "....................................",
+        "....................................",
+        "....................................",
+        "....................................",
+        "....................................",
+    })]
+    [InlineData(90, new[]   // MyMath.PI では a・d が 3.3e-7 の一般の回転。ty は −3.0000013 を twips へ切り捨てて −3、tx は 12.95
+    {
+        "..........3736353433323130..........",
+        "..........4746454443424140..........",
+        "..........5756555453525150..........",
+        "..........6766656463626160..........",
+        "..........7776757473727170..........",
+        "..........8786858483828180..........",
+        "..........9796959493929190..........",
+        "..........A7A6A5A4A3A2A1A0..........",
+        "..........B7B6B5B4B3B2B1B0..........",
+        "..........C7C6C5C4C3C2C1C0..........",
+        "..........D7D6D5D4D3D2D1D0..........",
+        "..........E7E6E5E4E3E2E1E0..........",
+        "..........F7F6F5F4F3F2F1F0..........",
+        "....................................",
+        "....................................",
+        "....................................",
+        "....................................",
+        "....................................",
+    })]
+    public void Rayの形の回転は18x18へ最近傍で描く(int angle, string[] rows)
+    {
+        var environment = new FlashEnvironment();
+        environment.Stage.quality = StageQuality.LOW;
+        RayImage(environment, angle, out var rotated);
+        var expected = rows.SelectMany(row => row.Chunk(2).Select(pair => pair[0] == '.' ? 0u
+            : 0xFF000000u | (uint)(pair[1] - '0') << 8 | Convert.ToUInt32(pair[0].ToString(), 16))).ToArray();
+        Assert.Equal(expected, All(rotated));
+    }
+
+    // PutRay.as:31-39 の角度は 0〜359 の整数。f32 へ丸めた回転の列の長さは 360 のうち 174 で 1 を下回る（最小 1 − 4e-8）が、縮小とみなさない。
+    [Fact]
+    public void Rayの形の回転はどの角度でも止まらず3倍の画像は18x18を写す()
+    {
+        var environment = new FlashEnvironment();
+        environment.Stage.quality = StageQuality.LOW;
+        for (int angle = 0; angle < 360; angle++)
+        {
+            var lightning = RayImage(environment, angle, out var rotated);
+            for (int y = 0; y < 18; y++)
+                for (int x = 0; x < 18; x++)
+                    Assert.Equal(rotated.ReadStored(x, y), lightning.ReadStored(3 * x + 1, 3 * y + 1));
+        }
+    }
+
+    [Fact]
+    public void 回転した縮小とlowでない品質の一般の回転は明示的に失敗し何も描かない()
     {
         var environment = new FlashEnvironment();
         var source = Pixels(environment, 2, 2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
         var target = new BitmapData(environment, 4, 4, true, 0);
         var rotated = new Matrix();
         rotated.rotate(Math.PI / 6);
+        rotated.translate(1, 0);
+        // stage.quality が low でないと、斜めの辺は MSAA の覆いが画素の中心の標本と違う（ActionScript 3.0 Reference の StageQuality）。
         Assert.Throws<AsNotImplementedException>(() => target.draw(source, rotated));
-        Assert.Throws<AsNotImplementedException>(() => target.draw(source, new Matrix(1, 0.5, 0, 1, 0, 0)));
+        environment.Stage.quality = StageQuality.LOW;
+        var small = new Matrix();
+        small.scale(0.5, 0.5);
+        small.rotate(Math.PI / 6);
+        Assert.Throws<AsNotImplementedException>(() => target.draw(source, small));
+        Assert.All(All(target), pixel => Assert.Equal(0u, pixel));
+    }
+
+    [Fact]
+    public void 対象外の引数のdrawは失敗し何も描かない()
+    {
+        var environment = new FlashEnvironment();
+        var source = Pixels(environment, 2, 2, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF);
+        var target = new BitmapData(environment, 4, 4, true, 0);
         Assert.Throws<AsNotImplementedException>(() => target.draw(source, new Matrix(2, 0, 0, 2), new ColorTransform(0.5)));
         Assert.Throws<AsNotImplementedException>(() => target.draw(source, null, null, "add"));
         Assert.Throws<AsNotImplementedException>(() => target.draw(source, new Matrix(2, 0, 0, 2), null, null, null, true));

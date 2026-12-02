@@ -13,7 +13,7 @@ namespace As3Transpiler.Runtime;
 //   寸法   core/src/bitmap.rs:26-49 is_size_valid（SWF 13 以上の枝）
 //   copyPixels core/src/bitmap/operations.rs:1044-1081（透過元→不透明先は mergeAlpha によらず合成）・:1083-1232（alpha の画像）、
 //              core/src/bitmap/operations/copy_on_cpu.rs:6-93
-//   draw   core/src/bitmap/operations.rs:1375-1567（行列の線形部が単位なら CPU の複写、ほかは画素の中心の最近傍。DisplayComposition）
+//   draw   core/src/bitmap/operations.rs:1375-1567（行列の線形部が単位なら CPU の複写、ほかは一般の回転も画素の中心の最近傍。DisplayComposition）
 //   threshold core/src/bitmap/operations.rs:533-625
 //   setPixel・getPixel32・floodFill・lock は、各メンバーのコメント。
 //
@@ -23,7 +23,7 @@ namespace As3Transpiler.Runtime;
 // 原作が資産のクラスを作る形は `new 資産のクラス(0,0)` が 89 件、`()` が 1 件（寸法は既定値）。資産の口が画像を返さないと、
 // 引数の寸法で作るので、(0,0) は ArgumentError #2015 になる（下の Fill）。
 //
-// 対象の形の外（中間αの読戻し・一般の回転の draw・同じ画像の中の copyPixels ほか）は、未実装の例外（AsNotImplementedException。
+// 対象の形の外（中間αの読戻し・縮小の draw・同じ画像の中の copyPixels ほか）は、未実装の例外（AsNotImplementedException。
 // 形ごとに [As3PartialStub]）で失敗させる。生成物の catch (e:Error) はこの例外を受けない（AsError.TryWrap。設計 §4.6）。
 [As3Package("flash.display")]
 public class BitmapData : IBitmapDrawable
@@ -247,7 +247,8 @@ public class BitmapData : IBitmapDrawable
     // 切り捨てる（avm2 geom/transform.rs:240-249・swf/src/types/twips.rs:102-104）。clipRect は偶数丸めの整数の px（avm2 display_object.rs:
     // 919-939 object_to_rectangle）で、行列を掛けない。
     //  (1) 元が BitmapData で a・b・c・d が 1・0・0・1: CPU の複写（:1397-1460。平行移動は px の floor、clip は先の全体の代わり）。
-    //  (2) ほか: 元を行列で写して画素の中心で最近傍に引き、blend_over で合成する（DisplayComposition。:1462-1567）。DisplayObject の元は、
+    //  (2) ほか: 元を行列で写して画素の中心で最近傍に引き、blend_over で合成する（DisplayComposition。:1462-1567。一般の回転・傾きも
+    //      同じ規則で、Ruffle は GPU の render_offscreen。Ray.as:30-35 の任意の角度）。DisplayObject の元は、
     //      根の自分の行列を使わない（:1513-1518）。最近傍の根拠は ActionScript 3.0 Reference の StageQuality.LOW（Ruffle の wgpu は品質に
     //      よらず smoothing の旗で引く）。Reference の但し書きの mip-mapping を写していないので、縮小は部分の印。
     // 第 1 仮引数は、AS3 の宣言のとおり IBitmapDrawable（ActionScript 3.0 Reference の BitmapData.draw
@@ -259,7 +260,6 @@ public class BitmapData : IBitmapDrawable
     // が TypeError #2007（core/src/avm2/globals/flash/display/bitmap_data.rs:948 `args.get_object(activation, 0, "source")`）で
     // 食い違うので、未実装にする。
     // 記録（DrawCall）の Source は、元の BitmapData の識別子（DisplayObject の元は 0。識別子は 1 から）。
-    [As3PartialStub("一般の回転・傾きの Matrix（線形部が対角でも反対角でもない）")]
     [As3PartialStub("縮小する Matrix（mip-mapping）")]
     [As3PartialStub("恒等以外の ColorTransform")]
     [As3PartialStub("NORMAL 以外の blendMode")]
@@ -267,7 +267,7 @@ public class BitmapData : IBitmapDrawable
     [As3PartialStub("非有限・int32 の範囲外の clipRect の値、行列のある描画の負の幅・高さの clipRect")]
     [As3PartialStub("同じ画像への描画・先の画像を表示する Bitmap を含む元")]
     [As3PartialStub("別の環境の画像・表示物")]
-    [As3PartialStub("stage.quality が low でないときの、DisplayObject の元と、辺が整数の px に乗らない画像")]
+    [As3PartialStub("stage.quality が low でないときの、DisplayObject の元と、回転・傾きのある画像・辺が整数の px に乗らない画像")]
     [As3PartialStub("文字のある TextField を含む DisplayObject の元")]
     [As3PartialStub("null の source（Reference は ArgumentError、Ruffle は TypeError #2007）")]
     public void draw(IBitmapDrawable source, Matrix? matrix = null, ColorTransform? colorTransform = null,
