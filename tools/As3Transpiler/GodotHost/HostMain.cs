@@ -100,6 +100,8 @@ public partial class HostMain : Control
             Data = new FileData(repository),
             Save = new FileSave(saveDir),
             Audio = schedule,
+            // 入力欄の Copy・Cut は OS のクリップボードへも写す（Host の値は Host が持つ。plan「実機プレイで B10 まで」の Task 6）。
+            ClipboardWritten = DisplayServer.ClipboardSet,
         });
         _host = host;
         _tick = new HostTick(host, schedule, Log);
@@ -178,8 +180,9 @@ public partial class HostMain : Control
                 _inputs.Button(_view, button.Position.X, button.Position.Y, button.Pressed);
                 break;
             case InputEventKey key:
-                // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。
-                _inputs.Key(key.Keycode.ToString(), key.Pressed, (uint)key.Unicode, key.AltPressed, key.CtrlPressed, key.ShiftPressed);
+                // 押し続けたキーの OS の自動リピート（Echo）も Pressed のまま届き、KEY_DOWN として足す（InputQueue.Key の注）。貼り付けのキーの
+                // ときだけ OS のクリップボードを読む。
+                _inputs.Key(key.Keycode.ToString(), key.Pressed, (uint)key.Unicode, key.AltPressed, key.CtrlPressed, key.ShiftPressed, DisplayServer.ClipboardGet);
                 break;
         }
     }
@@ -243,7 +246,7 @@ public partial class HostMain : Control
         Log($"[写し] F{frame} {path}（画素だけ。文字 {texts.Count} 個）");
         foreach (var text in texts)
             Log($"[写しの文字] ({text.X}, {text.Y}) {text.Width}×{text.Height} フォント {text.FontName ?? text.FontId.ToString()}・{text.Size}px・色 {text.ColorArgb:X8}"
-                + (text.Caret is int caret ? $"・キャレット {caret}" : "") + $": {text.Text}");
+                + (text.Caret is int caret ? $"・キャレット {caret}" : "") + (text.Selection is { } range ? $"・範囲 {range.Start}-{range.End}" : "") + $": {text.Text}");
     }
 
     // 止まった（未実装か AS3 でない例外）: 止まった所をログと画面に出し、音を止める。--quit-at の実行（ヘッドレスの判定）は終了コード 1 で終える。

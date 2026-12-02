@@ -68,6 +68,14 @@ public sealed class FlashEnvironment
     // core/src/avm2.rs:687-706 uncaught_error）。未設定なら、その例外を外へ出す（Runtime だけのテストは例外で気付く）。
     public Action<FlashUncaughtError>? UncaughtError { get; set; }
 
+    // クリップボード（Flash Player の UI の口の clipboard_content・set_clipboard_content: Ruffle f442d833 core/src/backend/ui.rs:114-123）。
+    // 入力欄の Copy・Cut が書き、Paste が読む（Text.cs）。中身は Host が持つ値で、外から来る値は Host が入力として入れる（GodotHost は Ctrl+V
+    // のときに OS のクリップボードを読んで入力の列に足し、遊びの記録の再生も同じ値になる: plan「実機プレイで B10 まで」§3・Task 6）。
+    public string Clipboard { get; set; } = "";
+
+    // Copy・Cut がクリップボードを書いたとき（GodotHost が OS のクリップボードへ写す。Host/Run は置かない）。
+    public Action<string>? ClipboardWritten { get; set; }
+
     // ---- 記録
 
     // 記録するか（既定は記録する）。Host は長く動かすとき false にして、記録をためない（1 フレームに約 80 件。設計 §4.1）。

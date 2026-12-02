@@ -18,3 +18,7 @@ public sealed record PointerPresenceInput(bool Inside) : HostInput;
 
 // 窓の活性（ACTIVATE・DEACTIVATE を stage へ）。
 public sealed record ActivationInput(bool Active) : HostInput;
+
+// ホストが読んだ OS のクリップボードの中身（環境の Clipboard へ入れる。入力欄の Paste が読む）。GodotHost は貼り付けのキー（Ctrl+V）の前に
+// 足す（plan「実機プレイで B10 まで」§3・Task 6）。
+public sealed record ClipboardInput(string Text) : HostInput;

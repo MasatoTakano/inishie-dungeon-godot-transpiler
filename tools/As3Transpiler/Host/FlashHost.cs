@@ -25,6 +25,8 @@ public sealed class FlashHostOptions
     public bool KeepRecords { get; init; }
     // trace の出力先（FrameResult.Traces にも入る）。
     public Action<string>? Trace { get; init; }
+    // 入力欄の Copy・Cut がクリップボードを書いたとき（FlashEnvironment.ClipboardWritten。GodotHost が OS のクリップボードへ写す）。
+    public Action<string>? ClipboardWritten { get; init; }
 }
 
 // 1 フレームの結果。
@@ -53,6 +55,7 @@ public sealed class FlashHost
             Audio = options.Audio,
             Movie = options.Movie,
             RecordsEnabled = options.KeepRecords,
+            ClipboardWritten = options.ClipboardWritten,
         };
         // getTimer はフレームから（R4: int(フレーム × 1000 / フレームレート)）。
         Environment.Timer = () => (int)(Frame * 1000L / options.FrameRate);
@@ -140,13 +143,21 @@ public sealed class FlashHost
                 if (key.Down) TypeIntoFocus(stage, key);
                 break;
             case PointerMoveInput move:
+                // 押したままの TextField の範囲を広げてから位置を変える（Ruffle は MouseMove の clip event を位置の更新の前に配る:
+                // player.rs:1316-1319・:1402-1410。Stage.__as3_MoveMouse）。
+                stage.__as3_MoveMouse();
                 Environment.SetStageMouse(move.X, move.Y);
                 break;
             case PointerButtonInput button:
-                // 押下はフォーカスを動かしてから MOUSE_DOWN を配る（player.rs:1890-1910。Stage.__as3_PressMouse）。MOUSE_DOWN・MOUSE_UP は stage へ
-                // 配る（原作のマウスのリスナーは stage だけ: Main.as:1739-1740。押した物から bubbles で配っても、届くリスナーと順は同じ）。
+                // 押下はフォーカスを動かしてから MOUSE_DOWN を配る（player.rs:1890-1910。Stage.__as3_PressMouse）。離しは押したままの物を外す
+                // （:1891）。MOUSE_DOWN・MOUSE_UP は stage へ配る（原作のマウスのリスナーは stage だけ: Main.as:1739-1740。押した物から bubbles で
+                // 配っても、届くリスナーと順は同じ）。
                 if (button.Down) stage.__as3_PressMouse();
+                else stage.__as3_ReleaseMouse();
                 stage.dispatchEvent(new MouseEvent(button.Down ? MouseEvent.MOUSE_DOWN : MouseEvent.MOUSE_UP));
+                break;
+            case ClipboardInput clipboard:
+                Environment.Clipboard = clipboard.Text;
                 break;
             case PointerPresenceInput presence:
                 stage.dispatchEvent(new MouseEvent(presence.Inside ? MouseEvent.MOUSE_OVER : MouseEvent.MOUSE_OUT));
@@ -159,11 +170,9 @@ public sealed class FlashHost
         }
     }
 
-    // キーの押下の後の、フォーカスと入力欄の操作（KEY_DOWN を配った後: Ruffle player.rs:1347-1373）。キーから操作への対応は Ruffle の
-    // desktop/src/util.rs:19-61 winit_to_ruffle_text_control（Flash の keyCode で書く）。Tab はフォーカスを回す（Shift で逆）。フォーカスのある
-    // TextField へ、編集のキー（Backspace・Delete・左右・Home・End・Enter）は TextControl、ほかは charCode の字（Ctrl・Alt を押していない
-    // とき。制御の文字は TextField が除く）を入れる。範囲の選択（Shift と移動のキー）・語の単位（Ctrl と移動・消去のキー）・全選択と
-    // クリップボード（Ctrl+A・C・V・X）は部分の印（選択をキャレットだけで持つ）。
+    // キーの押下の後の、フォーカスと入力欄の操作（KEY_DOWN を配った後: Ruffle player.rs:1347-1373）。Tab はフォーカスを回す（Shift で逆）。
+    // フォーカスのある TextField へ、操作のキー（TextControlOf）は TextControl、ほかは charCode の字（Ctrl・Alt を押していないとき。制御の文字は
+    // TextField が除く）を入れる。
     private static void TypeIntoFocus(Stage stage, KeyInput key)
     {
         if (key.KeyCode == 9)
@@ -172,22 +181,33 @@ public sealed class FlashHost
             return;
         }
         if (stage.focus is not TextField field) return;
-        TextControl? control = key.KeyCode switch
+        if (TextControlOf(key) is { } control) field.__as3_TextControl(control);
+        else if (key.CharCode != 0 && !key.CtrlKey && !key.AltKey) field.__as3_TextInput(char.ConvertFromUtf32((int)key.CharCode));
+    }
+
+    // キーから入力欄の操作（Ruffle desktop/src/util.rs:19-61 winit_to_ruffle_text_control を Flash の keyCode で書く。押しのときだけ）。Ctrl と
+    // A・C・V・X は、論理のキーが小文字の字のときだけ（Shift で大文字になると当たらない）。Alt は見ない。GodotHost の InputQueue も、これで
+    // 貼り付けのキーを見分ける（OS のクリップボードを読む）。
+    public static TextControl? TextControlOf(KeyInput key)
+    {
+        if (!key.Down) return null;
+        bool ctrl = key.CtrlKey, shift = key.ShiftKey;
+        TextControl Pick(TextControl both, TextControl ctrlOnly, TextControl shiftOnly, TextControl neither) =>
+            ctrl ? shift ? both : ctrlOnly : shift ? shiftOnly : neither;
+        return key.KeyCode switch
         {
             13 => TextControl.Enter,
-            8 => TextControl.Backspace,
-            46 => TextControl.Delete,
-            37 => TextControl.MoveLeft,
-            39 => TextControl.MoveRight,
-            36 => TextControl.MoveLeftLine,
-            35 => TextControl.MoveRightLine,
+            65 when ctrl && !shift => TextControl.SelectAll,
+            67 when ctrl && !shift => TextControl.Copy,
+            86 when ctrl && !shift => TextControl.Paste,
+            88 when ctrl && !shift => TextControl.Cut,
+            8 => ctrl ? TextControl.BackspaceWord : TextControl.Backspace,
+            46 => ctrl ? TextControl.DeleteWord : TextControl.Delete,
+            37 => Pick(TextControl.SelectLeftWord, TextControl.MoveLeftWord, TextControl.SelectLeft, TextControl.MoveLeft),
+            39 => Pick(TextControl.SelectRightWord, TextControl.MoveRightWord, TextControl.SelectRight, TextControl.MoveRight),
+            36 => Pick(TextControl.SelectLeftDocument, TextControl.MoveLeftDocument, TextControl.SelectLeftLine, TextControl.MoveLeftLine),
+            35 => Pick(TextControl.SelectRightDocument, TextControl.MoveRightDocument, TextControl.SelectRightLine, TextControl.MoveRightLine),
             _ => null,
         };
-        bool selecting = key.ShiftKey && key.KeyCode is 37 or 39 or 36 or 35;
-        bool wordOrClipboard = key.CtrlKey && (control is not null and not TextControl.Enter || key.KeyCode is 65 or 67 or 86 or 88);
-        if (selecting || wordOrClipboard)
-            throw new AsNotImplementedException($"入力欄での範囲の選択・語の単位の操作・クリップボード（keyCode {key.KeyCode}・Ctrl {key.CtrlKey}・Shift {key.ShiftKey}）");
-        if (control is { } code) field.__as3_TextControl(code);
-        else if (key.CharCode != 0 && !key.CtrlKey && !key.AltKey) field.__as3_TextInput(char.ConvertFromUtf32((int)key.CharCode));
     }
 }

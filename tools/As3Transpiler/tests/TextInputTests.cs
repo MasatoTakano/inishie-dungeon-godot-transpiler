@@ -4,7 +4,7 @@ using Xunit;
 
 namespace As3Transpiler.Tests;
 
-// 入力欄（plan「実機プレイで B10 まで」の Task 4: ひみつのコードの窓 CodeWindow.as:92-119 ほか）の規則。期待値は、読んだ Ruffle f442d833 の
+// 入力欄（plan「実機プレイで B10 まで」の Task 4・Task 6: ひみつのコードの窓 CodeWindow.as:92-119 ほか）の規則。期待値は、読んだ Ruffle f442d833 の
 // 行（core/src/player.rs の押下とキーの配送・core/src/focus_tracker.rs・core/src/display_object/edit_text.rs の編集と restrict と
 // screen_position_to_index・core/src/font/font_like.rs の字の幅・core/src/avm2/globals/date.rs）と、Windows の msgothic.ttc の hmtx（MS Gothic の
 // 半角は em の半分）から手で計算したもの。欄は CodeWindow.as:96-118 の形（14 px・太字・字間 1・幅 114・高さ 21・背景 0xEEEEEE・
@@ -26,9 +26,9 @@ public sealed class TextInputTests
 
     // 文書クラス → 画面の Sprite（480×360 の Bitmap を 1 枚。TitleScreen.as:340 の形）→ 入力欄。stage の KEY_DOWN と MOUSE_DOWN を記録する
     // （Main.as:215・:1739 の形。MOUSE_DOWN のときのフォーカスも書く）。
-    private static (FlashHost Host, Sprite Screen, TextField Field, List<string> Log) Start(double startTime = 0)
+    private static (FlashHost Host, Sprite Screen, TextField Field, List<string> Log) Start(double startTime = 0, Action<string>? clipboardWritten = null)
     {
-        var host = new FlashHost(new FlashHostOptions { Assets = new NoAssets(), StartTime = startTime });
+        var host = new FlashHost(new FlashHostOptions { Assets = new NoAssets(), StartTime = startTime, ClipboardWritten = clipboardWritten });
         var doc = host.LoadDocument(typeof(Doc));
         host.RunFrame();
         var environment = host.Environment;
@@ -98,17 +98,18 @@ public sealed class TextInputTests
         host.RunFrame([.. Press(150, 60), .. Type("milk")]);
         foreach (var (x, caret) in new[] { (122, 2), (123, 3), (100, 0), (104, 0), (107, 1), (200, 4), (214, 4) })
         {
+            for (int i = 0; i < 15; i++) host.RunFrame();   // 前の押下から 500 ms（ダブルクリックにしない）
             host.RunFrame(Press(x, 60));
-            Assert.Equal((x, caret), (x, field.__as3_caret));
+            Assert.Equal((x, (caret, caret)), (x, field.__as3_selection));
         }
         // キャレットの所へ入る。
         host.RunFrame([.. Press(122, 60), .. Type("X")]);
-        Assert.Equal(("miXlk", 3), (field.text, field.__as3_caret));
+        Assert.Equal(("miXlk", (3, 3)), (field.text, field.__as3_selection));
         // 選べない欄はキャレットを置かない（フォーカスは移る）。
         field.selectable = false;
         host.RunFrame(Press(300, 200));
         host.RunFrame(Press(102, 60));
-        Assert.Equal(3, field.__as3_caret);
+        Assert.Equal((3, 3), field.__as3_selection);
         Assert.Same(field, host.Environment.Stage.focus);
     }
 
@@ -156,7 +157,7 @@ public sealed class TextInputTests
             new KeyInput(true, 77, 109, AltKey: true), new KeyInput(true, 16, 0)]);
         Assert.Equal("ab9", field.text);
         host.RunFrame(Type("cdefghijklmnop"));
-        Assert.Equal(("ab9cdefghijk", 12), (field.text, field.__as3_caret));   // maxChars 12
+        Assert.Equal(("ab9cdefghijk", (12, 12)), (field.text, field.__as3_selection));   // maxChars 12
         field.type = TextFieldType.DYNAMIC;
         field.text = "";
         host.RunFrame([.. Type("a"), new KeyInput(true, 8)]);
@@ -192,34 +193,262 @@ public sealed class TextInputTests
         foreach (var (key, text, caret) in steps)
         {
             host.RunFrame([Key(key)]);
-            Assert.Equal((key, text, caret), (key, field.text, field.__as3_caret));
+            Assert.Equal((key, text, (caret, caret)), (key, field.text, field.__as3_selection));
         }
         // 移動は編集できない欄でも動き、消去は動かない（is_text_control_applicable）。
         field.type = TextFieldType.DYNAMIC;
         host.RunFrame([Key(37), Key(8)]);
-        Assert.Equal(("ad", 1), (field.text, field.__as3_caret));
-        // text の書込みはキャレットを変えず、使うときに文字の長さへ収める。
-        field.type = TextFieldType.INPUT;
-        host.RunFrame([Key(35)]);
-        field.text = "";
-        Assert.Equal(0, field.__as3_caret);
-        host.RunFrame(Type("q"));
-        Assert.Equal(("q", 1), (field.text, field.__as3_caret));
+        Assert.Equal(("ad", (1, 1)), (field.text, field.__as3_selection));
     }
 
-    [Theory]
-    [InlineData(37u, false, true)]   // Shift+← は範囲の選択
-    [InlineData(36u, false, true)]
-    [InlineData(37u, true, false)]   // Ctrl+← は語の移動
-    [InlineData(8u, true, false)]    // Ctrl+Backspace は語の消去
-    [InlineData(86u, true, false)]   // Ctrl+V は貼り付け
-    [InlineData(65u, true, false)]   // Ctrl+A は全選択
-    public void 範囲の選択と語の単位とクリップボードのキーは部分の印(uint keyCode, bool ctrl, bool shift)
+    // text の書込みは選択を変えない（edit_text.rs:443-462 set_text）。文字の外の選択は Ruffle のとおり（Task 4 のレビューの (1)）: 入力は
+    // replace_text（html/text_format.rs:1541-1585）が末尾へ足し、Backspace は消さずに選択を文字の長さへ収め（set_selection の clamp:
+    // edit_text.rs:1493-1505）、← は前の境を収める。
+    [Fact]
+    public void textの書込みは選択を変えず文字の外の選択の入力は末尾へ足しBackspaceと左は文字の長さへ収める()
     {
         var (host, _, field, _) = Start();
-        host.RunFrame([.. Press(150, 60), .. Type("ab")]);
-        Assert.Throws<AsNotImplementedException>(() => host.RunFrame([new KeyInput(true, keyCode, 0, CtrlKey: ctrl, ShiftKey: shift)]));
-        Assert.Equal("ab", field.text);
+        host.RunFrame([.. Press(150, 60), .. Type("abcd")]);
+        field.text = "ab";
+        Assert.Equal((4, 4), field.__as3_selection);
+        host.RunFrame([new KeyInput(true, 8)]);
+        Assert.Equal(("ab", (2, 2)), (field.text, field.__as3_selection));
+        host.RunFrame([new KeyInput(true, 35)]);
+        field.text = "a";
+        host.RunFrame(Type("X"));
+        Assert.Equal(("aX", (2, 2)), (field.text, field.__as3_selection));   // 選択 2 への足しは末尾へ。2 + 1 を 2 へ収める
+        field.text = "";
+        host.RunFrame([new KeyInput(true, 37)]);
+        Assert.Equal((0, 0), field.__as3_selection);                         // 前の境 1 を 0 へ収める
+        field.text = "ab";
+        host.RunFrame(Type("Y"));
+        Assert.Equal(("Yab", (1, 1)), (field.text, field.__as3_selection));
+    }
+
+    // ---- 範囲の選択と語の単位とクリップボード（plan の Task 6。Ruffle f442d833 の edit_text.rs:1670-1833 text_control_input・:1920-2000
+    // find_new_position と語の境・:2029-2095 text_input・html/text_format.rs:1541-1585 replace_text・desktop/src/util.rs:19-61・
+    // backend/ui.rs:114-123・desktop/src/backends/ui.rs:239-245）
+
+    private static HostInput Key(uint code, bool ctrl = false, bool shift = false) => new KeyInput(true, code, 0, CtrlKey: ctrl, ShiftKey: shift);
+
+    // desktop/src/util.rs:19-61 winit_to_ruffle_text_control（論理のキー。Ctrl と A・C・V・X は字が小文字のときだけ: Shift で大文字になると
+    // 当たらない）を Flash の keyCode で。押しのときだけ。
+    [Theory]
+    [InlineData(13u, false, false, TextControl.Enter)]
+    [InlineData(13u, true, false, TextControl.Enter)]
+    [InlineData(65u, true, false, TextControl.SelectAll)]
+    [InlineData(65u, true, true, null)]
+    [InlineData(65u, false, false, null)]
+    [InlineData(67u, true, false, TextControl.Copy)]
+    [InlineData(86u, true, false, TextControl.Paste)]
+    [InlineData(86u, true, true, null)]
+    [InlineData(88u, true, false, TextControl.Cut)]
+    [InlineData(8u, false, false, TextControl.Backspace)]
+    [InlineData(8u, true, true, TextControl.BackspaceWord)]
+    [InlineData(46u, false, true, TextControl.Delete)]
+    [InlineData(46u, true, false, TextControl.DeleteWord)]
+    [InlineData(37u, false, false, TextControl.MoveLeft)]
+    [InlineData(37u, false, true, TextControl.SelectLeft)]
+    [InlineData(37u, true, false, TextControl.MoveLeftWord)]
+    [InlineData(37u, true, true, TextControl.SelectLeftWord)]
+    [InlineData(39u, false, false, TextControl.MoveRight)]
+    [InlineData(39u, false, true, TextControl.SelectRight)]
+    [InlineData(39u, true, false, TextControl.MoveRightWord)]
+    [InlineData(39u, true, true, TextControl.SelectRightWord)]
+    [InlineData(36u, false, false, TextControl.MoveLeftLine)]
+    [InlineData(36u, false, true, TextControl.SelectLeftLine)]
+    [InlineData(36u, true, false, TextControl.MoveLeftDocument)]
+    [InlineData(36u, true, true, TextControl.SelectLeftDocument)]
+    [InlineData(35u, false, false, TextControl.MoveRightLine)]
+    [InlineData(35u, false, true, TextControl.SelectRightLine)]
+    [InlineData(35u, true, false, TextControl.MoveRightDocument)]
+    [InlineData(35u, true, true, TextControl.SelectRightDocument)]
+    [InlineData(9u, false, false, null)]
+    [InlineData(77u, true, false, null)]
+    public void キーから入力欄の操作はRuffleのデスクトップの表で決める(uint keyCode, bool ctrl, bool shift, TextControl? expected)
+    {
+        Assert.Equal(expected, FlashHost.TextControlOf(new KeyInput(true, keyCode, 0, CtrlKey: ctrl, ShiftKey: shift)));
+        Assert.Null(FlashHost.TextControlOf(new KeyInput(false, keyCode, 0, CtrlKey: ctrl, ShiftKey: shift)));
+    }
+
+    // 範囲の選択（:1741-1760）は後ろの端（to）を動かし前の端（from）を残す。範囲での移動（:1719-1740）は、← が前の端へ、→ が後ろの端へ畳む。
+    // 行と文書の頭・終わりは 1 行なので 0 と文字の長さ。選べない欄は範囲を作らない（:1683-1691）。
+    [Fact]
+    public void Shiftと移動のキーは範囲の後ろの端を動かし範囲での移動は端へ畳む()
+    {
+        var (host, _, field, _) = Start();
+        host.RunFrame([.. Press(150, 60), .. Type("abcd")]);
+        var steps = new (HostInput Key, int From, int To)[]
+        {
+            (Key(37, shift: true), 4, 3), (Key(37, shift: true), 4, 2), (Key(36, shift: true), 4, 0), (Key(37, shift: true), 4, 0),
+            (Key(39, shift: true), 4, 1), (Key(37), 1, 1), (Key(35, shift: true), 1, 4), (Key(39, shift: true), 1, 4), (Key(39), 4, 4),
+            (Key(36, ctrl: true, shift: true), 4, 0), (Key(35, ctrl: true), 4, 4), (Key(36, ctrl: true), 0, 0), (Key(65, ctrl: true), 0, 4),
+        };
+        foreach (var (key, from, to) in steps)
+        {
+            host.RunFrame([key]);
+            Assert.Equal((key, (from, to)), (key, field.__as3_selection));
+        }
+        field.selectable = false;
+        host.RunFrame([Key(35), Key(37), Key(37, shift: true), Key(65, ctrl: true)]);
+        Assert.Equal((3, 3), field.__as3_selection);
+    }
+
+    // 範囲への字（text_input）は範囲を置き換え、入る数は範囲の長さを足す（:1655-1668 available_chars）。改行だけの入力（Enter）は何もしない。
+    // restrict で通らない字は、範囲を空の文字で置き換える。範囲の Backspace・Delete（語の単位も）は範囲を消す（:1791-1800）。
+    [Fact]
+    public void 範囲への字とBackspaceとDeleteは範囲を置き換えて消し通らない字も範囲を消す()
+    {
+        var (host, _, field, _) = Start();
+        host.RunFrame([.. Press(150, 60), .. Type("abcdef")]);
+        void Step(HostInput[] inputs, string text, int from, int to)
+        {
+            host.RunFrame(inputs);
+            Assert.Equal((text, (from, to)), (field.text, field.__as3_selection));
+        }
+        Step([Key(37, shift: true), Key(37, shift: true), .. Type("X")], "abcdX", 5, 5);
+        Step([Key(36), Key(39, shift: true), Key(39, shift: true), Key(8)], "cdX", 0, 0);
+        Step([Key(39, shift: true), Key(46)], "dX", 0, 0);
+        Step([Key(39, shift: true), Key(8, ctrl: true)], "X", 0, 0);
+        Step([Key(35, shift: true), new KeyInput(true, 13, 13)], "X", 0, 1);
+        Step(Type("-"), "", 0, 0);
+        Step(Type("abcdefghijkl"), "abcdefghijkl", 12, 12);
+        Step(Type("m"), "abcdefghijkl", 12, 12);                                         // maxChars 12
+        Step([Key(37, shift: true), Key(37, shift: true), .. Type("mno")], "abcdefghijmn", 12, 12);
+    }
+
+    // 語の境（:1950-2000）: 前は文字の頭から位置までの文字を、後ろは位置から終わりまでの文字を UAX #29 の語に分けて、前は空白でない最後の語の
+    // 頭、後ろは空白の語を飛ばした最初の語の次の語の頭（無ければ文字の終わり）。ASCII の Word_Break の値（"cd.ef" は 1 語〔WB6・WB7〕、
+    // "1,2" は 1 語〔WB11・WB12〕、括弧は 1 字ずつ）。頭までの文字だけを分けるので、"ab cd." の "." は "cd" と別の語。
+    [Fact]
+    public void Ctrlと移動と消去のキーはASCIIの語の境で動き消しASCIIでない字の語の境は部分の印()
+    {
+        var (host, _, field, _) = Start();
+        host.Environment.Stage.focus = field;
+        field.text = "ab cd.ef 1,2 (x)";
+        var positions = new List<int>();
+        for (int i = 0; i < 7; i++)
+        {
+            host.RunFrame([Key(39, ctrl: true)]);
+            positions.Add(field.__as3_selection.To);
+        }
+        Assert.Equal(new[] { 2, 8, 12, 14, 15, 16, 16 }, positions);
+        positions.Clear();
+        for (int i = 0; i < 7; i++)
+        {
+            host.RunFrame([Key(37, ctrl: true)]);
+            positions.Add(field.__as3_selection.To);
+        }
+        Assert.Equal(new[] { 15, 14, 13, 9, 3, 0, 0 }, positions);
+        host.RunFrame([Key(39, ctrl: true), Key(39), Key(39), Key(39), Key(39), Key(37, ctrl: true)]);   // 6 から
+        Assert.Equal((5, 5), field.__as3_selection);
+        host.RunFrame([Key(39, ctrl: true, shift: true)]);
+        Assert.Equal((5, 6), field.__as3_selection);
+        host.RunFrame([Key(36), Key(36), Key(39, ctrl: true), Key(39, ctrl: true), Key(8, ctrl: true)]); // 範囲の Home は前の端へ。8 から前の語
+        Assert.Equal(("ab  1,2 (x)", (3, 3)), (field.text, field.__as3_selection));
+        host.RunFrame([Key(46, ctrl: true)]);
+        Assert.Equal(("ab  (x)", (3, 3)), (field.text, field.__as3_selection));
+        field.text = "かな";
+        host.RunFrame([Key(35)]);
+        Assert.Throws<AsNotImplementedException>(() => host.RunFrame([Key(37, ctrl: true)]));
+    }
+
+    // Ctrl+A・C・X・V（:1761-1789）。クリップボードは Host の値（FlashEnvironment.Clipboard。GodotHost が Ctrl+V のときに OS から読んで
+    // ClipboardInput で入れる）。Copy・Cut は範囲があり displayAsPassword でない欄だけで、Host へ知らせる（GodotHost が OS へ写す）。
+    // Paste は空でないときだけ（ui.rs:117-120 clipboard_available）で、字の入力と同じ（改行を除き restrict で直し入る数で切る。通る字が無ければ
+    // 範囲を消す）。編集できない欄は Cut・Paste をしない（events.rs:489-500 is_edit_input）。
+    [Fact]
+    public void CtrlのACXVはHostのクリップボードを使いCopyとCutはホストへ知らせる()
+    {
+        var written = new List<string>();
+        var (host, _, field, _) = Start(clipboardWritten: written.Add);
+        void Step(HostInput[] inputs, string text, int from, int to, string clipboard)
+        {
+            host.RunFrame(inputs);
+            Assert.Equal((text, (from, to), clipboard), (field.text, field.__as3_selection, host.Environment.Clipboard));
+        }
+        Step([.. Press(150, 60), .. Type("abc"), Key(65, ctrl: true), Key(67, ctrl: true)], "abc", 0, 3, "abc");
+        Step([.. Type("d"), Key(86, ctrl: true)], "dabc", 4, 4, "abc");
+        Step([Key(67, ctrl: true), Key(88, ctrl: true)], "dabc", 4, 4, "abc");                       // 範囲が無い
+        Step([Key(37, shift: true), Key(37, shift: true), Key(88, ctrl: true)], "da", 2, 2, "bc");
+        Assert.Equal(new[] { "abc", "bc" }, written);
+        Step([new ClipboardInput("x-Y\r\nz 1234567890"), Key(86, ctrl: true)], "daxYz1234567", 12, 12, "x-Y\r\nz 1234567890");
+        Step([Key(36, shift: true), new ClipboardInput(""), Key(86, ctrl: true)], "daxYz1234567", 12, 0, "");
+        Step([new ClipboardInput("---"), Key(86, ctrl: true)], "", 0, 0, "---");
+        Step([new ClipboardInput("q"), Key(86, ctrl: true, shift: true)], "", 0, 0, "q");               // Ctrl+Shift+V は貼り付けない
+        Step([Key(86, ctrl: true)], "q", 1, 1, "q");
+        field.displayAsPassword = true;
+        Step([new ClipboardInput("zz"), Key(65, ctrl: true), Key(67, ctrl: true), Key(88, ctrl: true)], "q", 0, 1, "zz");
+        Step([Key(86, ctrl: true)], "zz", 2, 2, "zz");
+        field.displayAsPassword = false;
+        field.type = TextFieldType.DYNAMIC;
+        Step([Key(65, ctrl: true), Key(67, ctrl: true), Key(88, ctrl: true), new ClipboardInput("w"), Key(86, ctrl: true)], "zz", 0, 2, "w");
+        Assert.Equal(new[] { "abc", "bc", "zz" }, written);
+    }
+
+    // 押下（edit_text.rs:3043-3048 → :2514-2529 handle_click）はクリックの数で選び方を決め（0 は字・1 は語・2 以上は行: :3242-3274）、押したまま
+    // の移動（:3061-3068 → :2531-2552 handle_drag）は、押した所と今の所の選び方の範囲をまたぐ（:3312-3325 span_across）。今の所は、
+    // MouseMove の clip event を配るときの位置（Ruffle は位置の更新の前に配る: player.rs:1316-1319・:1402-1410）で、1 つ前の移動の位置。
+    // クリックの数（input.rs:283-301 update_last_click）は、前の押下から 500 ms 未満（Host の時計 getTimer）で位置の差の 2 乗が 4 未満
+    // （ステージの px）なら前の数 + 1。y は見ない（1 行の欄は、行の外の y も最後の行: html/layout.rs:881-904）。
+    [Fact]
+    public void 押したままの移動は前の位置で範囲を広げダブルクリックは語を3回目は行を選ぶ()
+    {
+        var (host, _, field, _) = Start();
+        field.text = "ab cd.ef";   // 字の幅 8 px。置き場の左は 102
+        static HostInput Move(int x, int y = 60) => new PointerMoveInput(x, y);
+        HostInput down = new PointerButtonInput(true), up = new PointerButtonInput(false);
+        void Step(HostInput[] inputs, int from, int to)
+        {
+            host.RunFrame(inputs);
+            Assert.Equal((from, to), field.__as3_selection);
+        }
+        Step([Move(111), down, Move(135), Move(151, 70)], 1, 4);          // 1 を押し、4・6 へ
+        Step([Move(104, 90), up, Move(151)], 1, 6);                       // 欄の外でも動かし、離した後は動かさない
+        Step([Move(143), down, Move(119), Move(119, 61), up], 5, 2);      // 左へ
+        Step([Move(135), down, up], 4, 4);
+        Step([down, Move(111), Move(111, 61), up], 8, 0);                 // 2 回目は語（"c" と "d.ef"）。左の語 "ab" へまたぐ
+        Step([Move(135), down, up], 0, 8);                                // 前の押下と同じ所の 3 回目は行
+        Step([down, up], 0, 8);
+        // 500 ms（15 フレーム）で数え直す。位置の差の 2 乗 4 で数え直す。
+        Step([Move(119), down, up], 2, 2);
+        for (int i = 0; i < 13; i++) host.RunFrame();
+        Step([down, up], 0, 2);                                           // 14 フレーム後（466 ms）は 2 回目
+        for (int i = 0; i < 14; i++) host.RunFrame();
+        Step([down, up], 2, 2);                                           // 15 フレーム後（500 ms）
+        Step([Move(120, 61), down, up], 0, 2);
+        Step([Move(122, 61), down, up], 2, 2);
+        // 選べない欄は押下でも移動でも選ばない。
+        field.selectable = false;
+        Step([Move(151), down, Move(104), Move(104, 61), up], 2, 2);
+    }
+
+    // 合成（edit_text.rs:1053-1071 visible_selection・:1127-1193 の範囲の背景・:1226-1310 のキャレット）: 範囲はフォーカスのある欄だけ
+    // （編集できない欄も）で、文字の中へ収める（:1143-1157）。キャレットは範囲が無く、編集できる欄で、文字の長さ以下のときだけ。
+    [Fact]
+    public void フォーカスのある欄の範囲は文字の中へ収めて一覧に入れキャレットは範囲が無く文字の中のときだけ()
+    {
+        var (environment, _, field) = Scene();
+        environment.Stage.focus = field;
+        field.__as3_TextInput("milk");
+        field.__as3_TextControl(TextControl.SelectLeft);
+        field.__as3_TextControl(TextControl.SelectLeft);
+        ComposedText Text() => Assert.Single(DisplayComposition.ComposeStageWithTexts(environment.Stage, 480, 360, 0x222222).Texts);
+        Assert.Equal((((int, int)?)(2, 4), (int?)null), (Text().Selection, Text().Caret));
+        field.type = TextFieldType.DYNAMIC;
+        Assert.Equal((2, 4), Text().Selection);
+        environment.Stage.focus = null;
+        Assert.Null(Text().Selection);
+        environment.Stage.focus = field;
+        field.type = TextFieldType.INPUT;
+        field.text = "mil";
+        Assert.Equal((2, 3), Text().Selection);
+        field.text = "mi";
+        Assert.Equal((((int, int)?)null, (int?)null, "mi"), (Text().Selection, Text().Caret, Text().Text));
+        field.__as3_TextControl(TextControl.MoveRight);
+        Assert.Equal((((int, int)?)null, (int?)2), (Text().Selection, Text().Caret));
+        field.text = "m";
+        Assert.Null(Text().Caret);
     }
 
     // Tab（player.rs:1362-1371 → focus_tracker.rs:309-338・:505-534）: 編集できる欄を、枠の左上の 6y + x（twips）の順に回す。

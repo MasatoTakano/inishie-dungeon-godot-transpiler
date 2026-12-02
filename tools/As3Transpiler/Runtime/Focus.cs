@@ -1,7 +1,8 @@
 namespace As3Transpiler.Runtime;
 
-// キーボードのフォーカスの移動（マウスの押下・Tab）。Host が入力を配るときに呼ぶ（Host/FlashHost.cs）。規則は Ruffle f442d833 の
-// core/src/player.rs（押下の配送）・core/src/focus_tracker.rs・core/src/display_object/edit_text.rs。原作は stage.focus を読むだけで書かず
+// キーボードのフォーカスの移動（マウスの押下・Tab）と、押下・押したままの移動の入力欄の選択。Host が入力を配るときに呼ぶ
+// （Host/FlashHost.cs）。規則は Ruffle f442d833 の core/src/player.rs（押下と移動の配送）・core/src/input.rs（クリックの数）・
+// core/src/focus_tracker.rs・core/src/display_object/edit_text.rs。原作は stage.focus を読むだけで書かず
 // （LoginWindow.as:250-281 ほか）、tabEnabled・buttonMode・mouseEnabled・mouseChildren・visible を書かないので、フォーカスを取れる物
 // （is_focusable_by_mouse・is_tabbable）は TextField だけ（Sprite・MovieClip は tab_enabled の既定が偽: interactive.rs:614-617・:716-718・
 // movie_clip.rs:3309-3317）。FocusEvent（mouseFocusChange・keyFocusChange・focusIn・focusOut）は配らない（原作はリスナーを足さない）。
@@ -10,19 +11,62 @@ public sealed partial class Stage
     // 文字の置き場の、枠の左の辺からの余白（edit_text.rs:253-258 GUTTER = 40 twips）。
     private const int GutterTwips = 40;
 
-    // マウスの押下（Host が MOUSE_DOWN を配る前に呼ぶ）。player.rs:1795-1812・:1890-1910: 押した物（当たり判定の結果）へ Press を配り
-    // （TextField はキャレットを置く: edit_text.rs:3043-3048 → TextField.PlaceCaret）、フォーカスを動かしてから（:1949-1972
+    // 最後の押下（クリックの数: Ruffle core/src/input.rs:283-301 update_last_click）。位置はステージの px（Ruffle はプレイヤーの窓の px。Host
+    // が持つのはステージの整数の位置）、時刻は Host の時計 getTimer（Ruffle は実時間 Utc::now。決定性のため）。
+    private (double X, double Y, int Time, int Index)? _lastClick;
+
+    // 押したままの TextField（player.rs:1810-1815 の pressed: 押下で当たった物。離すと None: :1891）。押したままの移動が読む。
+    private TextField? _pressedField;
+
+    // マウスの押下（Host が MOUSE_DOWN を配る前に呼ぶ）。player.rs:1795-1812・:1890-1910: クリックの数を数え、押した物（当たり判定の結果）へ
+    // Press を配り（TextField は選択を置く: edit_text.rs:3043-3048 → TextField.Press）、フォーカスを動かしてから（:1949-1972
     // update_focus_on_mouse_press → focus_tracker.rs:99-121 set_by_mouse）、AS3 の MOUSE_DOWN を配る。押した物が TextField ならそこへ
     // （AVM2 の TextField はどれも押下でフォーカスを取る: edit_text.rs:3167-3169）、そうでなければフォーカスを外す（押した物がフォーカスを
-    // 取れない物か stage なら None）。同じ物を押したときも、キャレットは置き直す。
+    // 取れない物か stage なら None）。同じ物を押したときも、選択は置き直す。
     [As3PartialStub("選べないタイムラインの TextField・図形・回転か傾きか z のある Bitmap・拡大か回転か z のある TextField の押下の当たり判定")]
     public void __as3_PressMouse()
     {
         var environment = __as3_environment;
         int x = environment.StageMouseXTwips, y = environment.StageMouseYTwips;
+        int clickIndex = CountClick(environment);
         var field = PickTextField(x, y);
-        if (field is not null) field.PlaceCaret(x - (WorldTranslation(field).X + field.__as3_bounds.XMin + GutterTwips));
+        field?.Press(clickIndex, LayoutX(field, x));
+        _pressedField = field;
         focus = field;
+    }
+
+    // マウスの離し（player.rs:1891: 押したままの物を None にする）。
+    public void __as3_ReleaseMouse() => _pressedField = null;
+
+    // マウスの移動（Host が、ステージのマウスの位置を変える前に呼ぶ。MouseMove の clip event は位置の更新の前に配られるので、1 つ前の移動の
+    // 位置で選ぶ: player.rs:1316-1319・:1402-1410）。押したままの TextField が stage の表示リストにあれば、その位置まで範囲を広げる
+    // （MouseMove は stage から子へ配る clip event: interactive.rs:229-256・events.rs:365-375 → edit_text.rs:3061-3068）。
+    public void __as3_MoveMouse()
+    {
+        if (_pressedField is not { } field || !IsOnStage(field)) return;
+        field.Drag(LayoutX(field, __as3_environment.StageMouseXTwips));
+    }
+
+    // input.rs:283-301: 前の押下から 500 ms 未満で、位置の差の 2 乗が 4 未満なら、前の数 + 1。ほかは 0。
+    private int CountClick(FlashEnvironment environment)
+    {
+        double x = environment.StageMouseX, y = environment.StageMouseY;
+        int time = AsGlobal.getTimer(environment);
+        int index = _lastClick is { } last && Math.Abs(time - last.Time) < 500 && (last.X - x) * (last.X - x) + (last.Y - y) * (last.Y - y) < 4
+            ? last.Index + 1
+            : 0;
+        _lastClick = (x, y, time, index);
+        return index;
+    }
+
+    // stage の x（twips）を、欄の文字の置き場の x（枠の左の辺 + 余白: edit_text.rs:779-807 layout_to_local_matrix）へ。
+    private static int LayoutX(TextField field, int stageXTwips) => stageXTwips - (WorldTranslation(field).X + field.__as3_bounds.XMin + GutterTwips);
+
+    private bool IsOnStage(DisplayObject node)
+    {
+        for (DisplayObject? at = node; at is not null; at = at.parent)
+            if (ReferenceEquals(at, this)) return true;
+        return false;
     }
 
     // Tab（player.rs:1362-1371 → focus_tracker.rs:309-338 cycle）: 表示リストの順（container.rs:527-549 fill_tab_order: 子を順に、Tab で

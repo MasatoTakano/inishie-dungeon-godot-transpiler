@@ -1,4 +1,5 @@
 using As3Transpiler.Host;
+using As3Transpiler.Runtime;
 
 namespace As3Transpiler.GodotHost;
 
@@ -30,9 +31,15 @@ public sealed class InputQueue
     // キー。keyCode は FlashKeys の表（原作が見るキーと入力欄の編集のキーのほかは 0）、charCode は Godot の InputEventKey.Unicode（打った字。
     // 字の無いキーは 0。Host が入力欄へ入れる: FlashHost.TypeIntoFocus）、修飾の旗は Godot の旗のまま。押したままのキーの OS の自動リピートも、
     // 届いたまま KEY_DOWN として足す（間引かない。手書き版が 2026-11-25 に Flash Player 32 で観測: 約 0.5 秒の後、約 30 ms ごと。
-    // Scripts/Player/LiveInputSource.cs の注）。
-    public void Key(string godotKey, bool down, uint charCode, bool alt, bool ctrl, bool shift) =>
-        _inputs.Add(new KeyInput(down, FlashKeys.KeyCode(godotKey), charCode, alt, ctrl, shift));
+    // Scripts/Player/LiveInputSource.cs の注）。貼り付けのキー（FlashHost.TextControlOf が Paste）は、clipboard で OS のクリップボードを読み、
+    // その中身の ClipboardInput をキーの前に足す（Host はその値で貼る。外から来る値を入力の列に残し、遊びの記録の再生が同じ値で貼る:
+    // plan「実機プレイで B10 まで」§3・Task 6）。
+    public void Key(string godotKey, bool down, uint charCode, bool alt, bool ctrl, bool shift, Func<string> clipboard)
+    {
+        var key = new KeyInput(down, FlashKeys.KeyCode(godotKey), charCode, alt, ctrl, shift);
+        if (FlashHost.TextControlOf(key) == TextControl.Paste) _inputs.Add(new ClipboardInput(clipboard()));
+        _inputs.Add(key);
+    }
 
     // 窓へ入る・出る（窓の全体で決める）。
     public void Presence(bool inside) => _inputs.Add(new PointerPresenceInput(inside));

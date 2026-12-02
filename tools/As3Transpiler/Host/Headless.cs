@@ -6,8 +6,9 @@ namespace As3Transpiler.Host;
 
 // ヘッドレスの台本（入力の列。plan §3 の契約 1）。1 行に「フレーム 命令 [引数…]」（`#` から行末はコメント）。フレームは RunFrame の
 // 番号（1 始まり）で、そのフレームの Idle の段で行の順に配る。命令: move x y・down・up・enter・leave・key keyCode [charCode] [alt] [ctrl]
-// [shift]・keyup（key と同じ）・activate・deactivate。キーの修飾の旗は語があれば真（GodotHost の遊びの記録の行: plan「実機プレイで B10 まで」
-// §3）。`end N` は N フレームまで回す（無ければ最後の入力のフレーム）。
+// [shift]・keyup（key と同じ）・activate・deactivate・clipboard [中身]。キーの修飾の旗は語があれば真（GodotHost の遊びの記録の行: plan
+// 「実機プレイで B10 まで」§3）。クリップボードの中身は UTF-8 の百分率の符号（Uri.EscapeDataString。空白・#・改行も 1 語になる）で、空なら
+// 語を書かない（Task 6）。`end N` は N フレームまで回す（無ければ最後の入力のフレーム）。
 // 座標とフレームは、生成物の状態（階段・NPC の位置）を読んで決めた値を書く（設計 §7。台本が状態を読む命令は持たない）。
 public sealed class HeadlessScript
 {
@@ -67,6 +68,7 @@ public sealed class HeadlessScript
                 "keyup" when words.Length >= 3 => Key(false),
                 "activate" when words.Length == 2 => new ActivationInput(true),
                 "deactivate" when words.Length == 2 => new ActivationInput(false),
+                "clipboard" when words.Length is 2 or 3 => new ClipboardInput(words.Length == 3 ? Uri.UnescapeDataString(words[2]) : ""),
                 _ => throw Error("知らない命令か引数の数の誤り"),
             };
             if (!inputs.TryGetValue(frame, out var list)) inputs[frame] = list = new();
@@ -77,7 +79,8 @@ public sealed class HeadlessScript
     }
 }
 
-// 止まった所（例外・原作の位置・フレーム）。As3Frames は生成物の #line から取った原作の行（内 → 外）、RuntimeFrames は Runtime の位置。
+// 止まった所（例外・原作の位置・フレーム）。As3Frames は生成物の #line から取った原作の行（内 → 外）、RuntimeFrames は Runtime と Host
+// （Flash Player の役。入力の配送で投げた例外は Host の中: plan「実機プレイで B10 まで」の Task 6）の位置。
 public sealed record HostStop(int Frame, string Kind, string Message, IReadOnlyList<string> As3Frames, IReadOnlyList<string> RuntimeFrames, Exception Exception);
 
 // 台本の実行の結果。FramesRun は Host が実行したフレームの数（止まったフレームを含む）。
@@ -122,7 +125,7 @@ public static class HeadlessRunner
         return new HeadlessReport(host.Frame, null, host.UncaughtErrors.Skip(errorsBefore).ToArray());
     }
 
-    // 例外の種類と、スタックトレースの原作の行（生成物の #line。PDB が要る）・Runtime の位置。
+    // 例外の種類と、スタックトレースの原作の行（生成物の #line。PDB が要る）・Runtime と Host の位置。
     public static HostStop Describe(int frame, Exception exception)
     {
         string kind = exception switch
@@ -140,7 +143,7 @@ public static class HeadlessRunner
             string where = $"{method?.DeclaringType?.Name}.{method?.Name}";
             if (file is not null && file.EndsWith(".as", StringComparison.Ordinal))
                 as3.Add($"{Path.GetFileName(file)}:{stackFrame.GetFileLineNumber()}（{where}）");
-            else if (method?.DeclaringType?.Assembly == typeof(AsOps).Assembly)
+            else if (method?.DeclaringType?.Assembly is { } assembly && (assembly == typeof(AsOps).Assembly || assembly == typeof(HeadlessRunner).Assembly))
                 runtime.Add(file is null ? where : $"{where} {Path.GetFileName(file)}:{stackFrame.GetFileLineNumber()}");
         }
         return new HostStop(frame, kind, exception.Message, as3, runtime, exception);

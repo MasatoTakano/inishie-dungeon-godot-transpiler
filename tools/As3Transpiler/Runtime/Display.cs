@@ -435,6 +435,7 @@ public static class DisplayComposition
     [As3PartialStub("stage.quality が low でない合成")]
     [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
+    [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
     [As3PartialStub("縮小する画像（mip-mapping）")]
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
@@ -444,6 +445,7 @@ public static class DisplayComposition
     [As3PartialStub("stage.quality が low でない合成")]
     [As3PartialStub("z を書いた表示物・一般の回転と傾きの行列の画像・曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
+    [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
     [As3PartialStub("縮小する画像（mip-mapping）")]
     [As3PartialStub("AS3 が書式（defaultTextFormat・textColor・displayAsPassword）を書いたタイムラインの TextField の文字")]
@@ -653,6 +655,8 @@ public static class DisplayComposition
     {
         if (field.background) throw new AsNotImplementedException("タイムラインの TextField の background の合成");
         if (field.text.Length == 0) return;
+        // 範囲の背景と字の色（ホストの置き方）は AS3 が作った欄の 1 行・左揃えの形だけ作った（plan「実機プレイで B10 まで」の Task 6）。
+        if (VisibleRange(field) is not null) throw new AsNotImplementedException("フォーカスのあるタイムラインの TextField の範囲の選択の合成");
         if (canvas.Texts is null) throw new AsNotImplementedException("文字のある TextField を含む DisplayObject の draw");
         // 原作が書くのは text だけ。AS3 が書いた書式は、タイムラインの書式と違う見た目にする。textColor は書いたかを持たないので、既定の 0 と
         // 違う値で見る（0 を書いた形は見分けられない）。
@@ -669,7 +673,8 @@ public static class DisplayComposition
     // AS3 が作った欄（原作の入力欄: CodeWindow.as:92-119 ほか。1 行・左揃え・機器のフォント「ＭＳ　ゴシック」）。background は枠を画素へ塗る
     // （Ruffle edit_text.rs:2713-2741 → :2854-2880 draw_device_text_box: 写した枠の左・上の辺と幅・高さを偶数丸めの px にした矩形）。文字は
     // 書式（defaultTextFormat）・textColor・表示する文字（displayAsPassword は `*`）・字の幅（TextLayout）・キャレット（フォーカスがあり編集
-    // できる欄だけ: :1053-1071 visible_selection。点滅はホスト）を一覧へ入れる。字は枠の内側（左右の余白 2 px を除く幅）に収まる物だけ
+    // できる欄の範囲でない選択で、文字の長さ以下のとき: :1053-1071 visible_selection・:1235-1251〔行の最後の箱は終わりの次まで〕。点滅は
+    // ホスト）・範囲の選択（VisibleRange）を一覧へ入れる。字は枠の内側（左右の余白 2 px を除く幅）に収まる物だけ
     // （収まらない文字は Flash が横に送る〔hscroll〕か切り取るので部分の印。原作の欄は maxChars で収まる）。文字の場所は枠の全体。
     private static void RenderScriptText(Canvas canvas, TextField field, RenderMatrix matrix)
     {
@@ -689,15 +694,28 @@ public static class DisplayComposition
                 for (long px = columnFrom; px < columnTo; px++) canvas.Blend(px, py, color);
         }
         string shown = field.__as3_displayedText;
-        int? caret = ReferenceEquals(field.__as3_environment.Stage.focus, field) && field.type == TextFieldType.INPUT ? field.__as3_caret : null;
+        var (from, to) = field.__as3_selection;
+        int? caret = ReferenceEquals(field.__as3_environment.Stage.focus, field) && field.type == TextFieldType.INPUT && from == to && to <= shown.Length
+            ? to
+            : null;
         if (shown.Length == 0 && caret is null) return;
         if (canvas.Texts is null) throw new AsNotImplementedException("文字のある TextField を含む DisplayObject の draw");
         var layout = field.__as3_layout;
         var advances = layout.AdvancesTwips(shown).Select(advance => advance / 20.0).ToArray();
         if (advances.Sum() > width - 4) throw new AsNotImplementedException($"枠の幅に収まらない AS3 の TextField の文字（横のスクロール）: {shown}");
         canvas.Texts.Add(new ComposedText(x0, y0, width, height, shown, 0, layout.Size, 0xFF000000 | (field.textColor & 0xFFFFFF), 0, 0, false, false,
-            layout.Font, layout.Bold, advances, caret));
+            layout.Font, layout.Bold, advances, caret, VisibleRange(field)));
         canvas.TextAreas.Add((x0, y0, x0 + width, y0 + height));
+    }
+
+    // 見せる範囲の選択（edit_text.rs:1053-1071 visible_selection: フォーカスのある欄だけ〔編集できない欄も。alwaysShowSelection は原作が
+    // 書かない〕・:1143-1157: 文字の中へ収め、空なら描かない）。戻りは (頭, 終わり)。
+    private static (int Start, int End)? VisibleRange(TextField field)
+    {
+        var (from, to) = field.__as3_selection;
+        if (!ReferenceEquals(field.__as3_environment.Stage.focus, field) || from == to) return null;
+        int length = field.text.Length, start = Math.Min(Math.Min(from, to), length), end = Math.Min(Math.Max(from, to), length);
+        return start < end ? (start, end) : null;
     }
 }
 
@@ -708,6 +726,8 @@ public sealed record ComposedStage(uint[] Pixels, IReadOnlyList<ComposedText> Te
 // 枠の内側の余白 2px は含まない）。FontId は SWF の DefineFont の番号（タイムラインの欄。原作は 6 =「ＭＳ ゴシック」の機器のフォント。AS3 が
 // 作った欄は 0）、Size と Leading は px、ColorArgb は 0xAARRGGBB（乗算していない）、Align は SWF の値（0 左・1 右・2 中・3 両端）。
 // AS3 が作った欄（1 行・左揃え）は、FontName（AS3 の書式の font。機器のフォントの名前）・Bold・Advances（字ごとの幅の px。letterSpacing を
-// 含む。ホストは字をこの位置に置く）・Caret（キャレットを置く文字の位置。フォーカスの無い欄・編集できない欄は null）も持つ。
+// 含む。ホストは字をこの位置に置く）・Caret（キャレットを置く文字の位置。フォーカスの無い欄・編集できない欄・範囲の選択のある欄は null）・
+// Selection（範囲の選択の頭と終わりの文字の位置。フォーカスのある欄だけ。ホストは背景を黒、範囲の字を白で描く: Ruffle edit_text.rs:1127-1193・
+// :1279-1291）も持つ。
 public sealed record ComposedText(double X, double Y, double Width, double Height, string Text, int FontId, double Size, uint ColorArgb, int Align,
-    double Leading, bool WordWrap, bool Multiline, string? FontName = null, bool Bold = false, IReadOnlyList<double>? Advances = null, int? Caret = null);
+    double Leading, bool WordWrap, bool Multiline, string? FontName = null, bool Bold = false, IReadOnlyList<double>? Advances = null, int? Caret = null, (int Start, int End)? Selection = null);

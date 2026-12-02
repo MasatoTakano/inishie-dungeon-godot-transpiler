@@ -481,11 +481,12 @@ public sealed class GodotHostLogicTests
     public void キーはFlashのkeyCodeとGodotのUnicodeのcharCodeと修飾の旗で足し自動リピートも間引かない()
     {
         var queue = new InputQueue();
-        queue.Key("Up", true, 0, false, false, false);
-        queue.Key("Up", true, 0, false, false, false);    // OS の自動リピート（Godot の Echo。Pressed のまま届く）
-        queue.Key("Period", true, 46, true, true, true);  // 原作が見ないキーは 0。charCode は打った字。旗は Godot のまま
-        queue.Key("M", true, 109, false, false, false);   // 入力欄へ入れる字（FlashHost.TypeIntoFocus）
-        queue.Key("Up", false, 0, false, true, false);
+        static string NoClipboard() => throw new InvalidOperationException("貼り付けのキーでないのにクリップボードを読んだ");
+        queue.Key("Up", true, 0, false, false, false, NoClipboard);
+        queue.Key("Up", true, 0, false, false, false, NoClipboard);    // OS の自動リピート（Godot の Echo。Pressed のまま届く）
+        queue.Key("Period", true, 46, true, true, true, NoClipboard);  // 原作が見ないキーは 0。charCode は打った字。旗は Godot のまま
+        queue.Key("M", true, 109, false, false, false, NoClipboard);   // 入力欄へ入れる字（FlashHost.TypeIntoFocus）
+        queue.Key("Up", false, 0, false, true, false, NoClipboard);
         Assert.Equal(new HostInput[]
         {
             new KeyInput(true, 38, 0, false, false, false),
@@ -497,6 +498,35 @@ public sealed class GodotHostLogicTests
         // 入力欄の編集のキー（Home・End）は Flash の keyCode。
         Assert.Equal((36u, 35u, 8u, 46u, 37u, 39u), (FlashKeys.KeyCode("Home"), FlashKeys.KeyCode("End"), FlashKeys.KeyCode("Backspace"),
             FlashKeys.KeyCode("Delete"), FlashKeys.KeyCode("Left"), FlashKeys.KeyCode("Right")));
+    }
+
+    // 貼り付けのキー（FlashHost.TextControlOf が Paste: Ctrl+V の押し。Shift があれば当たらない）だけ、OS のクリップボードを読んで、キーの
+    // 前に ClipboardInput を足す（Host は Host の値で貼る。記録の再生が同じ値で貼る: plan「実機プレイで B10 まで」§3・Task 6）。
+    [Fact]
+    public void 貼り付けのキーはOSのクリップボードを読んでキーの前に足しほかのキーは読まない()
+    {
+        var queue = new InputQueue();
+        int reads = 0;
+        string Clipboard()
+        {
+            reads++;
+            return "a b";
+        }
+        queue.Key("V", true, 0, false, true, false, Clipboard);
+        queue.Key("V", false, 0, false, true, false, Clipboard);
+        queue.Key("V", true, 0, false, true, true, Clipboard);
+        queue.Key("V", true, 118, false, false, false, Clipboard);
+        queue.Key("C", true, 0, false, true, false, Clipboard);
+        Assert.Equal(new HostInput[]
+        {
+            new ClipboardInput("a b"),
+            new KeyInput(true, 86, 0, false, true, false),
+            new KeyInput(false, 86, 0, false, true, false),
+            new KeyInput(true, 86, 0, false, true, true),
+            new KeyInput(true, 86, 118),
+            new KeyInput(true, 67, 0, false, true, false),
+        }, queue.Take());
+        Assert.Equal(1, reads);
     }
 
     // ---- 遊びの記録（PlayRecord。plan「実機プレイで B10 まで」§3）
@@ -526,6 +556,8 @@ public sealed class GodotHostLogicTests
         { new KeyInput(false, 17, 0, false, true, false), "7 keyup 17 ctrl" },
         { new KeyInput(true, 0, 0, true, true, true), "7 key 0 alt ctrl shift" },
         { new KeyInput(false, 65, 97, false, false, true), "7 keyup 65 97 shift" },
+        { new ClipboardInput("a b#c\r\nか%"), "7 clipboard a%20b%23c%0D%0A%E3%81%8B%25" },   // 空白・#・改行・かなも 1 語に
+        { new ClipboardInput(""), "7 clipboard" },
     };
 
     [Theory]

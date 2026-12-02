@@ -11,7 +11,7 @@ namespace As3Transpiler.GodotHost;
 // タイムラインの欄の置き方は Flash の TextField に合わせる: 枠の内側の余白 2 px（StageOutput.Gutter）・揃え・行の間（leading）・折り返し
 // （wordWrap）。枠での切り取り（Flash は枠の外の文字を描かない）はしない。
 // AS3 が作った欄（入力欄。1 行・左揃え）は、字を Runtime の字の幅（ComposedText.Advances。Runtime がキャレットと押した所の字の位置を決める
-// のと同じ置き方）の位置に 1 字ずつ置き、キャレットを描く（Runtime が字を枠に収まる物だけにする）。
+// のと同じ置き方）の位置に 1 字ずつ置き、範囲の選択（黒の背景と白の字）とキャレットを描く（Runtime が字を枠に収まる物だけにする）。
 public partial class TextLayer : Control
 {
     private readonly Dictionary<string, Font> _fonts = new();
@@ -69,8 +69,10 @@ public partial class TextLayer : Control
     }
 
     // AS3 が作った欄: 基線は置き場の上 + フォントの ascent。太字は 1 px 右へずらして重ねる（Windows の GDI が字形を太くする形の代わり。見た目は
-    // 実機で確かめる）。キャレットは字の色の幅 1 px・高さ ascent + descent の縦の線（Ruffle f442d833 edit_text.rs:1330-1355 render_caret・
-    // :1270-1310 の caret_x: キャレットの前の字の幅の和）。
+    // 実機で確かめる）。範囲の選択は、範囲の字の左の辺から右の辺まで・高さ ascent + descent の黒の背景を字の前に塗り、範囲の字を白で描く
+    // （Ruffle f442d833 edit_text.rs:1127-1193 render_selection_background〔フォーカスのある欄は Color::BLACK。範囲の幅は :1166-1173 の
+    // char_x_bounds: 前の字の幅の和〕・:1279-1291〔範囲の字は色の変換を外して白〕）。キャレットは字の色の幅 1 px・高さ ascent + descent の縦の線
+    // （:1330-1355 render_caret・:1270-1310 の caret_x: キャレットの前の字の幅の和）。
     private void DrawLine(ComposedText text, IReadOnlyList<double> advances)
     {
         var font = FontNamed(StageOutput.DeviceFontName(text.FontName!));
@@ -78,11 +80,15 @@ public partial class TextLayer : Control
         var box = StageOutput.TextBox(text);
         var color = new Color(StageOutput.ToRgba(text.ColorArgb));
         float ascent = font.GetAscent(size), top = (float)box.Y;
+        if (text.Selection is { } selection)
+            DrawRect(new Rect2((float)(box.X + advances.Take(selection.Start).Sum()), top,
+                (float)advances.Skip(selection.Start).Take(selection.End - selection.Start).Sum(), ascent + font.GetDescent(size)), Colors.Black);
         double x = box.X;
         for (int i = 0; i < text.Text.Length; i++)
         {
-            font.DrawChar(GetCanvasItem(), new Vector2((float)x, top + ascent), text.Text[i], size, color);
-            if (text.Bold) font.DrawChar(GetCanvasItem(), new Vector2((float)x + 1, top + ascent), text.Text[i], size, color);
+            var glyph = text.Selection is { } range && i >= range.Start && i < range.End ? Colors.White : color;
+            font.DrawChar(GetCanvasItem(), new Vector2((float)x, top + ascent), text.Text[i], size, glyph);
+            if (text.Bold) font.DrawChar(GetCanvasItem(), new Vector2((float)x + 1, top + ascent), text.Text[i], size, glyph);
             x += advances[i];
         }
         if (text.Caret is int caret && StageOutput.CaretVisible((long)(Time.GetTicksMsec() - _caretChanged)))

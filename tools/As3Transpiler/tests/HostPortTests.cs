@@ -238,6 +238,28 @@ public sealed class HostPortTests
         Assert.Throws<FormatException>(() => HeadlessScript.Parse("1 key"));
     }
 
+    // クリップボードの行は clipboard [中身]（中身は UTF-8 の百分率の符号。空なら語を書かない: plan「実機プレイで B10 まで」§3・Task 6）。
+    [Fact]
+    public void 台本のクリップボードの行は百分率の符号を読む()
+    {
+        Assert.Equal(new HostInput[] { new ClipboardInput(""), new ClipboardInput("A b") }, HeadlessScript.Parse("2 clipboard\n2 clipboard %41%20b").InputsAt(2));
+        Assert.Throws<FormatException>(() => HeadlessScript.Parse("2 clipboard a b"));
+    }
+
+    // Host の入力の配送で投げた例外（AS3 の外）も、位置の行に Host のフレームを書く（遊びの記録 20261202-154213 の F234 は、Host の
+    // TypeIntoFocus が投げた未実装で、原作の位置と Runtime の位置の両方が空だった）。
+    [Fact]
+    public void 止まりの位置はHostのフレームも書く()
+    {
+        var host = new FlashHost(new FlashHostOptions());
+        var exception = Assert.Throws<ArgumentException>(() => host.RunFrame([new UnknownInput()]));
+        var stop = HeadlessRunner.Describe(1, exception);
+        Assert.Empty(stop.As3Frames);
+        Assert.StartsWith("FlashHost.Deliver FlashHost.cs:", stop.RuntimeFrames[0]);
+    }
+
+    private sealed record UnknownInput : HostInput;
+
     // リスナーの中の AS3 の Error は止まらずに記録される（設計 §4.1）ので、台本の記録に、止まりと同じく原作の位置と Runtime の位置を書く
     // （Task 6: 次に直す所を記録から決めるため）。
     [Fact]

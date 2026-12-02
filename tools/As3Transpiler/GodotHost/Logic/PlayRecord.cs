@@ -64,7 +64,8 @@ public sealed class PlayRecord : IDisposable
         _log.Dispose();
     }
 
-    // HostInput を台本の 1 行にする（HeadlessScript.Parse で同じ値に戻る形。charCode は 0 なら書かず、修飾の旗は真のものだけ語を書く）。
+    // HostInput を台本の 1 行にする（HeadlessScript.Parse で同じ値に戻る形。charCode は 0 なら書かず、修飾の旗は真のものだけ語を書く。
+    // クリップボードの中身は UTF-8 の百分率の符号で、空なら語を書かない）。
     public static string Line(int frame, HostInput input) => input switch
     {
         PointerMoveInput move => Invariant($"{frame} move {move.X} {move.Y}"),
@@ -73,6 +74,7 @@ public sealed class PlayRecord : IDisposable
         ActivationInput activation => Invariant($"{frame} {(activation.Active ? "activate" : "deactivate")}"),
         KeyInput key => Invariant($"{frame} {(key.Down ? "key" : "keyup")} {key.KeyCode}") + (key.CharCode != 0 ? Invariant($" {key.CharCode}") : "")
             + (key.AltKey ? " alt" : "") + (key.CtrlKey ? " ctrl" : "") + (key.ShiftKey ? " shift" : ""),
+        ClipboardInput clipboard => Invariant($"{frame} clipboard") + (clipboard.Text.Length > 0 ? " " + Uri.EscapeDataString(clipboard.Text) : ""),
         _ => throw new ArgumentException($"台本に書けない入力: {input}"),
     };
 }

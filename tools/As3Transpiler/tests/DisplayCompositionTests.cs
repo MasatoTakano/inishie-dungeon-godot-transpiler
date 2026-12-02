@@ -235,6 +235,11 @@ public sealed class DisplayCompositionTests
         Assert.Throws<AsNotImplementedException>(() => covered.CaptureScreen());
         var (underneath, _) = Start(new TimelineSymbol(0, [[new TimelinePlace(1, picture, null, TimelineMatrix.Identity), new TimelinePlace(2, text, null, TimelineMatrix.Identity)]]));
         Assert.Equal("abc", Assert.Single(DisplayComposition.ComposeStageWithTexts(underneath.Environment.Stage, 480, 360, 0x222222).Texts).Text);
+        // フォーカスのあるタイムラインの欄の範囲の選択は、置き方を作っていないので部分の印（plan「実機プレイで B10 まで」の Task 6）。
+        var timelineField = underneath.Environment.Root!.__as3_children.OfType<TextField>().Single();
+        underneath.Environment.Stage.focus = timelineField;
+        timelineField.__as3_TextControl(TextControl.SelectAll);
+        Assert.Throws<AsNotImplementedException>(() => DisplayComposition.ComposeStageWithTexts(underneath.Environment.Stage, 480, 360, 0x222222));
 
         // stage.quality が low でない・AS3 が作った TextField の文字・z を書いた物。
         var environment = new FlashEnvironment();
