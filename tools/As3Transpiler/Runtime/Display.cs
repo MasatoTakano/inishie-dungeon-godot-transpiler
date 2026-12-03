@@ -607,6 +607,20 @@ public static class DisplayComposition
         uint[] pixels = canvas.Replacements?.GetValueOrDefault(data) ?? data.StoredPixels;
         var (rowFrom, rowTo) = canvas.Rows(y0, y1);
         var (columnFrom, columnTo) = canvas.Columns(x0, x1);
+        // 求め方（結果は下のループと同じ）: 線形部が (1, 0, 0, 1) で移動が整数の px（left, top）なら、det = 1 で u・v とも 0 の辺を含む向き、
+        // Unmap は u = px + 0.5 − left・v = py + 0.5 − top（どれも double で誤差なし: 移動は int32 の twips ÷ 20）を返し、行と列の範囲
+        // （Rows・Columns: ceil(整数 − 0.5) = その整数）は、もう画像の範囲 [left, left + 幅)・[top, top + 高さ) との交わりになっている。範囲の中の
+        // どの画素も覆われ、texel は (px − left, py − top) なので、行ごとに行の合成（BlendRow。結果は BlendOver と同じ）で重ねる。
+        if (matrix is { A: 1, B: 0, C: 0, D: 1 } && matrix.Tx % 20 == 0 && matrix.Ty % 20 == 0)
+        {
+            // 列の範囲が空なら、どの行も書かない（負の長さの行は切り出せない）。
+            if (columnFrom >= columnTo) return;
+            int left = matrix.Tx / 20, top = matrix.Ty / 20, count = (int)(columnTo - columnFrom);
+            for (long py = rowFrom; py < rowTo; py++)
+                BitmapPixels.BlendRow(canvas.Pixels.AsSpan((int)(py * canvas.Width + columnFrom), count),
+                    pixels.AsSpan((int)((py - top) * w + columnFrom - left), count), canvas.Opaque);
+            return;
+        }
         for (long py = rowFrom; py < rowTo; py++)
             for (long px = columnFrom; px < columnTo; px++)
             {
