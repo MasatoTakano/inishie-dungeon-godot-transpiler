@@ -430,53 +430,95 @@ public static class BitmapPixels
 
     // operations.rs:1083-1232 copy_pixels_with_alpha_source の画素の手順（設計 §4.4）。元の矩形の各画素を、先・元・alpha の画像の
     // 範囲外は飛ばして、alpha の画像の α で乗算し直してから、mergeAlpha か不透明な先なら blend_over で合成する（α を 255 にしない）。
+    // 求め方: 飛ばさない画素は、矩形の中の列と行の範囲（先・元と、透過の alpha の画像の範囲の交わり。不透明な alpha の画像は読まないので入れない）
+    // なので、ループの前に 1 回で決める。非乗算へ戻す値は表（Unmultiplied）から引く。
     private static void CopyWithAlphaSource(PixelSurface target, PixelSurface source, int sx, int sy, long sourceWidth, long sourceHeight, int dx, int dy,
         PixelSurface alpha, int ax, int ay, bool mergeAlpha)
     {
-        for (long sourceY = sy; sourceY < sy + sourceHeight; sourceY++)
-            for (long sourceX = sx; sourceX < sx + sourceWidth; sourceX++)
+        long columnFrom = Math.Max(Math.Max(0, -(long)sx), -(long)dx), columnTo = Math.Min(Math.Min(sourceWidth, (long)source.Width - sx), (long)target.Width - dx);
+        long rowFrom = Math.Max(Math.Max(0, -(long)sy), -(long)dy), rowTo = Math.Min(Math.Min(sourceHeight, (long)source.Height - sy), (long)target.Height - dy);
+        if (alpha.Transparent)
+        {
+            (columnFrom, columnTo) = (Math.Max(columnFrom, -(long)ax), Math.Min(columnTo, (long)alpha.Width - ax));
+            (rowFrom, rowTo) = (Math.Max(rowFrom, -(long)ay), Math.Min(rowTo, (long)alpha.Height - ay));
+        }
+        // 列の範囲が空なら、どの行も書かない（負の長さの行は切り出せない）。
+        if (columnFrom >= columnTo) return;
+        int count = (int)(columnTo - columnFrom);
+        bool blend = mergeAlpha || !target.Transparent;
+        for (long row = rowFrom; row < rowTo; row++)
+        {
+            var sourceRow = source.Pixels.AsSpan((int)((sy + row) * source.Width + sx + columnFrom), count);
+            var targetRow = target.Pixels.AsSpan((int)((dy + row) * target.Width + dx + columnFrom), count);
+            var alphaRow = alpha.Transparent ? alpha.Pixels.AsSpan((int)((ay + row) * alpha.Width + ax + columnFrom), count) : default;
+            for (int i = 0; i < count; i++)
             {
-                long destX = sourceX - sx + dx, destY = sourceY - sy + dy;
-                if (!InBounds(target, destX, destY) || !InBounds(source, sourceX, sourceY)) continue;
-                uint sourceColor = source.Pixels[sourceY * source.Width + sourceX];
+                uint sourceColor = sourceRow[i];
                 uint sourceAlpha = sourceColor >> 24;
                 uint finalAlpha;
                 if (alpha.Transparent)
                 {
-                    long alphaX = sourceX - sx + ax, alphaY = sourceY - sy + ay;
-                    if (!InBounds(alpha, alphaX, alphaY)) continue;
-                    uint a = alpha.Pixels[alphaY * alpha.Width + alphaX] >> 24;
+                    uint a = alphaRow[i] >> 24;
                     finalAlpha = !source.Transparent ? a : a == 255 ? sourceAlpha : (a * sourceAlpha) >> 8;
                 }
                 else finalAlpha = source.Transparent ? sourceAlpha : 255;
-                // 非乗算へ戻す: (c ÷ (α ÷ 255)).round() as u8（Rust の round は 0.5 を 0 から遠い方へ、as u8 は NaN を 0、範囲外を端へ）。
-                double factor = sourceAlpha / 255.0;
-                uint Unmultiply(int shift)
-                {
-                    double value = BitmapData.Channel(sourceColor, shift) / factor;
-                    return double.IsNaN(value) ? 0 : (uint)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
-                }
+                uint Unmultiply(int shift) => Unmultiplied[sourceAlpha << 8 | BitmapData.Channel(sourceColor, shift)];
                 uint intermediate = BitmapData.Store(finalAlpha << 24 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0), transparent: true);
-                long index = destY * target.Width + destX;
-                target.Pixels[index] = mergeAlpha || !target.Transparent ? BitmapData.BlendOver(target.Pixels[index], intermediate, opaque: false) : intermediate;
+                targetRow[i] = blend ? BitmapData.BlendOver(targetRow[i], intermediate, opaque: false) : intermediate;
             }
+        }
     }
 
-    private static bool InBounds(PixelSurface surface, long x, long y) => x >= 0 && x < surface.Width && y >= 0 && y < surface.Height;
+    // 非乗算へ戻す値の表（添字は α << 8 | 成分）: (c ÷ (α ÷ 255)).round() as u8（Rust の round は 0.5 を 0 から遠い方へ、as u8 は NaN を 0、範囲外を端へ）。
+    private static readonly byte[] Unmultiplied = BuildUnmultiplied();
+
+    private static byte[] BuildUnmultiplied()
+    {
+        var table = new byte[256 * 256];
+        for (int alpha = 0; alpha < 256; alpha++)
+        {
+            double factor = alpha / 255.0;
+            for (int channel = 0; channel < 256; channel++)
+            {
+                double value = channel / factor;
+                table[alpha << 8 | channel] = double.IsNaN(value) ? (byte)0 : (byte)Math.Clamp(Math.Round(value, MidpointRounding.AwayFromZero), 0, 255);
+            }
+        }
+        return table;
+    }
 
     // copy_on_cpu.rs:6-93（別の画像どうし）。合成しないなら格納値の複写、合成するなら blend_over（先が不透明なら α を 255）。
     // 不透明な元は合成しない（α = 255 で結果が複写と同じ。:15-18）。透過の元を合成せずに不透明な先へ写す枝（:54-63）は、呼び手
-    // （copyPixels・draw）の条件では通らない。
+    // （copyPixels・draw）の条件では通らない。範囲は ClampWithIntersection の結果（両方の面の中。空なら幅も高さも 0）。
+    // 求め方: 行ごとに、複写か行の合成（BlendRow）。元は先と別の列（頭のコメント）なので、重なりの順は関わらない。
     internal static void CopyOnCpu(PixelSurface target, PixelSurface source, PixelRegion sourceRegion, PixelRegion destRegion, bool blend)
     {
         blend &= source.Transparent;
+        int width = destRegion.Width;
         for (int y = 0; y < destRegion.Height; y++)
-            for (int x = 0; x < destRegion.Width; x++)
+        {
+            var sourceRow = source.Pixels.AsSpan((sourceRegion.YMin + y) * source.Width + sourceRegion.XMin, width);
+            var targetRow = target.Pixels.AsSpan((destRegion.YMin + y) * target.Width + destRegion.XMin, width);
+            if (blend) BlendRow(targetRow, sourceRow, opaque: !target.Transparent);
+            else sourceRow.CopyTo(targetRow);
+        }
+    }
+
+    // 行の合成: 先の行へ、同じ長さの元の行を blend_over で重ねる（opaque なら α を 255）。元の画素で分ける（結果は BlendOver と同じ）: 格納値が 0 なら
+    // inverse = 256 で各成分は (先 × 256) >> 8 = 先なので、先のまま（opaque なら α だけ 255）。α が 255 なら inverse = 1 で (先 × 1) >> 8 = 0 なので、
+    // 元の格納値。
+    internal static void BlendRow(Span<uint> target, ReadOnlySpan<uint> source, bool opaque)
+    {
+        for (int x = 0; x < source.Length; x++)
+        {
+            uint color = source[x];
+            if (color == 0)
             {
-                uint color = source.Pixels[(sourceRegion.YMin + y) * source.Width + sourceRegion.XMin + x];
-                int index = (destRegion.YMin + y) * target.Width + destRegion.XMin + x;
-                target.Pixels[index] = blend ? BitmapData.BlendOver(target.Pixels[index], color, opaque: !target.Transparent) : color;
+                if (opaque) target[x] |= 0xFF000000;
             }
+            else if (color >> 24 == 255) target[x] = color;
+            else target[x] = BitmapData.BlendOver(target[x], color, opaque);
+        }
     }
 
     // Ruffle render/src/bitmap.rs:619-674 clamp_with_intersection（self は先の全体、other は元の全体）。両方を自分の点の座標へ移して交わらせ、
