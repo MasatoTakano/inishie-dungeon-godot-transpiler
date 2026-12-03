@@ -34,6 +34,24 @@ public sealed class ViewRangeTests
             Enumerable.Range(0, ViewRange.LevelCount).Select(level => ViewRange.IsSelectable(level, windowFactor)));
     }
 
+    // 世界の層がくっきりか（m = n ÷ r が整数）: 段 0 はいつも、段 1（r = 4/3）は n が 4 の倍数、段 2（r = 3/2）は 3 の倍数、段 3（r = 2）は偶数。
+    // ほかはなめらかに引き伸ばす（選べるのは段 3 の奇数の n ≥ 3 だけ。窓の倍率が変わった直後の 1 Tick はほかの組も通る）。
+    [Theory]
+    [InlineData(1, true, false, false, false)]   // 段 3 の m = 0.5
+    [InlineData(2, true, false, false, true)]
+    [InlineData(3, true, false, true, false)]    // 段 3 の m = 1.5
+    [InlineData(4, true, true, false, true)]
+    [InlineData(5, true, false, false, false)]   // 段 3 の m = 2.5
+    [InlineData(6, true, false, true, true)]
+    [InlineData(8, true, true, false, true)]
+    [InlineData(9, true, false, true, false)]
+    [InlineData(12, true, true, true, true)]
+    public void 世界の層はマップの絵の倍率が整数のときだけくっきり(int windowFactor, bool level0, bool level1, bool level2, bool level3)
+    {
+        Assert.Equal(new[] { level0, level1, level2, level3 },
+            Enumerable.Range(0, ViewRange.LevelCount).Select(level => ViewRange.IsCrisp(level, windowFactor)));
+    }
+
     [Theory]
     [InlineData(1, 0, 0)]     // 1 倍の窓は段 0 だけ
     [InlineData(2, 0, 3)]

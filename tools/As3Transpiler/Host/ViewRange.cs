@@ -22,12 +22,19 @@ public static class ViewRange
         return (SwfMovieInfo.StageWidth * num / den, SwfMovieInfo.StageHeight * num / den);
     }
 
-    // 窓の倍率 n で選べるか: マップの絵の倍率 m = n ÷ r が整数（絵がくっきりする）。いちばん広い段は m ≥ 1（窓 2 倍以上）ならいつも選べる
-    // （m が整数でない窓 3 倍は、なめらかに引き伸ばす。plan の W2）。
+    // 窓の倍率 n で世界の層がくっきりか: マップの絵の倍率 m = n ÷ r が整数（GodotHost は、くっきりなら最近傍、ほかは線形で引き伸ばす: §1.5）。
+    public static bool IsCrisp(int level, int windowFactor)
+    {
+        var (num, den) = Ratios[level];
+        return windowFactor * den % num == 0;
+    }
+
+    // 窓の倍率 n で選べるか: くっきり（m が整数）。いちばん広い段は m ≥ 1（窓 2 倍以上）ならいつも選べる（m が整数でない窓 3 倍は、なめらかに
+    // 引き伸ばす。plan の W2）。
     public static bool IsSelectable(int level, int windowFactor)
     {
         var (num, den) = Ratios[level];
-        return windowFactor * den % num == 0 || (level == LevelCount - 1 && windowFactor * den >= num);
+        return IsCrisp(level, windowFactor) || (level == LevelCount - 1 && windowFactor * den >= num);
     }
 
     // F9: 今の窓の倍率で選べる段を、大きい方へ循環する（最後の次は段 0）。

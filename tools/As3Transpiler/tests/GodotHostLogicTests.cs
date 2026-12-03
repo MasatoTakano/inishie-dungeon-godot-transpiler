@@ -427,7 +427,7 @@ public sealed class GodotHostLogicTests
         var schedule = new AudioSchedule(() => host!.Environment.Timer!(), Root.Value);
         host = new FlashHost(new FlashHostOptions { Audio = schedule, Assets = new Sounds(length) });
         host.Environment.Stage.quality = StageQuality.LOW;
-        var tick = new HostTick(host, schedule, _ => { });
+        var tick = new HostTick(host, schedule, _ => { }, new DisplayInterpolation(null));
         var sound = Snd1.New(host.Environment);
         int completed = 0, started = 0, stopped = 0;
         host.Environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(enterFrame =>
@@ -452,7 +452,7 @@ public sealed class GodotHostLogicTests
     {
         var logs = new List<string>();
         var host = new FlashHost(new FlashHostOptions());
-        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add, new DisplayInterpolation(null));
         var stage = host.Environment.Stage;
         stage.quality = StageQuality.LOW;
         stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
@@ -484,7 +484,7 @@ public sealed class GodotHostLogicTests
     {
         var logs = new List<string>();
         var host = new FlashHost(new FlashHostOptions());
-        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add, new DisplayInterpolation(null));
         host.Environment.Stage.quality = StageQuality.LOW;
         host.Environment.Stage.addEventListener(Event.ENTER_FRAME, NullReceiverProbe.Listener());
         tick.Run([]);
@@ -502,7 +502,7 @@ public sealed class GodotHostLogicTests
     {
         var logs = new List<string>();
         var host = new FlashHost(new FlashHostOptions());
-        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add);
+        var tick = new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), logs.Add, new DisplayInterpolation(null));
         host.Environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
         {
             AsGlobal.trace(host.Environment, "構築の前半");
@@ -515,8 +515,8 @@ public sealed class GodotHostLogicTests
     }
 
     // 表示の補間（設計 §6「表示の補間（GodotHost の分）」）の小さい場面: 不透明な背景を 1 Tick に 2px ずつ横へ送って、画面の画像へ全体を覆って写す
-    // （区切り。原作 PlayScreen.as:1469 の形）。補間ありなら記録の口を付けて HostTick へも渡す（HostMain と同じ）。
-    private static (HostTick Tick, FlashHost Host, BitmapData Screen, BitmapData Back) Scrolling(DisplayInterpolation? interpolation)
+    // （区切り。原作 PlayScreen.as:1469 の形）。記録の口を付けて HostTick へも渡す（HostMain と同じ。補間なしは intermediate: false で作った物）。
+    private static (HostTick Tick, FlashHost Host, BitmapData Screen, BitmapData Back) Scrolling(DisplayInterpolation interpolation)
     {
         var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
         var environment = host.Environment;
@@ -533,12 +533,13 @@ public sealed class GodotHostLogicTests
     }
 
     [Fact]
-    public void 補間ありは今の絵と中間の絵を返し補間なしは記録の口を付けず中間の絵を作らない()
+    public void 補間ありは今の絵と中間の絵を返し補間なしは記録の口を付けたまま中間の絵を作らない()
     {
         var interpolation = new DisplayInterpolation(null);
+        var none = new DisplayInterpolation(null, intermediate: false);
         var (on, onHost, screen, back) = Scrolling(interpolation);
-        var (off, offHost, _, _) = Scrolling(null);
-        Assert.Null(offHost.Environment.DrawRecorder);
+        var (off, offHost, _, _) = Scrolling(none);
+        Assert.Same(none, offHost.Environment.DrawRecorder);
         for (int frame = 1; frame <= 3; frame++)
         {
             var with = on.Run([]);
@@ -557,11 +558,12 @@ public sealed class GodotHostLogicTests
         Assert.NotEqual(fourth.Stage.Pixels, fourth.Intermediate.Pixels);
         Assert.Equal(2, interpolation.Count(InterpolationOutcome.Interpolated));
         Assert.Equal(2, interpolation.Count(InterpolationOutcome.NoProcedure));
+        Assert.Equal(0, none.Count(InterpolationOutcome.Interpolated));
     }
 
     // 広い絵（plan 2026-12-03-wide-map-view §1.5）の小さい場面: ステージ 480×360 の画面の画像へ、世界の層の印（段 3。空の矩形の fillRect）の後に、
     // マップの絵（1296×1296。画素 (x, y) は 0xFF000000 | x << 8 | y）から全体を覆って写す。原点は (300 + フレーム × 2, 200)。
-    private static HostTick Widening(DisplayInterpolation? interpolation)
+    private static HostTick Widening(DisplayInterpolation interpolation)
     {
         var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
         var environment = host.Environment;
@@ -579,11 +581,10 @@ public sealed class GodotHostLogicTests
     }
 
     [Fact]
-    public void TickOutputは広い絵の今と中間を通し中間の絵を作らない形は今だけで記録の口が無ければ作らない()
+    public void TickOutputは広い絵の今と中間を通し補間なしは広い絵の今だけを出す()
     {
         var on = Widening(new DisplayInterpolation(null));
-        var current = Widening(new DisplayInterpolation(null, intermediate: false));
-        var off = Widening(null);
+        var off = Widening(new DisplayInterpolation(null, intermediate: false));
         // 1 回目は記録する画像が無い。2 回目は前の手順が無いので今だけ。
         Assert.Null(on.Run([]).Wide);
         var second = on.Run([]);
@@ -593,15 +594,14 @@ public sealed class GodotHostLogicTests
         var third = on.Run([]);
         Assert.Equal(0xFF000000u | 66 << 8 | 20, third.Wide!.World[0]);
         Assert.Equal(0xFF000000u | 65 << 8 | 20, third.WideIntermediate!.World[0]);
+        // 補間なし（--interpolate=off）: 広い絵の今は補間ありと同じ Tick から出て、中間（今までの物も広い絵の物も）は無い。
         for (int frame = 1; frame <= 3; frame++)
         {
-            var only = current.Run([]);
+            var only = off.Run([]);
             Assert.Null(only.Intermediate);
             Assert.Null(only.WideIntermediate);
-            if (frame == 3) Assert.Equal(0xFF000000u | 66 << 8 | 20, only.Wide!.World[0]);
-            var without = off.Run([]);
-            Assert.Null(without.Wide);
-            Assert.Null(without.WideIntermediate);
+            Assert.Equal(frame >= 2, only.Wide is not null);
+            if (frame == 3) Assert.Equal((3, 960, 720, 0xFF000000u | 66 << 8 | 20), (only.Wide!.Level, only.Wide.Width, only.Wide.Height, only.Wide.World[0]));
         }
     }
 
@@ -887,6 +887,16 @@ public sealed class GodotHostLogicTests
         var rgba = new byte[8];
         StageOutput.ToRgba8([0xFF223344, 0xFF0000FF], rgba);
         Assert.Equal(new byte[] { 0x22, 0x33, 0x44, 0xFF, 0x00, 0x00, 0xFF, 0xFF }, rgba);
+    }
+
+    // 広い絵の画面の層（乗算済み ARGB）は、乗算済みの値のまま並べる（HostMain が乗算済みの α の重ね方で世界の層の上へ出す: 上 + 下 × (1 − α)）。
+    // 半透明（α 0x80・色は α 以下）・不透明・描いていない画素（全部 0）。
+    [Fact]
+    public void 画面の層の乗算済みの画素は値を変えずにRgba8へ並べる()
+    {
+        var rgba = new byte[12];
+        StageOutput.ToRgba8([0x80402010, 0xFFFF8000, 0x00000000], rgba);
+        Assert.Equal(new byte[] { 0x40, 0x20, 0x10, 0x80, 0xFF, 0x80, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00 }, rgba);
     }
 
     [Fact]

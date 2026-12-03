@@ -10,7 +10,8 @@ namespace As3Transpiler.GodotHost;
 // 機械変換の生成物（原作の全クラス）を Godot で動かすホスト（Godot での起動の設計 §6・plan の Task 7）。Flash Player の役（文書クラスの構築・
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
-// 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る）、音（GodotAudio）、
+// 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る。マップの表示範囲の段が 0 で
+// ない Tick は、広い絵の世界の層と画面の層の 2 枚を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
 // 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
 // 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
@@ -27,12 +28,21 @@ public partial class HostMain : Control
     private FlashHost _host = null!;
     private PlayRecord? _record;
     private HostTick _tick = null!;
-    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」。--interpolate=off なら null）と、描画ごとの選び方・最後の Tick・Texture へ写した絵。
-    private DisplayInterpolation? _interpolation;
+    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」。--interpolate=off は中間の絵を作らない形）と、描画ごとの選び方・最後の Tick・Texture へ
+    // 写した絵（ComposedStage か WideStage。同じ物かで比べる: WideStage は列を使い回す record で、別の Tick の物が値として等しい）。
+    private DisplayInterpolation _interpolation = null!;
     private DisplayPacing _pacing = null!;
     private TickOutput? _last;
-    private ComposedStage? _shown;
+    private object? _shown;
     private GodotAudio _audio = null!;
+    // 広い絵（plan 2026-12-03-wide-map-view §1.5）の世界の層（_screen の下。広い絵のときだけ見せる）と、画面の層を乗算済みの α で重ねる材質、
+    // 今出している広い絵の段（広い絵でなければ 0）。
+    private TextureRect _world = null!;
+    private readonly Image _worldImage = new();
+    private readonly ImageTexture _worldTexture = new();
+    private byte[] _worldRgba = [];
+    private readonly CanvasItemMaterial _premultiplied = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
+    private int _wideLevel;
     private TextureRect _screen = null!;
     private TextLayer _textLayer = null!;
     private Label _notice = null!;
@@ -99,14 +109,15 @@ public partial class HostMain : Control
             ? $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）→ {fontName}（{fontPath}）"
             : $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）の {fontName} が見つからない（Godot の SystemFont の既定のフォントで描く）");
 
-        // 表示の補間は記録の口（Host）と HostTick へ渡す。リフレッシュレートは起動のときに 1 回読む（取れなければ -1 で、60Hz とみなす）。
-        _interpolation = _args.Interpolate ? new DisplayInterpolation(Log) : null;
+        // 表示の補間は記録の口（Host）と HostTick へ渡す（補間なしは中間の絵だけ作らない。広い絵は同じ記録から作るので、記録の口はいつも付ける）。
+        // リフレッシュレートは起動のときに 1 回読む（取れなければ -1 で、60Hz とみなす）。
+        _interpolation = new DisplayInterpolation(Log, intermediate: _args.Interpolate);
         float refreshRate = DisplayServer.ScreenGetRefreshRate();
         _pacing = new DisplayPacing(refreshRate);
         string rate = refreshRate > 0 ? refreshRate.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "取れない（60 Hz とみなす）";
-        Log(_interpolation is null
-            ? $"[起動] 表示の補間 なし（--interpolate=off）・リフレッシュレート {rate}"
-            : $"[起動] 表示の補間 あり・リフレッシュレート {rate}（Tick の後の最初の {_pacing.IntermediateDraws} 回の描画は中間の絵）");
+        Log(_args.Interpolate
+            ? $"[起動] 表示の補間 あり・リフレッシュレート {rate}（Tick の後の最初の {_pacing.IntermediateDraws} 回の描画は中間の絵）"
+            : $"[起動] 表示の補間 なし（--interpolate=off。中間の絵を作らない。広い絵は出す）・リフレッシュレート {rate}");
 
         BuildScreen();
 
@@ -145,6 +156,16 @@ public partial class HostMain : Control
     private void BuildScreen()
     {
         MouseFilter = MouseFilterEnum.Ignore;
+        // 下から: 世界の層（広い絵のときだけ）→ 画面（今の合成か、広い絵の画面の層）→ 文字 → 止まった所 → fps。
+        _world = new TextureRect
+        {
+            Texture = _worldTexture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_world);
         _image = Image.CreateEmpty(StageView.Width, StageView.Height, false, Image.Format.Rgba8);
         _texture = ImageTexture.CreateFromImage(_image);
         _screen = new TextureRect
@@ -186,8 +207,9 @@ public partial class HostMain : Control
         var size = GetViewportRect().Size;
         _view = StageView.Fit((int)size.X, (int)size.Y);
         var origin = new Vector2(_view.OffsetX, _view.OffsetY);
-        _screen.Position = origin;
-        _screen.Size = new Vector2(StageView.Width * _view.Scale, StageView.Height * _view.Scale);
+        _world.Position = _screen.Position = origin;
+        _world.Size = _screen.Size = new Vector2(StageView.Width * _view.Scale, StageView.Height * _view.Scale);
+        FilterWorld();
         _textLayer.Position = origin;
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
         _notice.Size = new Vector2(size.X - 16, 0);
@@ -311,18 +333,52 @@ public partial class HostMain : Control
     }
 
     // 描画の 1 回（その前の物理の後）: 最後の Tick の今の絵か中間の絵を選び（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）、前に写した
-    // 絵と違う物のときだけ Texture へ写す（補わない Tick は中間の絵が今の絵と同じ物で、1 回）。
+    // 絵と違う物のときだけ Texture へ写す（補わない Tick は中間の絵が今の絵と同じ物で、1 回）。広い絵のある Tick は、広い絵の今か中間（世界の層と
+    // 画面の層）を、無い Tick は今までの 480×360 の 1 枚を出す。
     public override void _Process(double delta)
     {
         ShowFps();
         if (_last is not { } tick) return;
-        var picture = _pacing.Draw() ? tick.Intermediate ?? tick.Stage : tick.Stage;
+        bool intermediate = _pacing.Draw();
+        object picture = tick.Wide is { } wide ? intermediate ? tick.WideIntermediate ?? wide : wide
+            : intermediate ? tick.Intermediate ?? tick.Stage : tick.Stage;
         if (ReferenceEquals(picture, _shown)) return;
         _shown = picture;
-        StageOutput.ToRgba8(picture.Pixels, _rgba);
+        var layers = picture as WideStage;
+        if (layers is not null) ShowWorld(layers);
+        SetWideLevel(layers?.Level ?? 0);
+        StageOutput.ToRgba8(layers?.Screen ?? ((ComposedStage)picture).Pixels, _rgba);
         _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
         _texture.Update(_image);
     }
+
+    // 広い絵の世界の層（W×H。不透明）を Texture へ写す。段が変わると W×H が変わるので、Texture を作り直す（段ごとに画素の数が違う）。
+    private void ShowWorld(WideStage wide)
+    {
+        bool resized = _worldRgba.Length != wide.World.Length * 4;
+        if (resized) _worldRgba = new byte[wide.World.Length * 4];
+        StageOutput.ToRgba8(wide.World, _worldRgba);
+        _worldImage.SetData(wide.Width, wide.Height, false, Image.Format.Rgba8, _worldRgba);
+        if (resized) _worldTexture.SetImage(_worldImage);
+        else _worldTexture.Update(_worldImage);
+    }
+
+    // 広い絵と今までの絵の切り替え（level は出す広い絵の段。広い絵でなければ 0）: 世界の層を見せる・隠す。画面の Texture は、広い絵では画面の層
+    // （乗算済み ARGB。描いていない所は α 0）なので、乗算済みの α の重ね方（上 + 下 × (1 − α)）で世界の層の上に出し、今までの絵（不透明）では
+    // 材質を外す。乗算済みのまま重ねるのは、Host が黒と白の下地から作った値をそのまま使えて、非乗算へ戻す割り算の丸めで半透明の色が変わらないため。
+    private void SetWideLevel(int level)
+    {
+        if (level == _wideLevel) return;
+        _wideLevel = level;
+        _world.Visible = level != 0;
+        _screen.Material = level != 0 ? _premultiplied : null;
+        FilterWorld();
+    }
+
+    // 世界の層の引き伸ばし（ステージの置き場 480n × 360n へ。マップの絵の倍率 m = n ÷ r）: m が整数なら最近傍（くっきり）、整数でなければ線形
+    // （なめらか。段 3 の窓 3 倍の m = 1.5 ほか）。窓の倍率が変わったとき（Layout）も決め直す。
+    private void FilterWorld() =>
+        _world.TextureFilter = ViewRange.IsCrisp(_wideLevel, _view.Scale) ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
 
     // fps の表示: Godot の描画の回数（1 秒ごとの値）。値が変わったときだけ字を書き換える。
     private void ShowFps()
@@ -374,7 +430,7 @@ public partial class HostMain : Control
     private void BeginShutdown(int code)
     {
         if (_state is RunState.Stopping or RunState.Quit) return;
-        if (_interpolation is not null) Log(_interpolation.Summary());
+        Log(_interpolation.Summary());
         _record?.End(_host.Frame);
         _exitCode = code;
         _audio.StopAll();

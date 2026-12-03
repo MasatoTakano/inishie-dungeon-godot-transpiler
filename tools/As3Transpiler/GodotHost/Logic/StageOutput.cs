@@ -5,8 +5,8 @@ namespace As3Transpiler.GodotHost;
 // 画面への出し方のうち Godot に依らない部分（tests でも同じソースをコンパイルする）: 画素の並べ替え・文字の描き方・カーソル。
 public static class StageOutput
 {
-    // 合成の画素（乗算済み ARGB・行優先）→ Godot の Rgba8 のバイト列。合成の結果は不透明（plan §3 の契約 4）なので、乗算済みの値がそのまま
-    // 非乗算の値になる。
+    // 画素（乗算済み ARGB・行優先）→ Godot の Rgba8 のバイト列（値は変えない）。合成の結果（plan §3 の契約 4）と広い絵の世界の層は不透明なので、
+    // 乗算済みの値がそのまま非乗算の値になる。広い絵の画面の層は乗算済みのまま並べ、HostMain が乗算済みの α の重ね方（PremultAlpha）で出す。
     public static void ToRgba8(uint[] argb, byte[] rgba)
     {
         for (int i = 0; i < argb.Length; i++)
