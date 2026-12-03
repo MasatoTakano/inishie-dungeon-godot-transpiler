@@ -4,7 +4,7 @@ namespace As3Transpiler.GodotHost;
 
 // 窓の中のステージ（480×360）の置き方と、窓の座標 → ステージの座標（Godot に依らない。tests でも同じソースをコンパイルする）。
 // 拡大は整数倍（窓に収まる最大。1 以上）で、余りは左右・上下に等分して黒で埋める（Godot での起動の設計 §6「窓の拡大は整数倍」）。
-// 窓の最小の大きさはステージと同じ（HostMain が窓へ指定する）ので、Offset は 0 以上。
+// 窓の大きさは整数倍（起動の 2 倍と F10）か全画面で、手では変えられない（project.godot）ので、Offset は 0 以上。
 public readonly record struct StageView(int Scale, int OffsetX, int OffsetY)
 {
     public const int Width = SwfMovieInfo.StageWidth;

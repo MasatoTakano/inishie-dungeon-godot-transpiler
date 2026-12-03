@@ -11,7 +11,8 @@ namespace As3Transpiler.GodotHost;
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
 // 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る）、音（GodotAudio）、
-// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）。
+// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、窓の大きさと全画面の
+// キー（F10・Alt+Enter。WindowKeys）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -20,6 +21,7 @@ public partial class HostMain : Control
     private const string GeneratedAssembly = "As3Transpiler.GeneratedAll";
 
     private readonly InputQueue _inputs = new();
+    private readonly WindowKeys _windowKeys = new();
     private readonly byte[] _rgba = new byte[StageView.Width * StageView.Height * 4];
     private HostArgs _args = new(null, null, null, null, null, null);
     private FlashHost _host = null!;
@@ -127,7 +129,6 @@ public partial class HostMain : Control
             + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
         var window = GetWindow();
-        window.MinSize = new Vector2I(StageView.Width, StageView.Height);
         window.MouseEntered += () => _inputs.Presence(true);
         window.MouseExited += () => _inputs.Presence(false);
         window.FocusEntered += () => _inputs.Activation(true);
@@ -183,9 +184,41 @@ public partial class HostMain : Control
         _notice.Size = new Vector2(size.X - 16, 0);
     }
 
-    // 入力は届いた順に溜め（InputQueue）、次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
+    // F10: 窓を次の整数倍にし、画面の使える範囲（タスクバーを除く）の中央へ置く。枠ごと収まる最大の次は 1 倍（WindowKeys.NextScale）。
+    // 全画面の間は何もしない。
+    private void NextWindowScale()
+    {
+        var window = GetWindow();
+        if (window.Mode != Window.ModeEnum.Windowed) return;
+        var usable = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
+        var frame = window.GetSizeWithDecorations() - window.Size;
+        var frameOrigin = window.Position - window.GetPositionWithDecorations();
+        int scale = WindowKeys.NextScale(_view.Scale, usable.Size.X - frame.X, usable.Size.Y - frame.Y);
+        var size = new Vector2I(StageView.Width * scale, StageView.Height * scale);
+        window.Size = size;
+        window.Position = usable.Position + (usable.Size - size - frame) / 2 + frameOrigin;
+    }
+
+    // Alt+Enter: 全画面と窓の切り替え。全画面は枠の無い ExclusiveFullscreen（画面の大きさがそのまま描ける大きさ。設計 §6「窓の拡大」）で、
+    // 拡大と置き場は Layout が決める（窓へ戻ると Godot が前の大きさと位置へ戻す）。
+    private void ToggleFullscreen()
+    {
+        var window = GetWindow();
+        window.Mode = window.Mode == Window.ModeEnum.Windowed ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed;
+    }
+
+    // 窓のキー（F10・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。ほかの入力は届いた順に溜め（InputQueue）、次の
+    // RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
     public override void _Input(InputEvent @event)
     {
+        if (_state is not (RunState.Running or RunState.Halted)) return;
+        if (@event is InputEventKey windowKey)
+        {
+            var taken = _windowKeys.Key(windowKey.Keycode.ToString(), windowKey.Pressed, windowKey.Echo, windowKey.AltPressed);
+            if (taken == WindowKey.NextScale) NextWindowScale();
+            if (taken == WindowKey.ToggleFullscreen) ToggleFullscreen();
+            if (taken != WindowKey.Pass) return;
+        }
         if (_state != RunState.Running) return;
         switch (@event)
         {

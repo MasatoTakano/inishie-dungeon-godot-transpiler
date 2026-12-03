@@ -48,6 +48,67 @@ public sealed class GodotHostLogicTests
         Assert.Equal((stageX, stageY), new StageView(scale, offsetX, offsetY).ToStage(x, y));
     }
 
+    // ---- 窓のキー（F10・Alt+Enter。設計 §6「窓の拡大」）
+
+    // 引数は、画面の使える範囲から窓の枠を引いた大きさ。1904×993 は 1920×1032（1080p からタスクバー 48）から枠 16×39 を引いた例で、
+    // 1904 / 480 = 3、993 / 360 = 2 → 最大 2 倍。
+    [Theory]
+    [InlineData(1, 1904, 993, 2)]
+    [InlineData(2, 1904, 993, 1)]    // 最大の次は 1 倍へ戻る
+    [InlineData(1, 2544, 1353, 2)]   // 2544 / 480 = 5、1353 / 360 = 3 → 最大 3 倍
+    [InlineData(2, 2544, 1353, 3)]
+    [InlineData(3, 2544, 1353, 1)]
+    [InlineData(3, 1904, 993, 1)]    // 小さい画面へ動かした後（今の倍率が最大より大きい）も 1 倍へ戻る
+    [InlineData(1, 1440, 1080, 2)]   // ちょうど 3 倍が収まる
+    [InlineData(2, 1440, 1080, 3)]
+    [InlineData(2, 1439, 1080, 1)]   // 1 px 足りなければ 2 倍が最大
+    [InlineData(1, 400, 300, 1)]     // 1 倍も収まらない画面は 1 倍のまま
+    public void F10の次の整数倍は収まる最大の次で1倍へ戻る(int current, int roomWidth, int roomHeight, int next)
+    {
+        Assert.Equal(next, WindowKeys.NextScale(current, roomWidth, roomHeight));
+    }
+
+    [Fact]
+    public void F10は押しで次の整数倍にしリピートと離しもHostへ渡さない()
+    {
+        var keys = new WindowKeys();
+        Assert.Equal(WindowKey.NextScale, keys.Key("F10", pressed: true, echo: false, alt: false));
+        Assert.Equal(WindowKey.Taken, keys.Key("F10", pressed: true, echo: true, alt: false));
+        Assert.Equal(WindowKey.Taken, keys.Key("F10", pressed: false, echo: false, alt: false));
+        Assert.Equal(WindowKey.NextScale, keys.Key("F10", pressed: true, echo: false, alt: true));
+    }
+
+    // Alt を先に離しても、取った Enter の離しは渡さない。次の Alt なしの Enter は Host の物。
+    [Theory]
+    [InlineData("Enter")]
+    [InlineData("KpEnter")]
+    public void AltとEnterは押しで全画面を切り替えリピートと離しもHostへ渡さない(string enter)
+    {
+        var keys = new WindowKeys();
+        Assert.Equal(WindowKey.Pass, keys.Key("Alt", pressed: true, echo: false, alt: true));
+        Assert.Equal(WindowKey.ToggleFullscreen, keys.Key(enter, pressed: true, echo: false, alt: true));
+        Assert.Equal(WindowKey.Taken, keys.Key(enter, pressed: true, echo: true, alt: true));
+        Assert.Equal(WindowKey.Pass, keys.Key("Alt", pressed: false, echo: false, alt: false));
+        Assert.Equal(WindowKey.Taken, keys.Key(enter, pressed: false, echo: false, alt: false));
+
+        Assert.Equal(WindowKey.Pass, keys.Key(enter, pressed: true, echo: false, alt: false));
+        Assert.Equal(WindowKey.Pass, keys.Key(enter, pressed: true, echo: true, alt: false));
+        Assert.Equal(WindowKey.Pass, keys.Key(enter, pressed: false, echo: false, alt: false));
+    }
+
+    // Alt なしで押した Enter は、押している間に Alt を足しても Host の物のまま（押しと離しを対で渡す）。
+    [Fact]
+    public void AltなしのEnterとほかのキーはHostへ渡す()
+    {
+        var keys = new WindowKeys();
+        Assert.Equal(WindowKey.Pass, keys.Key("Enter", pressed: true, echo: false, alt: false));
+        Assert.Equal(WindowKey.Pass, keys.Key("Enter", pressed: true, echo: true, alt: true));
+        Assert.Equal(WindowKey.Pass, keys.Key("Enter", pressed: false, echo: false, alt: true));
+        Assert.Equal(WindowKey.Pass, keys.Key("F4", pressed: true, echo: false, alt: true));
+        Assert.Equal(WindowKey.Pass, keys.Key("F9", pressed: true, echo: false, alt: false));
+        Assert.Equal(WindowKey.Pass, keys.Key("Space", pressed: false, echo: false, alt: false));
+    }
+
     // ---- キーの表（原作 Main.as:378-516 が見る keyCode）
 
     [Theory]

@@ -12,9 +12,11 @@ run/main_scene="res://Main.tscn"
 
 [display]
 
-; ステージ 480×360 の 2 倍で開く。窓の大きさを変えると、収まる最大の整数倍で中央に置く（HostMain・Logic/StageView.cs）。
+; ステージ 480×360 の 2 倍で開く。窓の大きさは手で変えられない（遊びの最中に誤って変わらないように）。F10 で次の整数倍、Alt+Enter で
+; 全画面（HostMain・Logic/WindowKeys.cs）。全画面は、収まる最大の整数倍で中央に置く（Logic/StageView.cs）。
 window/size/viewport_width=960
 window/size/viewport_height=720
+window/size/resizable=false
 
 [dotnet]
 
