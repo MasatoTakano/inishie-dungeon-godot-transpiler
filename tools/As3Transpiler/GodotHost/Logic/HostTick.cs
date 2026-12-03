@@ -32,9 +32,12 @@ public sealed class HostTick(FlashHost host, AudioSchedule audio, Action<string>
             log($"[画面] F{result.Frame} {summary}");
         }
         var composed = host.Compose();
-        return new TickOutput(result.Frame, sound, cursor, composed, interpolation?.EndTick(result.Frame, composed, host.Compose));
+        var display = interpolation?.EndTick(result.Frame, composed, host.Compose);
+        return new TickOutput(result.Frame, sound, cursor, composed, display?.Intermediate, display?.Wide, display?.WideIntermediate);
     }
 }
 
-// 1 回の Tick の結果（Cursor は Godot の Input.CursorShape の名前。Stage は今の絵、Intermediate は前と今の Tick の中間の絵で、補間なしは null）。
-public sealed record TickOutput(int Frame, AudioUpdate Sound, string Cursor, ComposedStage Stage, ComposedStage? Intermediate);
+// 1 回の Tick の結果（Cursor は Godot の Input.CursorShape の名前。Stage は今の絵、Intermediate は前と今の Tick の中間の絵で、補間なしは null。
+// Wide・WideIntermediate は広い絵の今と中間で、作らない Tick〔段 0・タイトルほか〕は null: plan 2026-12-03-wide-map-view §1.5）。
+public sealed record TickOutput(int Frame, AudioUpdate Sound, string Cursor, ComposedStage Stage, ComposedStage? Intermediate, WideStage? Wide,
+    WideStage? WideIntermediate);

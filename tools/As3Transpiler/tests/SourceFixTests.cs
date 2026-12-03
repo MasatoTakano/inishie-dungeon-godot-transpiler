@@ -14,14 +14,14 @@ namespace As3Transpiler.Tests;
 // 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
-// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests
-// （当てた文の形は tests/test_source_fixes.py）。
+// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）をここで
+// 確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -790,7 +790,7 @@ public sealed class SourceFixTests
             }
             """,
         // ---- マップの表示範囲のマウスの切り替え（PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93 の intent。plan §1.4） ----
-        // 呼ばれた時の PlayScreen のマウスと PC の写しを控える係（deadEffect・soulView の代わり）。
+        // 呼ばれた時の PlayScreen のマウスと PC の写しを控える係（deadEffect・soulView の代わり）。呼ばれた順は画面の絵の代わり（ImgSpy）へも残す。
         ["MouseSpy.as"] = """
             package
             {
@@ -808,7 +808,36 @@ public sealed class SourceFixTests
                   public function moveAction() : Boolean
                   {
                      this.seen.push(this.owner.mouse_x,this.owner.mouse_y,this.owner.myPC.mouse_x,this.owner.myPC.mouse_y);
+                     this.owner.img.calls.push("move");
                      return true;
+                  }
+               }
+            }
+            """,
+        // 画面の絵（PlayScreen.img）の代わり: fillRect・copyPixels の引数を順に控える（層の印の intent。plan §1.5・§1.6）。
+        ["ImgSpy.as"] = """
+            package
+            {
+               import flash.geom.Point;
+               import flash.geom.Rectangle;
+
+               public class ImgSpy
+               {
+                  public var calls:Array;
+
+                  public function ImgSpy()
+                  {
+                     this.calls = [];
+                  }
+
+                  public function fillRect(param1:Rectangle, param2:uint) : void
+                  {
+                     this.calls.push("fill",param1.x,param1.y,param1.width,param1.height,param2);
+                  }
+
+                  public function copyPixels(param1:*, param2:Rectangle, param3:Point) : void
+                  {
+                     this.calls.push("copy",param2.x,param2.y,param2.width,param2.height,param3.x,param3.y);
                   }
                }
             }
@@ -835,15 +864,17 @@ public sealed class SourceFixTests
             }
             """,
         // PlayScreen の代わり: 当てた宣言の行（:211。足した変数と viewMouse を含む）〜 :217（mouse_y・field_x・field_y）と、当てた行
-        // （:1327-1328・:1355-1358・:1468・:1494・:1846・:2315）と、当てた slotOverCheck。HUD のスロットは 4 つ（272 + 32i, 320）、床の枠は
-        // (100, 100)、雇用窓の枠は (40, 200)、袋の枠は (400, 60)。どれも 30×30。
+        // （:1327-1328・:1355-1358・:1468・:1494・:1650・:1846・:1868・:1872・:2315）と、当てた slotOverCheck。HUD のスロットは 4 つ
+        // （272 + 32i, 320）、床の枠は (100, 100)、雇用窓の枠は (40, 200)、袋の枠は (400, 60)。どれも 30×30。画面の絵は ImgSpy。
         ["ViewMouseProbe.as"] = $$"""
             package
             {
+               import flash.geom.Point;
                import flash.geom.Rectangle;
 
                public class ViewMouseProbe
                {
+                  public var img:ImgSpy;
                   public var Main:*;
                   public var myPC:*;
                   public var mx:int;
@@ -863,7 +894,12 @@ public sealed class SourceFixTests
                      var i:int = 0;
                      this.Main = new Object();
                      this.Main.view_level = param1;
+                     this.Main.imgs = new Object();
+                     this.Main.imgs.interfaceimg = "棒";
+                     this.img = new ImgSpy();
                      this.myPC = new Object();
+                     this.myPC.xx = 300;
+                     this.myPC.yy = 250;
                      this.myPC.mouse_x = 0;
                      this.myPC.mouse_y = 0;
                      this.myPC.die_flag = false;
@@ -910,6 +946,20 @@ public sealed class SourceFixTests
             {{Lines("PlayScreen.as", 1494, 1494)}}
                   }
 
+                  public function fading() : void
+                  {
+            {{Lines("PlayScreen.as", 1650, 1650)}}
+                  }
+
+                  public function hpBar(param1:int) : void
+                  {
+                     var imgs:* = this.Main.imgs;
+                     var z:int = 0;
+                     var hp_bar:int = param1;
+            {{Lines("PlayScreen.as", 1868, 1868)}}
+            {{Lines("PlayScreen.as", 1872, 1872)}}
+                  }
+
                   public function uiHead() : Boolean
                   {
             {{Lines("PlayScreen.as", 1846, 1846)}}
@@ -925,6 +975,36 @@ public sealed class SourceFixTests
                   }
 
             {{Function("PlayScreen.as", "public function slotOverCheck(")}}
+               }
+            }
+            """,
+        // FadeIn の代わり: 当てた moveAction の本体（:23-34。:27 が当てた行）。色の表は場面の値（11 個）。effect_img も ImgSpy。
+        ["FadeProbe.as"] = $$"""
+            package
+            {
+               import flash.geom.*;
+
+               public class FadeProbe
+               {
+                  public var myparent:*;
+                  public var img:*;
+                  public var effect_img:*;
+                  public var count:int;
+                  private var color_list:*;
+
+                  public function FadeProbe(param1:*)
+                  {
+                     this.color_list = [11,22,33,44,55,66,77,88,99,110,121];
+                     this.myparent = param1;
+                     img = param1.img;
+                     effect_img = new ImgSpy();
+                     count = 0;
+                  }
+
+                  public function moveAction() : Boolean
+                  {
+            {{Lines("FadeIn.as", 23, 34)}}
+                  }
                }
             }
             """,
@@ -1485,6 +1565,73 @@ public sealed class SourceFixTests
         Assert.Equal((200d, 100d), Pair(next, "mouse_x", "mouse_y"));
         Assert.Equal((200d, 100d), Pair(AsOps.Get(next, "myPC"), "mouse_x", "mouse_y"));
         Assert.Equal((200d, 100d), Pair(next, "pc_ui_x", "pc_ui_y"));
+    }
+
+    // ---- 層の印（intent PlayScreen.as:1468・:1494・:1650・:1846・:1868・:1872・:2315・FadeIn.as:27。plan 2026-12-03-wide-map-view §1.5・§1.6） ----
+    // 印 = 空の矩形の fillRect。色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面）。
+
+    private static object?[] Drawn(object? holder) => GeneratorCorpus.Elements(Path3(holder, "img", "calls"));
+
+    private static object?[] Mark(int layer, int level) => ["fill", 0d, 0d, 0d, 0d, (double)(0xF90000 + layer * 16 + level)];
+
+    [Fact]
+    public void 段0では層の印を置かず画面の絵への描画は原作の文だけ()
+    {
+        var probe = ViewMouse(0);
+        AsOps.Call(probe, "worldHead");
+        AsOps.Call(probe, "dead");
+        AsOps.Call(probe, "fading");
+        AsOps.Call(probe, "soul");
+        AsOps.Call(probe, "uiHead");
+        Assert.Equal(new object?[] { "move", "move", "move" }, Drawn(probe));
+        // HP バーの 2 行は copyPixels を 1 回ずつ（置き場所は PC の位置 (300, 250) − カメラ (240, 120) から: (56, 112)・(60, 116)）。
+        AsOps.Call(probe, "hpBar", 12);
+        var bar = Drawn(probe)[3..];
+        Assert.Equal(14, bar.Length);
+        Assert.Equal(("copy", 56d, 112d), (bar[0], bar[5], bar[6]));
+        Assert.Equal(("copy", 12d, 60d, 116d), (bar[7], bar[10], bar[12], bar[13]));
+        // フェード: effect_img を塗り（場面の色の表の 1 つ目）、画面の絵へ 480×360 を (0, 0) へ写すだけ。
+        var fade = New("FadeProbe", ViewMouse(0));
+        Assert.Equal(true, AsOps.Call(fade, "moveAction"));
+        Assert.Equal(new object?[] { "fill", 0d, 0d, 480d, 360d, 11d }, GeneratorCorpus.Elements(Path3(fade, "effect_img", "calls")));
+        Assert.Equal(new object?[] { "copy", 0d, 0d, 480d, 360d, 0d, 0d }, Drawn(fade));
+    }
+
+    [Fact]
+    public void 段3では区間の頭とHPバーとフェードと死亡画面へ層の印を置く()
+    {
+        object?[] world = Mark(0, 3), screen = Mark(1, 3);
+        // :1468 世界の区間の頭は世界、:1846 UI の区間の頭は画面。
+        var probe = ViewMouse(3);
+        AsOps.Call(probe, "worldHead");
+        AsOps.Call(probe, "uiHead");
+        Assert.Equal([.. world, .. screen], Drawn(probe));
+        // :1868・:1872 PC の HP バー（UI の区間にある世界の位置の描画）: 行ごとに、前に世界・後に画面。写しの引数は段 0 と同じ。
+        var plain = ViewMouse(0);
+        AsOps.Call(plain, "hpBar", 12);
+        var copies = Drawn(plain);
+        probe = ViewMouse(3);
+        AsOps.Call(probe, "hpBar", 12);
+        Assert.Equal([.. world, .. copies[..7], .. screen, .. world, .. copies[7..], .. screen], Drawn(probe));
+        // :1494 死亡画面（move_mode が 0 でない）と :1650（0 のフェード）: 前に画面、後に世界（続く金貨と世界の区間の残りは世界）。
+        probe = ViewMouse(3);
+        AsOps.Call(probe, "dead");
+        Assert.Equal([.. screen, "move", .. world], Drawn(probe));
+        probe = ViewMouse(3);
+        AsOps.Call(probe, "fading");
+        Assert.Equal([.. screen, "move", .. world], Drawn(probe));
+        // :2315 deadAction の soulView の前で画面。
+        probe = ViewMouse(3);
+        AsOps.Call(probe, "soul");
+        Assert.Equal([.. screen, "move"], Drawn(probe));
+        // FadeIn.as:27 階の頭のフェード（世界の区間の effects の中）: 前に画面、後に世界。段は myparent.Main.view_level（段 1 でも見る）。
+        foreach (int level in new[] { 1, 3 })
+        {
+            var fade = New("FadeProbe", ViewMouse(level));
+            Assert.Equal(true, AsOps.Call(fade, "moveAction"));
+            Assert.Equal([.. Mark(1, level), "copy", 0d, 0d, 480d, 360d, 0d, 0d, .. Mark(0, level)], Drawn(fade));
+            Assert.Equal(new object?[] { "fill", 0d, 0d, 480d, 360d, 11d }, GeneratorCorpus.Elements(Path3(fade, "effect_img", "calls")));
+        }
     }
 
     // slotOverCheck を呼び、当たった枠の slot_no（無ければ null）を返す。呼ぶ前の mouse_x・mouse_y が終わりに戻っていることも見る。

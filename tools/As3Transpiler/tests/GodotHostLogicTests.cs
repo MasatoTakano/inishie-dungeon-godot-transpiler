@@ -559,6 +559,52 @@ public sealed class GodotHostLogicTests
         Assert.Equal(2, interpolation.Count(InterpolationOutcome.NoProcedure));
     }
 
+    // 広い絵（plan 2026-12-03-wide-map-view §1.5）の小さい場面: ステージ 480×360 の画面の画像へ、世界の層の印（段 3。空の矩形の fillRect）の後に、
+    // マップの絵（1296×1296。画素 (x, y) は 0xFF000000 | x << 8 | y）から全体を覆って写す。原点は (300 + フレーム × 2, 200)。
+    private static HostTick Widening(DisplayInterpolation? interpolation)
+    {
+        var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
+        var environment = host.Environment;
+        environment.Stage.quality = StageQuality.LOW;
+        var screen = new BitmapData(environment, 480, 360, false, 0);
+        var back = new BitmapData(environment, 1296, 1296, false, 0);
+        for (int i = 0; i < 1296 * 1296; i++) back.Surface.Pixels[i] = 0xFF000000u | (uint)(i % 1296) << 8 | (uint)(i / 1296);
+        environment.Stage.addChild(new Bitmap(environment, screen));
+        environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
+        {
+            screen.fillRect(new Rectangle(0, 0, 0, 0), 0xF90003);
+            screen.copyPixels(back, new Rectangle(300 + host.Frame * 2, 200, 480, 360), new Point(0, 0));
+        }));
+        return new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), _ => { }, interpolation);
+    }
+
+    [Fact]
+    public void TickOutputは広い絵の今と中間を通し中間の絵を作らない形は今だけで記録の口が無ければ作らない()
+    {
+        var on = Widening(new DisplayInterpolation(null));
+        var current = Widening(new DisplayInterpolation(null, intermediate: false));
+        var off = Widening(null);
+        // 1 回目は記録する画像が無い。2 回目は前の手順が無いので今だけ。
+        Assert.Null(on.Run([]).Wide);
+        var second = on.Run([]);
+        Assert.Equal((3, 960, 720), (second.Wide!.Level, second.Wide.Width, second.Wide.Height));
+        Assert.Null(second.WideIntermediate);
+        // 3 回目: 原点 (306, 200) の表示の左上は (306 + 240 − 480, 200 + 180 − 360) = (66, 20)、中間の原点 (305, 200) は (65, 20)。
+        var third = on.Run([]);
+        Assert.Equal(0xFF000000u | 66 << 8 | 20, third.Wide!.World[0]);
+        Assert.Equal(0xFF000000u | 65 << 8 | 20, third.WideIntermediate!.World[0]);
+        for (int frame = 1; frame <= 3; frame++)
+        {
+            var only = current.Run([]);
+            Assert.Null(only.Intermediate);
+            Assert.Null(only.WideIntermediate);
+            if (frame == 3) Assert.Equal(0xFF000000u | 66 << 8 | 20, only.Wide!.World[0]);
+            var without = off.Run([]);
+            Assert.Null(without.Wide);
+            Assert.Null(without.WideIntermediate);
+        }
+    }
+
     // ---- 表示の選び方（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）
 
     // draws は Tick の後の描画の並び（I は中間の絵、S は今の絵）。その後に今の絵がもう 1 回続くことも見る。

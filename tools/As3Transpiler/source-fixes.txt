@@ -225,24 +225,24 @@ intent PlayScreen.as:1357
 + ry = (this.Main.view_level != 0 && n.slot_no == 9 ? this.fm_y : this.mouse_y) - (n.yy + n.rect_height / 2);
 
 intent PlayScreen.as:1468
-根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 世界の区間の頭。段が 0 でなければ mouse_x・mouse_y を fm に、PC の写しを viewMouse(pc_ui)（前のフレームの UI 用を今のカメラで。:1643 の PlayerChara.as:62-63 までの読み手〔敵の overCheck・床の枠〕が読む）にする
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 世界の区間の頭。段が 0 でなければ mouse_x・mouse_y を fm に、PC の写しを viewMouse(pc_ui)（前のフレームの UI 用を今のカメラで。:1643 の PlayerChara.as:62-63 までの読み手〔敵の overCheck・床の枠〕が読む）にし、世界の層の印を置く（覆う写し :1469 の前）
 - myrect = new Rectangle(this.field_x,this.field_y,480,360);
-+ if(this.Main.view_level != 0) { this.mouse_x = this.fm_x; this.mouse_y = this.fm_y; this.myPC.mouse_x = this.viewMouse(this.pc_ui_x,this.field_x,240); this.myPC.mouse_y = this.viewMouse(this.pc_ui_y,this.field_y,180); } myrect = new Rectangle(this.field_x,this.field_y,480,360);
++ if(this.Main.view_level != 0) { this.mouse_x = this.fm_x; this.mouse_y = this.fm_y; this.myPC.mouse_x = this.viewMouse(this.pc_ui_x,this.field_x,240); this.myPC.mouse_y = this.viewMouse(this.pc_ui_y,this.field_y,180); this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); } myrect = new Rectangle(this.field_x,this.field_y,480,360);
 
 intent PlayScreen.as:1494
-根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 死亡画面の OK（DeadEffect.as:89-93 の SelectText。画面の位置。PC の die_flag が偽なら PC の写しを読む: SelectText.as:44-47）の前で、段が 0 でなければ PC の写しを ui_m にする（この後は :1497 で抜ける）
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 死亡画面の OK（DeadEffect.as:89-93 の SelectText。画面の位置。PC の die_flag が偽なら PC の写しを読む: SelectText.as:44-47）の前で、段が 0 でなければ PC の写しを ui_m にする（この後は :1497 で抜ける）。死亡画面（暗転 DeadEffect.as:72・:76 と文字・OK）は画面の層: 前に画面の印、後に世界の印（続く :1495 の deadAction の金貨は世界）
 - this.deadEffect.moveAction();
-+ if(this.Main.view_level != 0) { this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; } this.deadEffect.moveAction();
++ if(this.Main.view_level != 0) { this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); } this.deadEffect.moveAction(); if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); }
 
 intent PlayScreen.as:1846
-根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: UI の区間の頭。段が 0 でなければ mouse_x・mouse_y と PC の写しを ui_m へ戻す。pc_ui へ ui_m を入れる（段によらず）
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: UI の区間の頭。段が 0 でなければ mouse_x・mouse_y と PC の写しを ui_m へ戻し、画面の層の印を置く。pc_ui へ ui_m を入れる（段によらず）
 - if(!this.myPC.die_flag)
-+ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; } this.pc_ui_x = this.ui_mx; this.pc_ui_y = this.ui_my; if(!this.myPC.die_flag)
++ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); } this.pc_ui_x = this.ui_mx; this.pc_ui_y = this.ui_my; if(!this.myPC.die_flag)
 
 intent PlayScreen.as:2315
-根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: deadAction（:1495 から。世界の区間）の金貨・魂（:2306。マップ用）の後、soulView（SoulView.as:49-50）と再生のカーソル（RePlay.as:299-303）の前で、段が 0 でなければ mouse_x・mouse_y を ui_m にする
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: deadAction（:1495 から。世界の区間）の金貨・魂（:2306。マップ用）の後、soulView（SoulView.as:49-50）と再生のカーソル（RePlay.as:299-303）の前で、段が 0 でなければ mouse_x・mouse_y を ui_m にし、画面の層の印を置く
 - this.soulView.moveAction();
-+ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; } this.soulView.moveAction();
++ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); } this.soulView.moveAction();
 
 intent PlayScreen.as:6202
 根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: slotOverCheck（呼び手は :1348〔入力の区間〕と、世界の区間の敵の overCheck〔Chara.as:4751 ほか〕・ThrowLine.as:62。出口は :6294 の 1 つ）の頭で、段が 0 でなければ今の mouse_x・mouse_y を控えて ui_m にする（添字 0〜8 の HUD の枠は画面の位置）
@@ -282,3 +282,28 @@ intent ThrowItem.as:92
 - mty = (param1.myPC.mouse_y + param1.field_y) / 24;
 + mtx = ((param1.Main.view_level != 0 ? param1.fm_x : param1.myPC.mouse_x) + param1.field_x) / 24;
 + mty = ((param1.Main.view_level != 0 ? param1.fm_y : param1.myPC.mouse_y) + param1.field_y) / 24;
+
+# 層の印の意図差分（plan docs/superpowers/plans/2026-12-03-wide-map-view.md の W4・§1.5・§1.6。Task 3）。広げた表示（Main.view_level != 0）では、
+# Host（Host/DisplayInterpolation.cs）が画面の絵（PlayScreen.img 480×360）への描画の記録を、世界の層（広げる）と画面の層（UI の大きさのまま）へ
+# 描き直す。層の境目を Host へ伝える印 = 空の矩形の fillRect（画素は変わらない。描画の記録の口へは渡る: Runtime/BitmapData.cs の fillRect）。
+# 色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面。段 = view_level の 1〜3）。どれも view_level != 0 の関門の中（段 0 では原作の文だけが動く）。
+# 区間の頭（:1468 世界・:1846 画面）と死亡画面（:1494・:2315）の印は、上のマウスの切り替えの同じ行に足してある。
+intent PlayScreen.as:1650
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 死亡画面のフェード（世界の区間。ここへ来るのは move_mode が 0 のときだけ: :1492-1497。DeadEffect.as:54-61 が 480×360 の暗転を (0, 0) へ写す）は画面の層: 前に画面の印、後に世界の印（世界の区間の残りは世界）
+- this.deadEffect.moveAction();
++ if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); } this.deadEffect.moveAction(); if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); }
+
+intent PlayScreen.as:1868
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: PC の HP バーの枠（UI の区間にある世界の位置の描画: PC の位置 − field）は世界の層: 前に世界の印、後に画面の印（行ごとに戻す。:1872 は hp_bar > 0 の枝の中）
+- this.img.copyPixels(imgs.interfaceimg,new Rectangle(0,64,32,12),new Point(this.myPC.xx - 4 - this.field_x,this.myPC.yy - 18 - this.field_y + z));
++ if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); } this.img.copyPixels(imgs.interfaceimg,new Rectangle(0,64,32,12),new Point(this.myPC.xx - 4 - this.field_x,this.myPC.yy - 18 - this.field_y + z)); if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); }
+
+intent PlayScreen.as:1872
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: PC の HP バーの中身。:1868 と同じ
+- this.img.copyPixels(imgs.interfaceimg,new Rectangle(160,38,hp_bar,4),new Point(this.myPC.xx - this.field_x,this.myPC.yy - 14 - this.field_y + z));
++ if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); } this.img.copyPixels(imgs.interfaceimg,new Rectangle(160,38,hp_bar,4),new Point(this.myPC.xx - this.field_x,this.myPC.yy - 14 - this.field_y + z)); if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); }
+
+intent FadeIn.as:27
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 階の頭のフェード（480×360 を (0, 0) へ。作るのは PlayScreen.as:1149 だけで、動かすのは世界の区間の effects :1752-1755 だけ。img は PlayScreen.img: FadeIn.as:16）は画面の層: 前に画面の印、後に世界の印。段は myparent.Main.view_level
+- img.copyPixels(effect_img,new Rectangle(0,0,480,360),new Point(0,0));
++ if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90010 + myparent.Main.view_level); } img.copyPixels(effect_img,new Rectangle(0,0,480,360),new Point(0,0)); if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90000 + myparent.Main.view_level); }

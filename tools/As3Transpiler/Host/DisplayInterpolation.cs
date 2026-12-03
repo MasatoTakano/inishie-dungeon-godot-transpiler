@@ -14,14 +14,28 @@ public enum InterpolationOutcome
     Mismatch,      // 検算が合わない（区切りの後に記録しない書込みがあった、など）
 }
 
+// 広い絵（マップの表示範囲の段が 0 でない Tick の表示。plan 2026-12-03-wide-map-view §1.5）: 世界の層（Width × Height = ViewRange.VisibleSize(Level)。
+// 不透明の ARGB。行優先）と、その上に重ねる画面の層（画面の画像の大きさ = ステージ 480×360。乗算済み ARGB）。列は DisplayInterpolation が
+// 使い回す（次の EndTick まで有効）。
+public sealed record WideStage(int Level, int Width, int Height, uint[] World, uint[] Screen);
+
+// Tick の終わりの結果。Intermediate は前と今の Tick の中間の絵（補わない Tick は今の絵そのもの。中間の絵を作らない形は null）。Wide・WideIntermediate は
+// 広い絵の今と中間（作らない Tick は null）。
+public sealed record TickDisplay(ComposedStage? Intermediate, WideStage? Wide, WideStage? WideIntermediate);
+
 // 表示の補間（Godot での起動の設計 §6「表示の補間（Host の分）」。plan「GodotHost の 60fps 表示」§2 の 1〜6・8）。描画の記録の口として、前の Tick の
 // 合成が表示した画像への copyPixels・fillRect を区切りから記録し、Tick の終わり（EndTick）に前と今の手順を突き合わせて（InterpolationMatching）、
 // 中間の置き場所で今の手順を描き直した絵を合成する。生成物を呼ばず、Runtime の状態（BitmapData の Id の払出し・中身・Records・乱数）を変えない:
 // 描き直しは写した画素と自分の列へ Runtime の画素の手順（BitmapPixels）で行い、中間の絵は合成の差し替えで出す。
-public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecorder
+// 広い絵（plan 2026-12-03-wide-map-view §1.5）: 層の印（意図差分の空の矩形の fillRect）で手順を世界と画面に分け、同じ手順を広いキャンバスへ
+// 描き直す（Widen）。intermediate が偽なら中間の絵（今までの物も広い絵の中間も）を作らない（広い絵の今は作る）。
+public sealed class DisplayInterpolation(Action<string>? log, bool intermediate = true) : IFlashDrawRecorder
 {
     // T（補う動きの上限。px。plan §2）。
     public const int Limit = 32;
+
+    // 層の印の色（下の 8 bit は 層 × 16 + 段。層 0 = 世界、1 = 画面）と、印を見分ける桁。
+    private const uint MarkColor = 0xF90000, MarkMask = 0xFFFF00;
 
     private readonly int[] _counts = new int[4];
     // 記録する画像（前の Tick の合成が表示した画像）と、この Tick の区切りからの記録（区切りがまだ無い画像は無い）。
@@ -33,18 +47,33 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
     private Dictionary<BitmapData, uint[]> _buffers = new();
     private bool _matched = true;
     private long _elapsed;
+    // 今の層の札（最後に読んだ層の印。Tick の終わりで無しへ戻す）。
+    private Mark _mark;
+    // 広い絵の列（今・中間）と、画面の層の α を出す黒と白の下地。
+    private (uint[]? World, uint[]? Screen) _wide, _wideIntermediate;
+    private uint[]? _black, _white;
 
     // 写した画素（元の画像の (X, Y) からの矩形を、画像の範囲で切った物）。列は ArrayPool から借り（寸法より長いことがある。BitmapPixels は寸法の
     // 範囲だけを読む）、Tick の終わりか区切りのやり直しで返す。
     private readonly record struct Snapshot(PixelSurface Surface, int X, int Y);
 
-    private abstract record Step;
+    // 広い絵の層。None は印の無い Tick の手順。
+    private enum Layer { None, World, Screen }
+
+    // 層の札（手順を記録したときの今の層と段）。
+    private readonly record struct Mark(Layer Layer, int Level);
+
+    private abstract record Step(Mark Mark);
 
     // Covers: alpha の画像が無く、先へ実際に書く範囲が先の全体（全体を覆う写し。背景と地図の層）。
+    // Wide: 広い絵で広げる写し（世界の札・段 1〜3 の全体を覆う写しで、先が不透明で、元が先より縦横とも大きい。マップの絵と地図の層）。
     private sealed record CopyStep(BitmapData Source, PixelRegion SourceRect, int DestX, int DestY, Snapshot Pixels, Snapshot? Alpha, int AlphaX, int AlphaY,
-        bool MergeAlpha, bool Covers) : Step;
+        bool MergeAlpha, bool Covers, bool Wide, Mark Mark) : Step(Mark);
 
-    private sealed record FillStep(PixelRegion Rect, uint Color) : Step;
+    private sealed record FillStep(PixelRegion Rect, uint Color, Mark Mark) : Step(Mark);
+
+    // 世界の層の描き方: 広げる写しの元の矩形（表示の左上から Width × Height）と、ほかの手順の置き場所へ足す量（原点 − 表示の左上）。
+    private readonly record struct View(int Left, int Top, int Width, int Height, int ShiftX, int ShiftY);
 
     public void CopyPixels(BitmapData target, BitmapData source, PixelRegion sourceRect, int destX, int destY, BitmapData? alpha, int alphaX, int alphaY,
         bool mergeAlpha)
@@ -60,11 +89,22 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
         if (covers && !mergeAlpha && (!source.Transparent || target.Transparent)) Restart(target);
         if (_recording.TryGetValue(target, out var steps))
         {
+            bool wide = covers && _mark is { Layer: Layer.World, Level: >= 1 and < ViewRange.LevelCount } && !target.Transparent
+                && source.width > target.width && source.height > target.height;
             // 全体を覆う写しは、中間の左上（元の矩形の左上の差の半分まで動く）のために周りの T も写す。
             long margin = covers ? Limit : 0;
-            var pixels = Take(source, sourceRect.XMin - margin, sourceRect.YMin - margin, sourceRect.XMax + margin, sourceRect.YMax + margin);
+            long x0 = sourceRect.XMin - margin, y0 = sourceRect.YMin - margin, x1 = sourceRect.XMax + margin, y1 = sourceRect.YMax + margin;
+            if (wide)
+            {
+                // 広げる写しは、広げた矩形（表示の左上から見える大きさ）の周りの T も合わせて写す（表示の左上は原点より多くは動かない）。
+                var (visibleWidth, visibleHeight) = ViewRange.VisibleSize(_mark.Level);
+                var (left, top) = ViewRange.DisplayTopLeft(sourceRect.XMin, sourceRect.YMin, _mark.Level);
+                (x0, y0) = (Math.Min(x0, left - margin), Math.Min(y0, top - margin));
+                (x1, y1) = (Math.Max(x1, left + visibleWidth + margin), Math.Max(y1, top + visibleHeight + margin));
+            }
+            var pixels = Take(source, x0, y0, x1, y1);
             Snapshot? alphaPixels = alpha is null ? null : Take(alpha, alphaX, alphaY, alphaX + width, alphaY + height);
-            steps.Add(new CopyStep(source, sourceRect, destX, destY, pixels, alphaPixels, alphaX, alphaY, mergeAlpha, covers));
+            steps.Add(new CopyStep(source, sourceRect, destX, destY, pixels, alphaPixels, alphaX, alphaY, mergeAlpha, covers, wide, _mark));
         }
         _elapsed += Stopwatch.GetTimestamp() - start;
     }
@@ -73,18 +113,26 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
     {
         if (!_watched.Contains(target)) return;
         long start = Stopwatch.GetTimestamp();
-        if (rect.XMin <= 0 && rect.YMin <= 0 && rect.XMax >= target.width && rect.YMax >= target.height) Restart(target);
-        if (_recording.TryGetValue(target, out var steps)) steps.Add(new FillStep(rect, color));
+        // 層の印（空の矩形 (0, 0, 0, 0) で、色の上位が印の色）: 今の層と段を変えるだけで、手順には入れない。区切りを越えて持ち越す。
+        if (rect == default && (color & MarkMask) == MarkColor) _mark = new Mark((color & 0xF0) == 0x10 ? Layer.Screen : Layer.World, (int)(color & 0xF));
+        else
+        {
+            if (rect.XMin <= 0 && rect.YMin <= 0 && rect.XMax >= target.width && rect.YMax >= target.height) Restart(target);
+            if (_recording.TryGetValue(target, out var steps)) steps.Add(new FillStep(rect, color, _mark));
+        }
         _elapsed += Stopwatch.GetTimestamp() - start;
     }
 
     // Tick の終わり（RunFrame と今の絵の合成の後）。表示した画像ごとに検算し、前の手順と突き合わせて中間の絵を描き直し、補った画像を差し替えて合成し直した
     // 絵を返す（補わなかった Tick は今の絵の合成そのもの）。compose は、差し替えを受けて今の絵と同じ設定で合成する関数。
-    public ComposedStage EndTick(int frame, ComposedStage current, Func<IReadOnlyDictionary<BitmapData, uint[]>, ComposedStage> compose)
+    // 広い絵を作る Tick（plan 2026-12-03-wide-map-view §1.5）: 表示した画像が 1 枚で、その区切りが広げる写し（CopyStep.Wide）で、検算が合う。
+    // 広い絵の中間は、そのうち補った Tick だけ。
+    public TickDisplay EndTick(int frame, ComposedStage current, Func<IReadOnlyDictionary<BitmapData, uint[]>, ComposedStage> compose)
     {
         long start = Stopwatch.GetTimestamp();
         var outcome = InterpolationOutcome.NoProcedure;
         bool? matched = null;
+        WideStage? wide = null, wideIntermediate = null;
         var procedures = new Dictionary<BitmapData, List<Step>>();
         var buffers = new Dictionary<BitmapData, uint[]>();
         var intermediates = new Dictionary<BitmapData, uint[]>();
@@ -97,14 +145,18 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
             Replay(buffer, image, steps, null);
             bool same = buffer.AsSpan().SequenceEqual(image.Surface.Pixels);
             matched = (matched ?? true) && same;
+            bool widen = same && current.Bitmaps.Count == 1 && steps[0] is CopyStep { Wide: true };
+            if (widen) wide = Widen(ref _wide, image, steps, null);
             InterpolationOutcome result;
             if (!same) result = InterpolationOutcome.Mismatch;
-            else if (!_previous.TryGetValue(image, out var before)) result = InterpolationOutcome.NoProcedure;
+            else if (!intermediate || !_previous.TryGetValue(image, out var before)) result = InterpolationOutcome.NoProcedure;
             else if (InterpolationMatching.Distance(Origin(steps[0]), Origin(before[0])) > Limit) result = InterpolationOutcome.OriginJump;
             else
             {
-                Replay(buffer, image, steps, InterpolationMatching.Match(Shapes(before), Shapes(steps), Origin(before[0]), Origin(steps[0])));
+                var placements = InterpolationMatching.Match(Shapes(before), Shapes(steps), Origin(before[0]), Origin(steps[0]));
+                Replay(buffer, image, steps, placements);
                 intermediates[image] = buffer;
+                if (widen) wideIntermediate = Widen(ref _wideIntermediate, image, steps, placements);
                 result = InterpolationOutcome.Interpolated;
             }
             outcome = (InterpolationOutcome)Math.Max((int)outcome, (int)result);
@@ -114,15 +166,16 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
             _matched = now;
             log?.Invoke($"[補間] F{frame} 検算が{(now ? "合う" : "合わない")}");
         }
-        var shown = outcome == InterpolationOutcome.Interpolated ? compose(intermediates) : current;
+        var shown = !intermediate ? null : outcome == InterpolationOutcome.Interpolated ? compose(intermediates) : current;
         _counts[(int)outcome]++;
         foreach (var steps in _recording.Values) Return(steps);
         _recording.Clear();
         _previous = procedures;
         _buffers = buffers;
         _watched = current.Bitmaps.ToHashSet();
+        _mark = default;
         _elapsed += Stopwatch.GetTimestamp() - start;
-        return shown;
+        return new TickDisplay(shown, wide, wideIntermediate);
     }
 
     public int Count(InterpolationOutcome outcome) => _counts[(int)outcome];
@@ -173,25 +226,72 @@ public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecord
         steps.Select(step => step is CopyStep copy ? new MatchStep(copy.Source, copy.SourceRect, copy.DestX, copy.DestY, copy.Covers) : (MatchStep?)null)
             .ToArray();
 
-    // 画像の今の画素から始めて、手順を写した画素で描き直す（placements が null なら記録した置き場所のまま）。元の矩形は写しの座標へ移す（写しは元の
-    // 画像の範囲で切ってあり、中間の左上の元の矩形も写しの中にあるので、範囲の外へ出る所の扱いは元の画像で描くのと同じ）。
+    // 画像の今の画素から始めて、手順を写した画素で描き直す（placements が null なら記録した置き場所のまま）。
     private static void Replay(uint[] buffer, BitmapData image, List<Step> steps, MatchPlacement?[]? placements)
     {
         var surface = image.Surface;
         surface.Pixels.CopyTo(buffer, 0);
-        var target = surface with { Pixels = buffer };
+        Draw(surface with { Pixels = buffer }, steps, placements);
+    }
+
+    // 広い絵（plan 2026-12-03-wide-map-view §1.5）を、手順の描き直しで作る（placements が null なら今、あれば中間）。原点 F = 区切りの元の矩形の
+    // 左上（中間なら中間の値）、表示の左上 = ViewRange.DisplayTopLeft(F, 段)。
+    //  - 世界の層: 世界の札の手順を、見える大きさの不透明の面へ描く（広げる写しは表示の左上から、ほかは置き場所に F − 表示の左上 を足す）。
+    //  - 画面の層: 画面の札の手順を、黒と白の不透明の下地へ同じ順で描き（不透明の先への描き方は画面の画像と同じ）、画素ごとに
+    //    α = 255 − (白の G − 黒の G)、色 = 黒の下地の RGB（乗算済み）にする。
+    private WideStage Widen(ref (uint[]? World, uint[]? Screen) buffers, BitmapData image, List<Step> steps, MatchPlacement?[]? placements)
+    {
+        var boundary = (CopyStep)steps[0];
+        int level = boundary.Mark.Level;
+        var (width, height) = ViewRange.VisibleSize(level);
+        var (fx, fy) = placements?[0] is { } middle ? (middle.SourceX, middle.SourceY) : (boundary.SourceRect.XMin, boundary.SourceRect.YMin);
+        var (left, top) = ViewRange.DisplayTopLeft(fx, fy, level);
+
+        uint[] world = Sized(ref buffers.World, width * height);
+        Array.Fill(world, 0xFF000000);
+        Draw(new PixelSurface(world, width, height, false), steps, placements, Layer.World, new View(left, top, width, height, fx - left, fy - top));
+
+        int count = image.width * image.height;
+        uint[] screen = Sized(ref buffers.Screen, count), black = Sized(ref _black, count), white = Sized(ref _white, count);
+        Array.Fill(black, 0xFF000000);
+        Array.Fill(white, 0xFFFFFFFF);
+        Draw(new PixelSurface(black, image.width, image.height, false), steps, placements, Layer.Screen);
+        Draw(new PixelSurface(white, image.width, image.height, false), steps, placements, Layer.Screen);
+        for (int i = 0; i < count; i++) screen[i] = (255 - ((white[i] >> 8 & 0xFF) - (black[i] >> 8 & 0xFF))) << 24 | black[i] & 0xFFFFFF;
+        return new WideStage(level, width, height, world, screen);
+    }
+
+    private static uint[] Sized(ref uint[]? buffer, int length) => buffer is { } sized && sized.Length == length ? sized : buffer = new uint[length];
+
+    // 手順を写した画素で面へ描く（placements が null なら記録した置き場所）。元の矩形は写しの座標へ移す（写しは元の画像の範囲で切ってあり、中間の
+    // 左上の元の矩形と広げた矩形も写しの中にあるので、範囲の外へ出る所の扱いは元の画像で描くのと同じ）。layer が None なら全部の手順を置き場所の
+    // まま（検算と中間の絵）、World なら画面の札でない手順を view で広げて・ずらして、Screen なら画面の札の手順を置き場所のまま描く。
+    private static void Draw(PixelSurface target, List<Step> steps, MatchPlacement?[]? placements, Layer layer = Layer.None, View view = default)
+    {
         for (int index = 0; index < steps.Count; index++)
-            switch (steps[index])
+        {
+            var step = steps[index];
+            if (layer != Layer.None && (step.Mark.Layer == Layer.Screen) != (layer == Layer.Screen)) continue;
+            switch (step)
             {
                 case FillStep fill:
-                    BitmapPixels.FillRect(target, fill.Rect, fill.Color);
+                    var rect = fill.Rect;
+                    BitmapPixels.FillRect(target, new PixelRegion(Shift(rect.XMin, view.ShiftX), Shift(rect.YMin, view.ShiftY), Shift(rect.XMax, view.ShiftX),
+                        Shift(rect.YMax, view.ShiftY)), fill.Color);
                     break;
                 case CopyStep copy:
                     var (sx, sy, dx, dy) = placements?[index] ?? new MatchPlacement(copy.SourceRect.XMin, copy.SourceRect.YMin, copy.DestX, copy.DestY);
+                    int width = copy.SourceRect.Width, height = copy.SourceRect.Height;
+                    if (layer == Layer.World && copy.Wide) (sx, sy, width, height, dx, dy) = (view.Left, view.Top, view.Width, view.Height, 0, 0);
+                    else (dx, dy) = (Shift(dx, view.ShiftX), Shift(dy, view.ShiftY));
                     int x = sx - copy.Pixels.X, y = sy - copy.Pixels.Y;
-                    BitmapPixels.CopyPixels(target, copy.Pixels.Surface, new PixelRegion(x, y, x + copy.SourceRect.Width, y + copy.SourceRect.Height), dx, dy,
+                    BitmapPixels.CopyPixels(target, copy.Pixels.Surface, new PixelRegion(x, y, x + width, y + height), dx, dy,
                         copy.Alpha?.Surface, copy.AlphaX - (copy.Alpha?.X ?? 0), copy.AlphaY - (copy.Alpha?.Y ?? 0), copy.MergeAlpha);
                     break;
             }
+        }
     }
+
+    // 置き場所をずらす（int の範囲に止める）。
+    private static int Shift(int value, int by) => (int)Math.Clamp((long)value + by, int.MinValue, int.MaxValue);
 }
