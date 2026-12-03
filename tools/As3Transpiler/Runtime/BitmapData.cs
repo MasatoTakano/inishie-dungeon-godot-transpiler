@@ -16,7 +16,7 @@ namespace As3Transpiler.Runtime;
 //   draw   core/src/bitmap/operations.rs:1375-1567（行列の線形部が単位なら CPU の複写、ほかは一般の回転も画素の中心の最近傍。DisplayComposition）
 //   threshold core/src/bitmap/operations.rs:533-625
 //   merge  core/src/bitmap/operations.rs:958-1043（割り算の丸めは Ruffle のテストの Flash の出力で確かめた。メンバーのコメント）
-//   setPixel・getPixel32・floodFill・lock は、各メンバーのコメント。
+//   getPixel・setPixel・getPixel32・floodFill・lock は、各メンバーのコメント。
 //
 // 構築の形（plan §3 の契約 6・7）: 割当て専用の `BitmapData(FlashEnvironment)`（画素をまだ持たない）と、AS3 のコンストラクターの
 // 本体 `__as3_construct_BitmapData(width, height, transparent, fillColor)`。公開のコンストラクターは両方を続けて行う。
@@ -115,15 +115,12 @@ public class BitmapData : IBitmapDrawable
     // 画素の面（列はこの画像の物そのもの）。画素の手順（BitmapPixels）へ渡す。Host（描画の記録の口の側）は読んで写すだけ（書くと AS3 の画像が変わる）。
     [As3Hidden] public PixelSurface Surface => new(_stored, _width, _height, Transparent);
 
-    // 非乗算RGB（αなし）。範囲外は0（operations.rs:129-137）。中間αの非乗算はFlash実測由来の丸め表
-    // （bitmap_data.rs:112-153）を要するため実装せず、対象外として失敗させる。α=0/255は表に依らず恒等。
-    [As3PartialStub("中間α（1〜254）の画素の読戻し")]
+    // 非乗算の RGB（α を落とす。operations.rs:129-137 get_pixel）。範囲外は 0（座標は u32 で受けるので、負の座標も範囲外）。画像の透過によらず、
+    // 格納値を表で非乗算へ戻す（ToUnmultipliedAlpha）。α 0 の画素は 0、α 255 の画素は格納値の RGB。
     public uint getPixel(int x, int y)
     {
         if (x < 0 || y < 0 || x >= width || y >= height) return 0;
-        uint stored = _stored[y * width + x];
-        if (stored >> 24 is not (0 or 255)) throw new AsNotImplementedException($"中間α({stored >> 24})の読戻しは対象外です。");
-        return stored & 0xFFFFFF;
+        return ToUnmultipliedAlpha(_stored[y * width + x]) & 0xFFFFFF;
     }
 
     [As3PartialStub("負の幅・高さの矩形")]
@@ -240,7 +237,8 @@ public class BitmapData : IBitmapDrawable
     }
 
     // ARGB（非乗算）。範囲外は0。不透明画像は格納値そのまま（α=255）。透過画像は非乗算へ戻す（operations.rs:93-103 get_pixel32）。
-    // 中間αの非乗算は getPixel と同じ理由で対象外。α=0 の画素の格納値は 0 なので 0。
+    // 中間αは部分の印（原作の通る値で当たらないので、getPixel の表〔ToUnmultipliedAlpha〕を使う形は後へ回す。plan「真エンディング」§6）。
+    // α=0 の画素の格納値は 0 なので 0。
     [As3PartialStub("中間α（1〜254）の画素の読戻し")]
     public uint getPixel32(int x, int y)
     {
@@ -296,7 +294,7 @@ public class BitmapData : IBitmapDrawable
     // 切り捨ては、Ruffle のテスト tests/tests/swfs/avm1/bitmap_data_thorough/merge の output.txt（Ruffle の CONTRIBUTING.md の定めで Flash Player
     // の出力）の 80 件と全部合う（偶数丸めは 40 件、四捨五入は 42 件外れる。AVM2 の Flash の観測は無い）。
     // 元が先と同じ画像でも、交わった後の元と先の範囲が重ならなければ、読む画素は書く前の値（原作 EndingImage.as:1365 の形）。重なる形は、Ruffle は
-    // その場で行優先に読み書きするが Flash の順が分からず、原作に無いので部分の印。中間αの読戻しは getPixel と同じ理由で部分の印（読む画素だけを見る）。
+    // その場で行優先に読み書きするが Flash の順が分からず、原作に無いので部分の印。中間αの読戻しは getPixel32 と同じく部分の印（読む画素だけを見る）。
     // 検査は書く前に全部する（止まった呼出しは画素を変えない）。順は copyPixels に合わせる: 矩形 → 置き場所 → 別の環境 → 範囲 → 重なり → 中間α。
     [As3PartialStub("中間α（1〜254）の画素の読戻し")]
     [As3PartialStub("元が先と同じ画像で、元と先の範囲が重なる")]
@@ -332,7 +330,7 @@ public class BitmapData : IBitmapDrawable
         static uint Unmultiplied(uint stored) => stored >> 24 == 0 ? 0 : stored;
     }
 
-    // 範囲の中に中間α（1〜254）の画素があれば止める（merge の読戻し。getPixel と同じ理由）。
+    // 範囲の中に中間α（1〜254）の画素があれば止める（merge の読戻し。getPixel32 と同じく部分の印）。
     private void ThrowOnIntermediateAlpha(PixelRegion region)
     {
         for (int y = region.YMin; y < region.YMax; y++)
@@ -411,6 +409,50 @@ public class BitmapData : IBitmapDrawable
         uint Premultiply(int shift) => (Channel(argb, shift) * alpha + 127) / 255;
         return alpha << 24 | Premultiply(16) << 16 | Premultiply(8) << 8 | Premultiply(0);
     }
+
+    // Ruffle bitmap_data.rs:112-152 to_un_multiplied_alpha: 格納値の各成分を (c × 係数[α] + 0x8000) >> 16（as u8）で非乗算へ戻す（α はそのまま）。
+    // 係数は α 0 が 0（色は 0）、α 255 が 65408（全部の成分で恒等）。中間αは Flash Player の出力と合う（設計 §4.4 の getPixel の行）。
+    private static uint ToUnmultipliedAlpha(uint stored)
+    {
+        uint factor = FlashPremulFactor[stored >> 24];
+        uint Unmultiply(int shift) => ((Channel(stored, shift) * factor + 0x8000) >> 16) & 0xFF;
+        return stored & 0xFF000000 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0);
+    }
+
+    // 非乗算の係数の表（添字は α）。Ruffle の commit f442d8336a0980c4c53a20e1531f04014590fe9a の core/src/bitmap/bitmap_data.rs:118-142
+    // FLASH_PREMUL_FACTOR の写し。Ruffle の注: Flash の結果に合わせて、α ごとに総当たりで作った表（生成の原典
+    // https://gist.github.com/pdewacht/614b428cd42c2052dc0fd292516c9f9f）。簡単な式で表せないので写す。
+    // 許諾: Ruffle は MIT と Apache-2.0 の二重の許諾（どちらかを選べる。Ruffle の LICENSE.md:3-8）。著作権者の表示（同 :12-13）:
+    //   Copyright (c) 2018-2022 Ruffle LLC <ruffle@ruffle.rs> and Ruffle contributors (https://github.com/ruffle-rs/ruffle/graphs/contributors)
+    private static readonly uint[] FlashPremulFactor =
+    [
+        0, 16678912, 8339456, 5559638, 4169728, 3335783, 2779819, 2386603, 2086230, 1855488,
+        1667892, 1518251, 1391151, 1285234, 1193302, 1111928, 1043895, 981113, 927744, 879275,
+        834621, 795535, 759126, 726358, 695839, 668183, 642538, 618737, 596651, 576171,
+        555964, 538706, 522104, 506319, 490557, 477321, 464038, 451353, 439544, 428244,
+        417582, 407500, 397768, 388535, 379630, 371117, 363179, 355235, 348050, 340965,
+        334052, 327038, 321269, 315077, 309159, 303586, 298189, 293092, 287981, 283080,
+        278251, 273892, 269268, 265179, 261087, 256971, 253160, 249322, 245508, 242164,
+        238575, 235245, 231859, 228848, 225785, 222712, 219616, 216827, 213985, 211432,
+        208835, 206075, 203750, 201196, 198895, 196223, 194301, 191987, 189686, 187636,
+        185559, 183426, 181453, 179444, 177638, 175855, 174054, 171948, 170489, 168695,
+        166889, 165365, 163519, 162045, 160508, 158970, 157429, 156150, 154610, 153081,
+        151803, 150511, 148986, 147709, 146420, 145116, 143868, 142586, 141545, 140277,
+        139194, 137957, 136954, 135676, 134652, 133621, 132604, 131577, 130552, 129527,
+        128508, 127476, 126451, 125432, 124670, 123645, 122818, 121847, 121082, 120060,
+        119288, 118263, 117502, 116720, 115967, 115195, 114424, 113655, 112893, 112125,
+        111356, 110563, 109811, 109048, 108287, 107766, 107004, 106236, 105724, 104953,
+        104434, 103676, 102904, 102375, 101879, 101119, 100604, 99834, 99321, 98813,
+        98112, 97533, 97019, 96509, 95994, 95486, 94713, 94185, 93689, 93179,
+        92667, 92149, 91643, 91129, 90621, 90068, 89597, 89342, 88829, 88318,
+        87804, 87294, 87034, 86523, 85994, 85499, 85245, 84732, 84222, 83956,
+        83450, 82937, 82685, 82173, 81840, 81405, 80889, 80638, 80127, 79862,
+        79354, 79103, 78590, 78332, 78077, 77565, 77308, 76795, 76541, 76284,
+        75766, 75518, 75262, 74748, 74493, 74238, 73691, 73470, 73214, 72959,
+        72447, 72189, 71935, 71671, 71166, 70911, 70651, 70399, 70140, 69886,
+        69615, 69116, 68861, 68603, 68350, 68093, 67839, 67576, 67326, 67070,
+        66813, 66556, 66302, 66046, 65791, 65408,
+    ];
 
     // bitmap_data.rs:164-175 blend_over（先 = target、元 = source。どちらも乗算済み）。opaque なら α を 255 にする（copy_on_cpu.rs:72-75）。
     internal static uint BlendOver(uint target, uint source, bool opaque)

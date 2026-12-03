@@ -66,8 +66,12 @@ public sealed class BitmapDataTests
         Assert.Equal(0u, transparent.ReadStored(0, 0));
     }
 
+    // ---- getPixel（plan「真エンディング」Task 2。設計 §4.4 の getPixel の行）。operations.rs:129-137 get_pixel: 範囲外は 0。格納値を
+    // to_un_multiplied_alpha（bitmap_data.rs:112-152 の表 FLASH_PREMUL_FACTOR と (c × 係数 + 0x8000) >> 16）で非乗算へ戻し、α を落とす。
+    // 期待値は、Ruffle の表を写した Python の別実装で計算した（tests 外の一時スクリプト）。
+
     [Fact]
-    public void getPixelは非乗算RGBを返し範囲外は零で中間αの読戻しは対象外として失敗する()
+    public void getPixelは非乗算RGBを返し範囲外は零()
     {
         var environment = new FlashEnvironment();
         var bitmap = Pixels(environment, 3, 1, 0x00000000, 0xFFF0E0D0, 0x9B717171);
@@ -76,8 +80,56 @@ public sealed class BitmapDataTests
         Assert.Equal(0u, bitmap.getPixel(-1, 0));
         Assert.Equal(0u, bitmap.getPixel(3, 0));
         Assert.Equal(0u, bitmap.getPixel(0, 1));
-        Assert.Throws<AsNotImplementedException>(() => bitmap.getPixel(2, 0));
+        Assert.Equal(0xBABABAu, bitmap.getPixel(2, 0));  // α 155 の係数 107766: 113 → 186
         Assert.Equal(0x123456u, new BitmapData(environment, 1, 1, false, 0xFF123456).getPixel(0, 0));
+    }
+
+    // 表の端（α 1 の係数 16678912・α 254 の係数 65791）と、α 0・255 が今と同じこと（係数 0 は 0、係数 65408 は全部の成分で恒等:
+    // c × 65408 + 0x8000 = 65536c + (32768 − 128c)）。
+    [Fact]
+    public void getPixelの中間αは表で非乗算へ戻しα0とα255は今と同じ()
+    {
+        var environment = new FlashEnvironment();
+        var ends = Pixels(environment, 3, 1, 0x01010001, 0xFEFE8001, 0x00000000);
+        Assert.Equal(0xFF00FFu, ends.getPixel(0, 0));  // α 1: 1 → 255、0 → 0
+        Assert.Equal(0xFF8001u, ends.getPixel(1, 0));  // α 254: 254 → 255、128 → 128、1 → 1
+        Assert.Equal(0u, ends.getPixel(2, 0));
+        var transparent = Pixels(environment, 256, 1, Enumerable.Range(0, 256).Select(c => 0xFF000000 | (uint)c * 0x010101).ToArray());
+        var opaque = new BitmapData(environment, 256, 1, false, 0);
+        for (int c = 0; c < 256; c++) opaque.setPixel(c, 0, (uint)c * 0x010101);
+        for (int c = 0; c < 256; c++)
+            Assert.Equal(((uint)c * 0x010101, (uint)c * 0x010101), (transparent.getPixel(c, 0), opaque.getPixel(c, 0)));
+    }
+
+    // Flash Player の出力（Ruffle のテスト tests/tests/swfs/avm1/bitmap_data_thorough/merge の output.txt。Ruffle の CONTRIBUTING.md の定めで
+    // Flash Player の trace の出力）の getPixel32 の RGB。画像は Test.as と同じ AS3 の値で作る（格納は Store。Flash と同じ式）。
+    //   α 170: 先 new BitmapData(3, 3, true, 0xAABBCCDD) の触らない画素は 0xaabbccdc（output.txt:5 ほか）。
+    //   α 18: 元 new BitmapData(3, 3, true, 0x12345678) の触らない画素は出力に無いので、元の α を写す merge（α の乗数 256）の結果を使う。
+    //   結果の ARGB（元の非乗算 (57, 85, 113)・先の非乗算 (187, 204, 220) の Ruffle の merge の式。Task 1 の切り捨て）を格納した画素は、
+    //   乗数 (32, 64, 128) で 0x12AAAEA6 → 0x12aaaaaa（output.txt:58-63）、(10, 64, 128) で 0x12B5AEA6 → 0x12b8aaaa（:258-263）、
+    //   (32, 64, 0) で 0x12AAAEDC → 0x12aaaae3（:378-383）。
+    [Theory]
+    [InlineData(0xAABBCCDDu, 0xBBCCDCu)]
+    [InlineData(0x12AAAEA6u, 0xAAAAAAu)]
+    [InlineData(0x12B5AEA6u, 0xB8AAAAu)]
+    [InlineData(0x12AAAEDCu, 0xAAAAE3u)]
+    public void getPixelの中間αはFlashの出力のgetPixel32のRGBと同じ(uint color, uint expected) =>
+        Assert.Equal(expected, new BitmapData(new FlashEnvironment(), 3, 3, true, color).getPixel(1, 1));
+
+    // 原作 BurnDraw.as:58-66 の形: 3 px おきに getPixel を読み、0 でない値で止める。燃えたユルグシアの胴は α 243 の画素に当たる
+    // （plan「真エンディング」§1 の「条件で止まる（1）」）。中間αの画素も値を返す（α 243 の係数 68603: 64 → 67、32 → 33、16 → 17）。
+    [Fact]
+    public void BurnDrawの形でα243の画素を読むと零でない値を返す()
+    {
+        var image = Pixels(new FlashEnvironment(), 1, 7, 0, 0, 0, 0, 0, 0, 0xF3402010);
+        uint value = 0;
+        int y = 0;
+        for (; y < 7; y += 3)
+        {
+            value = image.getPixel(0, y);
+            if (value != 0) break;
+        }
+        Assert.Equal((6, 0x432111u), (y, value));
     }
 
     [Fact]
