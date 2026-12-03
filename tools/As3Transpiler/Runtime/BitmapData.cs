@@ -422,8 +422,34 @@ public class BitmapData : IBitmapDrawable
     // 非乗算の係数の表（添字は α）。Ruffle の commit f442d8336a0980c4c53a20e1531f04014590fe9a の core/src/bitmap/bitmap_data.rs:118-142
     // FLASH_PREMUL_FACTOR の写し。Ruffle の注: Flash の結果に合わせて、α ごとに総当たりで作った表（生成の原典
     // https://gist.github.com/pdewacht/614b428cd42c2052dc0fd292516c9f9f）。簡単な式で表せないので写す。
-    // 許諾: Ruffle は MIT と Apache-2.0 の二重の許諾（どちらかを選べる。Ruffle の LICENSE.md:3-8）。著作権者の表示（同 :12-13）:
-    //   Copyright (c) 2018-2022 Ruffle LLC <ruffle@ruffle.rs> and Ruffle contributors (https://github.com/ruffle-rs/ruffle/graphs/contributors)
+    // 許諾: Ruffle は MIT と Apache-2.0 の二重の許諾（どちらかを選べる。Ruffle の LICENSE.md:3-8）。この写しは MIT を選び、同じ commit の
+    // LICENSE.md の MIT の節（:12-37）の著作権者の表示と許諾の本文を、そのまま次に写す:
+    //   Copyright (c) 2018-2022 Ruffle LLC <ruffle@ruffle.rs> and Ruffle contributors
+    //                           (https://github.com/ruffle-rs/ruffle/graphs/contributors)
+    //
+    //   Permission is hereby granted, free of charge, to any
+    //   person obtaining a copy of this software and associated
+    //   documentation files (the "Software"), to deal in the
+    //   Software without restriction, including without
+    //   limitation the rights to use, copy, modify, merge,
+    //   publish, distribute, sublicense, and/or sell copies of
+    //   the Software, and to permit persons to whom the Software
+    //   is furnished to do so, subject to the following
+    //   conditions:
+    //
+    //   The above copyright notice and this permission notice
+    //   shall be included in all copies or substantial portions
+    //   of the Software.
+    //
+    //   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+    //   ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+    //   TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+    //   PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+    //   SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+    //   CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+    //   OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+    //   IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+    //   DEALINGS IN THE SOFTWARE.
     private static readonly uint[] FlashPremulFactor =
     [
         0, 16678912, 8339456, 5559638, 4169728, 3335783, 2779819, 2386603, 2086230, 1855488,
