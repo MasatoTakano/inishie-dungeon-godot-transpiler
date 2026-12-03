@@ -307,3 +307,21 @@ intent FadeIn.as:27
 根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 階の頭のフェード（480×360 を (0, 0) へ。作るのは PlayScreen.as:1149 だけで、動かすのは世界の区間の effects :1752-1755 だけ。img は PlayScreen.img: FadeIn.as:16）は画面の層: 前に画面の印、後に世界の印。段は myparent.Main.view_level
 - img.copyPixels(effect_img,new Rectangle(0,0,480,360),new Point(0,0));
 + if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90010 + myparent.Main.view_level); } img.copyPixels(effect_img,new Rectangle(0,0,480,360),new Point(0,0)); if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90000 + myparent.Main.view_level); }
+
+# 床の品の乗せた絵とドラッグの白枠の層の印（plan 2026-12-03-wide-map-view の Task 5。2026-12-04 のユーザーの実機の指摘: 床の品にカーソルを
+# 合わせたときの絵がずれる）。どちらも UI の区間（PlayScreen.as:1846 以降）にある世界の位置の描画なので、PC の HP バー（:1868・:1872）と
+# 同じく、前に世界の印・後に画面の印を置く。
+intent LocateItemSlot.as:180
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: tipView（PlayScreen.as:2009 から）の白枠と品の絵（:180-188）の置き場所は世界の位置（fieldPosSet :139-146 の bx − field_x）なので世界の層: 前に世界の印（同じ関数の品の説明の窓 :173・:177 は画面の位置で、画面の層のまま）
+- img.copyPixels(interfaceimg,slot_use_rect,new Point(xx + (24 - slot_use_rect.width) / 2,yy + (24 - slot_use_rect.height) / 2));
++ if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90000 + myparent.Main.view_level); } img.copyPixels(interfaceimg,slot_use_rect,new Point(xx + (24 - slot_use_rect.width) / 2,yy + (24 - slot_use_rect.height) / 2));
+
+intent LocateItemSlot.as:188
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: tipView の終わり（品の絵と brandView の if の閉じ）の後に画面の印（:180 の世界の印を戻す）
+- }
++ } if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90010 + myparent.Main.view_level); }
+
+intent PlayScreen.as:2106
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: ドラッグ中の床の品（slot_no が 9）の白枠の置き場所は世界の位置（n.xx・n.yy）なので世界の層: 前に世界の印、後に画面の印（:2110 の HUD・袋の枠は画面の位置で、画面の層のまま）
+- this.img.copyPixels(imgs.interfaceimg,n.slot_use_rect,new Point(n.xx + (24 - n.slot_use_rect.width) / 2,n.yy + (24 - n.slot_use_rect.height) / 2));
++ if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90000 + this.Main.view_level); } this.img.copyPixels(imgs.interfaceimg,n.slot_use_rect,new Point(n.xx + (24 - n.slot_use_rect.width) / 2,n.yy + (24 - n.slot_use_rect.height) / 2)); if(this.Main.view_level != 0) { this.img.fillRect(new Rectangle(0,0,0,0),0xF90010 + this.Main.view_level); }

@@ -4,8 +4,8 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 26 件の intent（BGM・初期化の後の
-  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 4 件〔ほかにマウスの切り替えの
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 29 件の intent（BGM・初期化の後の
+  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 7 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
@@ -203,7 +203,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと26件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと29件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -212,7 +212,8 @@ class SourceFixTests(unittest.TestCase):
                           ("PlayScreen.as", 1468, 1468), ("PlayScreen.as", 1494, 1494), ("PlayScreen.as", 1846, 1846), ("PlayScreen.as", 2315, 2315),
                           ("PlayScreen.as", 6202, 6202), ("PlayScreen.as", 6208, 6208), ("PlayScreen.as", 6236, 6236), ("PlayScreen.as", 6294, 6294),
                           ("PlayerChara.as", 149, 149), ("ThrowItem.as", 87, 88), ("ThrowItem.as", 92, 93),
-                          ("PlayScreen.as", 1650, 1650), ("PlayScreen.as", 1868, 1868), ("PlayScreen.as", 1872, 1872), ("FadeIn.as", 27, 27)],
+                          ("PlayScreen.as", 1650, 1650), ("PlayScreen.as", 1868, 1868), ("PlayScreen.as", 1872, 1872), ("FadeIn.as", 27, 27),
+                          ("LocateItemSlot.as", 180, 180), ("LocateItemSlot.as", 188, 188), ("PlayScreen.as", 2106, 2106)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -260,8 +261,8 @@ class SourceFixTests(unittest.TestCase):
         # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6）の意図差分: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
-        mouse = [f for f in fixes if f.kind == "intent" and f.source in ("PlayScreen.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as")]
-        self.assertEqual(19, len(mouse))
+        mouse = [f for f in fixes if f.kind == "intent" and f.source in ("PlayScreen.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "LocateItemSlot.as")]
+        self.assertEqual(22, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")
             for offset, after in enumerate(fix.after):
@@ -269,7 +270,7 @@ class SourceFixTests(unittest.TestCase):
                 self.assertEqual(original[:len(original) - len(original.lstrip())] + after, line(fix.source, fix.line + offset).rstrip("\r"))
                 if (fix.source, fix.line) != ("PlayScreen.as", 211):
                     self.assertIn("view_level != 0", after, f"{fix.source}:{fix.line + offset}")
-                if fix.source in ("PlayScreen.as", "FadeIn.as") and fix.line not in (1327, 1355, 1357):
+                if fix.source in ("PlayScreen.as", "FadeIn.as", "LocateItemSlot.as") and fix.line not in (1327, 1355, 1357):
                     self.assertIn(original.strip(), after, f"{fix.source}:{fix.line + offset}")
             self.assertIn("plan 2026-12-03-wide-map-view の W4", fix.basis)
         declared = next(f for f in mouse if (f.source, f.line) == ("PlayScreen.as", 211)).after[0]
@@ -277,10 +278,12 @@ class SourceFixTests(unittest.TestCase):
             self.assertIn(name, declared)
         # 層の印（plan §1.5・§1.6）: 空の矩形の fillRect。色は 0xF90000（世界）か 0xF90010（画面）+ 段。行ごとの印の順（世 = 世界、画 = 画面）。
         marks = {("PlayScreen.as", 1468): "世", ("PlayScreen.as", 1494): "画世", ("PlayScreen.as", 1650): "画世", ("PlayScreen.as", 1846): "画",
-                 ("PlayScreen.as", 1868): "世画", ("PlayScreen.as", 1872): "世画", ("PlayScreen.as", 2315): "画", ("FadeIn.as", 27): "画世"}
+                 ("PlayScreen.as", 1868): "世画", ("PlayScreen.as", 1872): "世画", ("PlayScreen.as", 2315): "画", ("FadeIn.as", 27): "画世",
+                 # 床の品に乗せたときの白枠と品の絵（tipView）と、ドラッグ中の床の品の白枠（UI の区間にある世界の位置の描画）。
+                 ("LocateItemSlot.as", 180): "世", ("LocateItemSlot.as", 188): "画", ("PlayScreen.as", 2106): "世画"}
         for fix in mouse:
-            owner = "myparent.Main" if fix.source == "FadeIn.as" else "this.Main"
-            image = "img" if fix.source == "FadeIn.as" else "this.img"
+            owner = "this.Main" if fix.source == "PlayScreen.as" else "myparent.Main"
+            image = "this.img" if fix.source == "PlayScreen.as" else "img"
             found = re.findall(re.escape(image + ".fillRect(new Rectangle(0,0,0,0),0xF900") + "([01])" + re.escape("0 + " + owner + ".view_level);"),
                                fix.after[0])
             self.assertEqual(marks.get((fix.source, fix.line), ""), "".join("世画"[int(layer)] for layer in found), f"{fix.source}:{fix.line}")
