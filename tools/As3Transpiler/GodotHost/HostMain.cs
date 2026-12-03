@@ -13,7 +13,7 @@ namespace As3Transpiler.GodotHost;
 // 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る。マップの表示範囲の段が 0 で
 // ない Tick は、広い絵の世界の層と画面の層の 2 枚を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
 // 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
-// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）。
+// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -51,8 +51,13 @@ public partial class HostMain : Control
     private Image _image = null!;
     private ImageTexture _texture = null!;
     private StageView _view = StageView.Fit(StageView.Width, StageView.Height);
-    // マップの表示範囲の今の段（plan 2026-12-03-wide-map-view §1.2・§1.3。起動のとき 0）。ゲームの側の Main.view_level と同じ値に保つ（SetViewLevel）。
+    // マップの表示範囲の段（plan 2026-12-03-wide-map-view §1.2・§1.3）: 好みの段（F9 で選んだ段。設定へ書く）と、今の段（好みの段を今の窓の
+    // 倍率で選べる段へ下げた物。ゲームの側の Main.view_level と同じ値に保つ: ApplyViewLevel）。
+    private int _preferredLevel;
     private int _viewLevel;
+    // ホストの設定（設計 §6「ホストの設定」）: 書く先（表示がヘッドレスのときは null で、読まない・書かない）と、窓のときの倍率。
+    private string? _settingsPath;
+    private int _windowScale = 2;
     private string _cursor = "";
     private RunState _state = RunState.Starting;
     private int _shutdownFramesLeft;
@@ -144,6 +149,18 @@ public partial class HostMain : Control
             + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
         var window = GetWindow();
+        // ホストの設定を戻す（窓の倍率 → 全画面 → fps の表示 → 好みの段。段をゲームへ送るのは 2 フレーム目: Step）。
+        if (DisplayServer.GetName() != "headless")
+        {
+            _settingsPath = ProjectSettings.GlobalizePath("user://host-settings.json");
+            var settings = HostSettings.Load(_settingsPath);
+            Log($"[起動] ホストの設定 {_settingsPath}（窓 {settings.WindowScale} 倍・{(settings.Fullscreen ? "全画面" : "窓")}・マップの表示範囲の段 "
+                + $"{settings.ViewLevel}・fps の表示 {(settings.ShowFps ? "あり" : "なし")}）");
+            ResizeWindow(settings.WindowScale);
+            if (settings.Fullscreen) window.Mode = Window.ModeEnum.ExclusiveFullscreen;
+            _fps.Visible = settings.ShowFps;
+            _preferredLevel = settings.ViewLevel;
+        }
         window.MouseEntered += () => _inputs.Presence(true);
         window.MouseExited += () => _inputs.Presence(false);
         window.FocusEntered += () => _inputs.Activation(true);
@@ -214,33 +231,53 @@ public partial class HostMain : Control
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
         _notice.Size = new Vector2(size.X - 16, 0);
         _fps.Position = origin;
-        // 窓の倍率が変わって（F10・Alt+Enter）今の段が選べなくなったら、選べる段へ下げる。
-        SetViewLevel(ViewRange.FallbackFor(_viewLevel, _view.Scale));
+        // 窓の倍率が変わると（F10・Alt+Enter）、選べる段が変わる。
+        ApplyViewLevel();
     }
 
-    // マップの表示範囲の段を変える: 変わったときだけ、段のキーを入力の列へ足す（次の RunFrame で Main.view_level が変わり、遊びの記録にも
-    // key の行で残る）。
-    private void SetViewLevel(int level)
+    // 今の段を決める: 好みの段を、今の窓の倍率で選べる段へ下げた物（好みの段は変えないので、窓の倍率が戻れば段も戻る）。変わったときだけ、
+    // 段のキーを入力の列へ足す（次の RunFrame で Main.view_level が変わり、遊びの記録にも key の行で残る）。キーのリスナーが付くのは最初の
+    // RunFrame の構築の中（Main.as:215）なので、足すのは 2 フレーム目から。それまでの段は、2 フレーム目の頭に 1 回送る（Step）。
+    private void ApplyViewLevel()
     {
+        int level = ViewRange.FallbackFor(_preferredLevel, _view.Scale);
         if (level == _viewLevel) return;
         _viewLevel = level;
-        _inputs.ViewLevel(level);
+        if (_host.Frame >= 2) _inputs.ViewLevel(level);
     }
 
-    // F10: 窓を次の整数倍にし、画面の使える範囲（タスクバーを除く）の中央へ置く。枠ごと収まる最大の次は 1 倍（HostKeys.NextScale）。
-    // 全画面の間は何もしない。
+    // F9: 今の窓の倍率で選べる次の段を、好みの段にする。
+    private void NextViewLevel()
+    {
+        _preferredLevel = ViewRange.NextSelectable(_viewLevel, _view.Scale);
+        ApplyViewLevel();
+    }
+
+    // 窓を整数倍の大きさにし、画面の使える範囲（タスクバーを除く）の中央へ置く。倍率は、枠ごと収まる最大までに切る。全画面の間は何もしない。
+    private void ResizeWindow(int scale)
+    {
+        var window = GetWindow();
+        if (window.Mode != Window.ModeEnum.Windowed) return;
+        var (usable, frame, frameOrigin) = WindowRoom(window);
+        _windowScale = Math.Min(scale, StageView.Fit(usable.Size.X - frame.X, usable.Size.Y - frame.Y).Scale);
+        var size = new Vector2I(StageView.Width * _windowScale, StageView.Height * _windowScale);
+        window.Size = size;
+        window.Position = usable.Position + (usable.Size - size - frame) / 2 + frameOrigin;
+    }
+
+    // F10: 窓を次の整数倍にする。枠ごと収まる最大の次は 1 倍（HostKeys.NextScale）。全画面の間は何もしない。
     private void NextWindowScale()
     {
         var window = GetWindow();
         if (window.Mode != Window.ModeEnum.Windowed) return;
-        var usable = DisplayServer.ScreenGetUsableRect(window.CurrentScreen);
-        var frame = window.GetSizeWithDecorations() - window.Size;
-        var frameOrigin = window.Position - window.GetPositionWithDecorations();
-        int scale = HostKeys.NextScale(_view.Scale, usable.Size.X - frame.X, usable.Size.Y - frame.Y);
-        var size = new Vector2I(StageView.Width * scale, StageView.Height * scale);
-        window.Size = size;
-        window.Position = usable.Position + (usable.Size - size - frame) / 2 + frameOrigin;
+        var (usable, frame, _) = WindowRoom(window);
+        ResizeWindow(HostKeys.NextScale(_windowScale, usable.Size.X - frame.X, usable.Size.Y - frame.Y));
     }
+
+    // 窓のある画面の使える範囲と、窓の枠の大きさ・枠の左上から中身の左上まで。
+    private static (Rect2I Usable, Vector2I Frame, Vector2I FrameOrigin) WindowRoom(Window window) =>
+        (DisplayServer.ScreenGetUsableRect(window.CurrentScreen), window.GetSizeWithDecorations() - window.Size,
+            window.Position - window.GetPositionWithDecorations());
 
     // Alt+Enter: 全画面と窓の切り替え。全画面は枠の無い ExclusiveFullscreen（画面の大きさがそのまま描ける大きさ。設計 §6「窓の拡大」）で、
     // 拡大と置き場は Layout が決める（窓へ戻ると Godot が前の大きさと位置へ戻す）。
@@ -248,6 +285,19 @@ public partial class HostMain : Control
     {
         var window = GetWindow();
         window.Mode = window.Mode == Window.ModeEnum.Windowed ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed;
+    }
+
+    // ホストの設定を書く（F9・F10・F11・Alt+Enter のたび。ヘッドレスでは書かない）。
+    private void SaveSettings()
+    {
+        if (_settingsPath is null) return;
+        new HostSettings
+        {
+            WindowScale = _windowScale,
+            Fullscreen = GetWindow().Mode != Window.ModeEnum.Windowed,
+            ViewLevel = _preferredLevel,
+            ShowFps = _fps.Visible,
+        }.Save(_settingsPath);
     }
 
     // ホストのキー（F9・F10・F11・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ。ほかの入力は届いた順に溜め（InputQueue）、
@@ -258,10 +308,11 @@ public partial class HostMain : Control
         if (@event is InputEventKey hostKey)
         {
             var taken = _hostKeys.Key(hostKey.Keycode.ToString(), hostKey.Pressed, hostKey.Echo, hostKey.AltPressed);
-            if (taken == HostKey.NextViewRange) SetViewLevel(ViewRange.NextSelectable(_viewLevel, _view.Scale));
+            if (taken == HostKey.NextViewRange) NextViewLevel();
             if (taken == HostKey.NextScale) NextWindowScale();
             if (taken == HostKey.ToggleFps) _fps.Visible = !_fps.Visible;
             if (taken == HostKey.ToggleFullscreen) ToggleFullscreen();
+            if (taken is not (HostKey.Pass or HostKey.Taken)) SaveSettings();
             if (taken != HostKey.Pass) return;
         }
         if (_state != RunState.Running) return;
@@ -303,6 +354,8 @@ public partial class HostMain : Control
     private void Step()
     {
         int frame = _host.Frame + 1;
+        // 2 フレーム目の頭に、今の段をゲームへ送る（起動のときに戻した段と、最初のフレームまでの F9。ApplyViewLevel の注）。
+        if (frame == 2 && _viewLevel != 0) _inputs.ViewLevel(_viewLevel);
         try
         {
             var inputs = _inputs.Take();

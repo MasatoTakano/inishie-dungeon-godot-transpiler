@@ -773,6 +773,36 @@ public sealed class GodotHostLogicTests
         Assert.Equal(2, reads);
     }
 
+    // ---- ホストの設定（HostSettings。設計 §6「ホストの設定」）
+
+    [Fact]
+    public void ホストの設定は無ければ既定で書いた値を読み戻す()
+    {
+        string path = Path.Combine(TempDirectory(), "host-settings.json");   // 無いディレクトリ
+        Assert.Equal(new HostSettings { WindowScale = 2, Fullscreen = false, ViewLevel = 0, ShowFps = false }, HostSettings.Load(path));
+        var settings = new HostSettings { WindowScale = 3, Fullscreen = true, ViewLevel = 2, ShowFps = true };
+        settings.Save(path);
+        Assert.Equal(settings, HostSettings.Load(path));
+        // 書き直すと前の値が残らない。
+        new HostSettings { WindowScale = 1 }.Save(path);
+        Assert.Equal(new HostSettings { WindowScale = 1 }, HostSettings.Load(path));
+    }
+
+    // 手で書き換えたファイルの範囲の外の値: 窓の倍率は 1 以上、段は 0〜3 へ寄せる。書いていない項目は既定。
+    [Theory]
+    [InlineData("""{"WindowScale":0,"ViewLevel":9}""", 1, 3)]
+    [InlineData("""{"WindowScale":-2,"ViewLevel":-1}""", 1, 0)]
+    [InlineData("""{"ViewLevel":3}""", 2, 3)]
+    [InlineData("""{}""", 2, 0)]
+    public void ホストの設定は範囲の外の値を寄せ書いていない項目は既定にする(string json, int windowScale, int viewLevel)
+    {
+        string directory = TempDirectory();
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, "host-settings.json");
+        File.WriteAllText(path, json);
+        Assert.Equal(new HostSettings { WindowScale = windowScale, ViewLevel = viewLevel }, HostSettings.Load(path));
+    }
+
     // ---- 遊びの記録（PlayRecord。plan「実機プレイで B10 まで」§3）
 
     private static string TempDirectory() => Path.Combine(Path.GetTempPath(), "opencode", "as3t-record-" + Guid.NewGuid().ToString("N"));
