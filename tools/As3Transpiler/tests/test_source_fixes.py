@@ -4,8 +4,8 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 7 件の intent（BGM・初期化の後の
-  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件）を持つこと。
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 22 件の intent（BGM・初期化の後の
+  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
@@ -201,11 +201,15 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと7件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと22件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
-                          ("AccessClass.as", 1184, 1185), ("Main.as", 81, 81), ("Main.as", 458, 458)],
+                          ("AccessClass.as", 1184, 1185), ("Main.as", 81, 81), ("Main.as", 458, 458),
+                          ("PlayScreen.as", 211, 211), ("PlayScreen.as", 1327, 1328), ("PlayScreen.as", 1355, 1355), ("PlayScreen.as", 1357, 1357),
+                          ("PlayScreen.as", 1468, 1468), ("PlayScreen.as", 1494, 1494), ("PlayScreen.as", 1846, 1846), ("PlayScreen.as", 2315, 2315),
+                          ("PlayScreen.as", 6202, 6202), ("PlayScreen.as", 6208, 6208), ("PlayScreen.as", 6236, 6236), ("PlayScreen.as", 6294, 6294),
+                          ("PlayerChara.as", 149, 149), ("ThrowItem.as", 87, 88), ("ThrowItem.as", 92, 93)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -250,6 +254,23 @@ class SourceFixTests(unittest.TestCase):
             self.assertEqual(original[:len(original) - len(original.lstrip())] + level.after[0], line("Main.as", number).rstrip("\r"))
             self.assertIn(original.strip(), level.after[0])
             self.assertIn("view_level", level.after[0])
+        # マウスの切り替えの意図差分（同 plan の W4・§1.4）: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の変数に効く文は段の関門
+        # （view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言）は、原作の文が行の中にそのまま残る。
+        mouse = [f for f in fixes if f.kind == "intent" and f.source in ("PlayScreen.as", "PlayerChara.as", "ThrowItem.as")]
+        self.assertEqual(15, len(mouse))
+        for fix in mouse:
+            source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")
+            for offset, after in enumerate(fix.after):
+                original = source[fix.line - 1 + offset].rstrip("\r")
+                self.assertEqual(original[:len(original) - len(original.lstrip())] + after, line(fix.source, fix.line + offset).rstrip("\r"))
+                if (fix.source, fix.line) != ("PlayScreen.as", 211):
+                    self.assertIn("view_level != 0", after, f"{fix.source}:{fix.line + offset}")
+                if fix.source == "PlayScreen.as" and fix.line not in (1327, 1355, 1357):
+                    self.assertIn(original.strip(), after, f"{fix.source}:{fix.line + offset}")
+            self.assertIn("plan 2026-12-03-wide-map-view の W4", fix.basis)
+        declared = next(f for f in mouse if (f.source, f.line) == ("PlayScreen.as", 211)).after[0]
+        for name in ("ui_mx", "ui_my", "fm_x", "fm_y", "pc_ui_x", "pc_ui_y", "function viewMouse(p:int, f:int, half:int) : int"):
+            self.assertIn(name, declared)
         # 差分の無いファイルと、当てたファイルの行の数は変わらない。
         self.assertEqual((ORIGINALS / "TitleScreen.as").read_bytes(), (output / "TitleScreen.as").read_bytes())
         for name in {f.source for f in fixes}:

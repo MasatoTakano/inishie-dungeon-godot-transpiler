@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using As3Transpiler.Host;
 using As3Transpiler.Runtime;
 using As3Transpiler.Translation;
 using Xunit;
@@ -12,13 +13,15 @@ namespace As3Transpiler.Tests;
 // 期待値は、一覧の根拠の p-code の命令から手で計算した値。FFDec の文のままなら違う値になる（段1 plan §6 の Task 5 の未決 6 の影響の表。
 // 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
-// 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
+// 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
+// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests
+// （当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -786,6 +789,192 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- マップの表示範囲のマウスの切り替え（PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93 の intent。plan §1.4） ----
+        // 呼ばれた時の PlayScreen のマウスと PC の写しを控える係（deadEffect・soulView の代わり）。
+        ["MouseSpy.as"] = """
+            package
+            {
+               public class MouseSpy
+               {
+                  public var owner:*;
+                  public var seen:Array;
+
+                  public function MouseSpy(param1:*)
+                  {
+                     this.owner = param1;
+                     this.seen = [];
+                  }
+
+                  public function moveAction() : Boolean
+                  {
+                     this.seen.push(this.owner.mouse_x,this.owner.mouse_y,this.owner.myPC.mouse_x,this.owner.myPC.mouse_y);
+                     return true;
+                  }
+               }
+            }
+            """,
+        // スロットの矩形の代わり（slotOverCheck とドラッグの離しが読む xx・yy・rect_width・rect_height・slot_no）。
+        ["SlotRectProbe.as"] = """
+            package
+            {
+               public class SlotRectProbe
+               {
+                  public var xx:int;
+                  public var yy:int;
+                  public var rect_width:int = 30;
+                  public var rect_height:int = 30;
+                  public var slot_no:int;
+
+                  public function SlotRectProbe(param1:int, param2:int, param3:int)
+                  {
+                     this.xx = param1;
+                     this.yy = param2;
+                     this.slot_no = param3;
+                  }
+               }
+            }
+            """,
+        // PlayScreen の代わり: 当てた宣言の行（:211。足した変数と viewMouse を含む）〜 :217（mouse_y・field_x・field_y）と、当てた行
+        // （:1327-1328・:1355-1358・:1468・:1494・:1846・:2315）と、当てた slotOverCheck。HUD のスロットは 4 つ（272 + 32i, 320）、床の枠は
+        // (100, 100)、雇用窓の枠は (40, 200)、袋の枠は (400, 60)。どれも 30×30。
+        ["ViewMouseProbe.as"] = $$"""
+            package
+            {
+               import flash.geom.Rectangle;
+
+               public class ViewMouseProbe
+               {
+                  public var Main:*;
+                  public var myPC:*;
+                  public var mx:int;
+                  public var my:int;
+                  public var slot_num:int = 4;
+                  public var myItemSlots:Array;
+                  public var mySelectItemSlot:*;
+                  public var partyWindow:*;
+                  public var myInventory:*;
+                  public var dragItem:*;
+                  public var deadEffect:MouseSpy;
+                  public var soulView:MouseSpy;
+            {{Lines("PlayScreen.as", 211, 217)}}
+
+                  public function ViewMouseProbe(param1:int)
+                  {
+                     var i:int = 0;
+                     this.Main = new Object();
+                     this.Main.view_level = param1;
+                     this.myPC = new Object();
+                     this.myPC.mouse_x = 0;
+                     this.myPC.mouse_y = 0;
+                     this.myPC.die_flag = false;
+                     this.myItemSlots = [];
+                     while(i < 4)
+                     {
+                        this.myItemSlots.push(new SlotRectProbe(272 + i * 32,320,i));
+                        i++;
+                     }
+                     this.mySelectItemSlot = new SlotRectProbe(100,100,9);
+                     this.partyWindow = new Object();
+                     this.partyWindow.hireWindow = new Object();
+                     this.partyWindow.hireWindow.move_mode = 2;
+                     this.partyWindow.hireWindow.myItemSlots = [new SlotRectProbe(40,200,0)];
+                     this.myInventory = new Object();
+                     this.myInventory.open_flag = true;
+                     this.myInventory.myItemSlots = [new SlotRectProbe(400,60,10)];
+                     this.deadEffect = new MouseSpy(this);
+                     this.soulView = new MouseSpy(this);
+                  }
+
+                  public function aim() : void
+                  {
+            {{Lines("PlayScreen.as", 1327, 1328)}}
+                  }
+
+                  public function dragRange() : Array
+                  {
+                     var n:* = this.dragItem;
+                     var rx:int = 0;
+                     var ry:int = 0;
+            {{Lines("PlayScreen.as", 1355, 1358)}}
+                     return [rx,ry];
+                  }
+
+                  public function worldHead() : void
+                  {
+                     var myrect:Rectangle = null;
+            {{Lines("PlayScreen.as", 1468, 1468)}}
+                  }
+
+                  public function dead() : void
+                  {
+            {{Lines("PlayScreen.as", 1494, 1494)}}
+                  }
+
+                  public function uiHead() : Boolean
+                  {
+            {{Lines("PlayScreen.as", 1846, 1846)}}
+                     {
+                        return true;
+                     }
+                     return false;
+                  }
+
+                  public function soul() : void
+                  {
+            {{Lines("PlayScreen.as", 2315, 2315)}}
+                  }
+
+            {{Function("PlayScreen.as", "public function slotOverCheck(")}}
+               }
+            }
+            """,
+        // PlayerChara の代わり: 当てたクリックの攻撃の画面内の関門（:149 の if の行）。
+        ["GateProbe.as"] = $$"""
+            package
+            {
+               public class GateProbe
+               {
+                  public var mouse_x:int;
+                  public var mouse_y:int;
+                  public var myparent:*;
+
+                  public function GateProbe(param1:*)
+                  {
+                     this.myparent = param1;
+                  }
+
+                  public function gate() : Boolean
+                  {
+            {{Lines("PlayerChara.as", 149, 149)}}
+                     {
+                        return true;
+                     }
+                     return false;
+                  }
+               }
+            }
+            """,
+        // ThrowItem の代わり: 当てた構築の照準の行（:87-88 の向きの元・:92-93 の狙いの升）。
+        ["ThrowProbe.as"] = $$"""
+            package
+            {
+               public class ThrowProbe
+               {
+                  public var mtx:int;
+                  public var mty:int;
+                  public var aimed:Array;
+
+                  public function aim(param1:*) : void
+                  {
+                     var _loc6_:int = 0;
+                     var _loc7_:int = 0;
+            {{Lines("ThrowItem.as", 87, 88)}}
+            {{Lines("ThrowItem.as", 92, 93)}}
+                     this.aimed = [_loc6_,_loc7_];
+                  }
+               }
+            }
+            """,
         // ---- アカウントの疑似サーバ（AccessClass.as:368・:396-397・:1184-1185 の intent） ----
         // Main の代わり: 保存（mso）・言語・タイトルの窓・accessEnd と accessError の記録。first の regularflag は Main.as:790-797 の読み方。
         ["AccountMainProbe.as"] = """
@@ -1179,6 +1368,224 @@ public sealed class SourceFixTests
         KeyDown(probe, 40);
         KeyDown(probe, 18);
         Assert.Equal((0d, 1d, 2d), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "view_level"), AsOps.Get(probe, "num_key")));
+    }
+
+    // ---- マップの表示範囲のマウスの切り替え（intent PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。plan 2026-12-03-wide-map-view §1.4） ----
+    // 期待値は Host の式（ViewRange.FieldMouse。表示と同じ式であることの確かめ）と、手で計算した値。
+
+    // 段 level の PlayScreen の代わり。カメラ (240, 120)・マウス (200, 100) で :1327-1328 を通した後（ui_m = (200, 100)。段 3 の fm は
+    // 表示の左上 (0, 0) + (400, 200) − (240, 120) = (160, 80)）。
+    private static object ViewMouse(int level)
+    {
+        var probe = New("ViewMouseProbe", level);
+        Put(probe, ("field_x", 240), ("field_y", 120), ("mouse_x", 200), ("mouse_y", 100));
+        AsOps.Call(probe, "aim");
+        return probe;
+    }
+
+    private static void Put(object target, params (string Name, object? Value)[] values)
+    {
+        foreach (var (name, value) in values) AsOps.Set(target, name, value);
+    }
+
+    private static (object?, object?) Pair(object? target, string x, string y) => (AsOps.Get(target, x), AsOps.Get(target, y));
+
+    [Fact]
+    public void viewMouseはHostのFieldMouseと同じ値を返す()
+    {
+        // plan §1.2 の式: 段 0 は p、ほかは 表示の左上（マップの端で止める）+ int(p × num / den) − f。x は half 240、y は 180。
+        // カメラは原作の止めの中（x は 0..816、y は 0..936: PlayScreen.as:1828-1843）。マウスは窓の外（負・480 以上）も含める。
+        var cameras = new[] { (0, 0), (1, 1), (100, 100), (240, 120), (500, 700), (815, 935), (816, 936), (0, 936), (816, 0) };
+        foreach (int level in new[] { 0, 1, 2, 3 })
+        {
+            var probe = New("ViewMouseProbe", level);
+            foreach (var (fx, fy) in cameras)
+                foreach (int p in new[] { -50, -3, -1, 0, 1, 2, 7, 239, 240, 359, 360, 479, 480, 600 })
+                {
+                    var expected = ViewRange.FieldMouse(p, p, fx, fy, level);
+                    Assert.Equal((double)expected.X, AsOps.Call(probe, "viewMouse", p, fx, 240));
+                    Assert.Equal((double)expected.Y, AsOps.Call(probe, "viewMouse", p, fy, 180));
+                }
+        }
+    }
+
+    [Fact]
+    public void マウスの升は段0では元の式で段3ではマップ用のマウスで決まる()
+    {
+        // :1327-1328。段 0: mx = (200 + 240) / 24 = 18、my = (100 + 120) / 24 = 9。ui_m と fm はどちらもマウスの値。
+        var plain = ViewMouse(0);
+        Assert.Equal((18d, 9d), Pair(plain, "mx", "my"));
+        Assert.Equal((200d, 100d), Pair(plain, "ui_mx", "ui_my"));
+        Assert.Equal((200d, 100d), Pair(plain, "fm_x", "fm_y"));
+        // 段 3: fm = (160, 80)（Host の式）。mx = (160 + 240) / 24 = 16、my = (80 + 120) / 24 = 8。mouse_x・mouse_y はそのまま。
+        var wide = ViewMouse(3);
+        Assert.Equal((160, 80), ViewRange.FieldMouse(200, 100, 240, 120, 3));
+        Assert.Equal((160d, 80d), Pair(wide, "fm_x", "fm_y"));
+        Assert.Equal((200d, 100d), Pair(wide, "ui_mx", "ui_my"));
+        Assert.Equal((16d, 8d), Pair(wide, "mx", "my"));
+        Assert.Equal((200d, 100d), Pair(wide, "mouse_x", "mouse_y"));
+    }
+
+    [Fact]
+    public void ドラッグの離しの範囲は段3の床の枠だけマップ用のマウスで測る()
+    {
+        // :1355-1358。枠の中心は (xx + 15, yy + 15)。床の枠 (100, 100): 段 0 は |200 − 115|・|100 − 115|、段 3 は fm (160, 80) から。
+        // 袋の枠 (400, 60) は段 3 でも mouse_x・mouse_y（UI 用）から。
+        var plain = ViewMouse(0);
+        Put(plain, ("dragItem", AsOps.Get(plain, "mySelectItemSlot")));
+        Assert.Equal(new object?[] { 85d, 15d }, GeneratorCorpus.Elements(AsOps.Call(plain, "dragRange")));
+        var wide = ViewMouse(3);
+        Put(wide, ("dragItem", AsOps.Get(wide, "mySelectItemSlot")));
+        Assert.Equal(new object?[] { 45d, 35d }, GeneratorCorpus.Elements(AsOps.Call(wide, "dragRange")));
+        Put(wide, ("dragItem", GeneratorCorpus.Elements(Path3(wide, "myInventory", "myItemSlots"))[0]));
+        Assert.Equal(new object?[] { 215d, 25d }, GeneratorCorpus.Elements(AsOps.Call(wide, "dragRange")));
+    }
+
+    [Fact]
+    public void 段0では区間の頭と死亡画面の行が原作の変数を変えない()
+    {
+        // 段 0 では、足した変数（pc_ui）への代入だけが動く。mouse_x・mouse_y・PC の写しは、どの行を通っても元の値のまま。
+        var probe = ViewMouse(0);
+        Put(probe, ("pc_ui_x", 10), ("pc_ui_y", 20), ("ui_mx", 301), ("ui_my", 302), ("fm_x", 401), ("fm_y", 402));
+        Put(AsOps.Get(probe, "myPC")!, ("mouse_x", 7), ("mouse_y", 8));
+        AsOps.Call(probe, "worldHead");
+        AsOps.Call(probe, "dead");
+        AsOps.Call(probe, "soul");
+        Assert.Equal(true, AsOps.Call(probe, "uiHead"));
+        Assert.Equal((200d, 100d), Pair(probe, "mouse_x", "mouse_y"));
+        Assert.Equal((7d, 8d), Pair(AsOps.Get(probe, "myPC"), "mouse_x", "mouse_y"));
+        Assert.Equal(new object?[] { 200d, 100d, 7d, 8d }, GeneratorCorpus.Elements(Path3(probe, "deadEffect", "seen")));
+        Assert.Equal(new object?[] { 200d, 100d, 7d, 8d }, GeneratorCorpus.Elements(Path3(probe, "soulView", "seen")));
+        // UI の区間の頭は、段によらず pc_ui へ ui_m を入れる。
+        Assert.Equal((301d, 302d), Pair(probe, "pc_ui_x", "pc_ui_y"));
+    }
+
+    [Fact]
+    public void 段3では世界の区間の頭でマップ用にしUIの区間の頭でUI用へ戻す()
+    {
+        var probe = ViewMouse(3);
+        Put(probe, ("pc_ui_x", 10), ("pc_ui_y", 20));
+        Put(AsOps.Get(probe, "myPC")!, ("mouse_x", 7), ("mouse_y", 8));
+        // :1468 世界の区間の頭: mouse_x・mouse_y = fm (160, 80)。PC の写し = viewMouse(pc_ui)（前のフレームの UI 用を今のカメラで）。
+        AsOps.Call(probe, "worldHead");
+        var copy = ViewRange.FieldMouse(10, 20, 240, 120, 3);
+        Assert.Equal((-220, -80), copy);
+        Assert.Equal((160d, 80d), Pair(probe, "mouse_x", "mouse_y"));
+        Assert.Equal(((double)copy.X, (double)copy.Y), Pair(AsOps.Get(probe, "myPC"), "mouse_x", "mouse_y"));
+        // :1494 死亡画面（OK のボタンは画面の位置）: PC の写しを UI 用にしてから呼ぶ。mouse_x・mouse_y はマップ用のまま（続く金貨・魂が読む）。
+        AsOps.Call(probe, "dead");
+        Assert.Equal(new object?[] { 160d, 80d, 200d, 100d }, GeneratorCorpus.Elements(Path3(probe, "deadEffect", "seen")));
+        // :2315 deadAction の soulView（画面の位置）: mouse_x・mouse_y を UI 用にしてから呼ぶ。
+        AsOps.Call(probe, "soul");
+        Assert.Equal(new object?[] { 200d, 100d, 200d, 100d }, GeneratorCorpus.Elements(Path3(probe, "soulView", "seen")));
+        // :1846 UI の区間の頭: mouse_x・mouse_y と PC の写しを UI 用へ。pc_ui = ui_m。
+        var next = ViewMouse(3);
+        AsOps.Call(next, "worldHead");
+        Assert.Equal(true, AsOps.Call(next, "uiHead"));
+        Assert.Equal((200d, 100d), Pair(next, "mouse_x", "mouse_y"));
+        Assert.Equal((200d, 100d), Pair(AsOps.Get(next, "myPC"), "mouse_x", "mouse_y"));
+        Assert.Equal((200d, 100d), Pair(next, "pc_ui_x", "pc_ui_y"));
+    }
+
+    // slotOverCheck を呼び、当たった枠の slot_no（無ければ null）を返す。呼ぶ前の mouse_x・mouse_y が終わりに戻っていることも見る。
+    private static object? SlotOver(object probe, (int X, int Y) mouse, (int X, int Y) ui, (int X, int Y) field)
+    {
+        Put(probe, ("mouse_x", mouse.X), ("mouse_y", mouse.Y), ("ui_mx", ui.X), ("ui_my", ui.Y), ("fm_x", field.X), ("fm_y", field.Y));
+        var hit = AsOps.Call(probe, "slotOverCheck");
+        Assert.Equal(((double)mouse.X, (double)mouse.Y), Pair(probe, "mouse_x", "mouse_y"));
+        return hit is null ? null : AsOps.Get(hit, "slot_no");
+    }
+
+    [Fact]
+    public void slotOverCheckは段0ではmouse_xだけを読む()
+    {
+        // 当たり: HUD の 0 番 (280, 330)・床の枠 (110, 110)・雇用窓の枠 (50, 210)・袋の枠 (410, 70)・どこでもない (5, 5)。
+        // ui_m・fm にほかの枠の位置を入れても、段 0 では読まない。
+        var probe = New("ViewMouseProbe", 0);
+        Assert.Equal(0d, SlotOver(probe, (280, 330), (110, 110), (410, 70)));
+        Assert.Equal(2d, SlotOver(probe, (344, 330), (110, 110), (410, 70)));
+        Assert.Equal(9d, SlotOver(probe, (110, 110), (280, 330), (410, 70)));
+        Assert.Equal(10d, SlotOver(probe, (410, 70), (280, 330), (110, 110)));
+        Assert.Null(SlotOver(probe, (5, 5), (280, 330), (110, 110)));
+        // 雇用窓の枠（slot_no 0）は HUD の 0 番と別の物。
+        Assert.Same(GeneratorCorpus.Elements(Path3(probe, "partyWindow", "hireWindow", "myItemSlots"))[0], Hit(probe, (50, 210), (5, 5), (5, 5)));
+    }
+
+    private static object? Hit(object probe, (int X, int Y) mouse, (int X, int Y) ui, (int X, int Y) field)
+    {
+        Put(probe, ("mouse_x", mouse.X), ("mouse_y", mouse.Y), ("ui_mx", ui.X), ("ui_my", ui.Y), ("fm_x", field.X), ("fm_y", field.Y));
+        return AsOps.Call(probe, "slotOverCheck");
+    }
+
+    [Fact]
+    public void slotOverCheckは段3でHUDと雇用窓と袋をUI用で床の枠をマップ用で判定し終わりにマウスを戻す()
+    {
+        var probe = New("ViewMouseProbe", 3);
+        var hire = GeneratorCorpus.Elements(Path3(probe, "partyWindow", "hireWindow", "myItemSlots"))[0]!;
+        var nowhere = (5, 5);
+        // 呼ぶ前の mouse_x・mouse_y（世界の区間ではマップ用）は読まない: HUD の 0 番の上にあっても当たらない。
+        Assert.Null(SlotOver(probe, (280, 330), nowhere, nowhere));
+        // 添字 0〜8（HUD）は ui_m。fm が HUD の上にあっても当たらない。
+        Assert.Equal(0d, SlotOver(probe, nowhere, (280, 330), nowhere));
+        Assert.Equal(3d, SlotOver(probe, nowhere, (376, 330), nowhere));
+        Assert.Null(SlotOver(probe, nowhere, nowhere, (280, 330)));
+        // 添字 9（床の枠）は fm。ui_m が床の枠の位置にあっても当たらない。
+        Assert.Equal(9d, SlotOver(probe, nowhere, nowhere, (110, 110)));
+        Assert.Null(SlotOver(probe, nowhere, (110, 110), nowhere));
+        // 雇用窓と袋は ui_m。
+        Assert.Same(hire, Hit(probe, nowhere, (50, 210), nowhere));
+        Assert.Null(SlotOver(probe, nowhere, nowhere, (50, 210)));
+        Assert.Equal(10d, SlotOver(probe, nowhere, (410, 70), nowhere));
+        Assert.Null(SlotOver(probe, nowhere, nowhere, (410, 70)));
+        // 床の枠に当たって添字 9 で抜けた後も、雇用窓の判定は ui_m: 雇用窓の枠を床の枠と同じ位置にしても、fm では雇用窓に当たらず、
+        // ui_m では床の枠に当たらない。
+        Put(hire, ("xx", 100), ("yy", 100));
+        Assert.Same(AsOps.Get(probe, "mySelectItemSlot"), Hit(probe, nowhere, nowhere, (110, 110)));
+        Assert.Same(hire, Hit(probe, nowhere, (110, 110), nowhere));
+        Assert.Equal((5d, 5d), Pair(probe, "mouse_x", "mouse_y"));
+    }
+
+    [Fact]
+    public void クリックの攻撃の画面内の関門は段0ではPCの写しで段3ではUI用のマウスで判定する()
+    {
+        // PlayerChara.as:149（0 < x < 480・0 < y < 360）。段 0 は PC の写し（this.mouse_x）だけ。
+        var plain = New("GateProbe", New("ViewMouseProbe", 0));
+        Put(AsOps.Get(plain, "myparent")!, ("ui_mx", 0), ("ui_my", 0));
+        Put(plain, ("mouse_x", 10), ("mouse_y", 10));
+        Assert.Equal(true, AsOps.Call(plain, "gate"));
+        Put(plain, ("mouse_x", 480), ("mouse_y", 10));
+        Assert.Equal(false, AsOps.Call(plain, "gate"));
+        // 段 3: PC の写しはマップ用（広げた所は 480×360 の外）。関門は UI 用（窓の中か）で判定する。
+        var wide = New("GateProbe", New("ViewMouseProbe", 3));
+        Put(wide, ("mouse_x", 700), ("mouse_y", -100));
+        Put(AsOps.Get(wide, "myparent")!, ("ui_mx", 479), ("ui_my", 1));
+        Assert.Equal(true, AsOps.Call(wide, "gate"));
+        Put(wide, ("mouse_x", 100), ("mouse_y", 100));
+        foreach (var (x, y) in new[] { (0, 100), (480, 100), (100, 0), (100, 360) })
+        {
+            Put(AsOps.Get(wide, "myparent")!, ("ui_mx", x), ("ui_my", y));
+            Assert.Equal(false, AsOps.Call(wide, "gate"));
+        }
+    }
+
+    [Fact]
+    public void 投げの照準は段0ではPCの写しで段3ではマップ用のマウスから決まる()
+    {
+        // ThrowItem.as:87-88（向きの元 = 値 − 12）・:92-93（狙いの升 = (値 + カメラ) / 24）。カメラ (240, 120)。
+        var plain = ViewMouse(0);
+        Put(AsOps.Get(plain, "myPC")!, ("mouse_x", 60), ("mouse_y", 30));
+        Put(plain, ("fm_x", 401), ("fm_y", 402));
+        var before = New("ThrowProbe");
+        AsOps.Call(before, "aim", plain);
+        Assert.Equal(new object?[] { 48d, 18d }, GeneratorCorpus.Elements(AsOps.Get(before, "aimed")));
+        Assert.Equal((12d, 6d), Pair(before, "mtx", "mty"));
+        // 段 3: fm (160, 80)。向きの元 (148, 68)、升 ((160 + 240) / 24, (80 + 120) / 24) = (16, 8)。
+        var wide = ViewMouse(3);
+        Put(AsOps.Get(wide, "myPC")!, ("mouse_x", 60), ("mouse_y", 30));
+        var after = New("ThrowProbe");
+        AsOps.Call(after, "aim", wide);
+        Assert.Equal(new object?[] { 148d, 68d }, GeneratorCorpus.Elements(AsOps.Get(after, "aimed")));
+        Assert.Equal((16d, 8d), Pair(after, "mtx", "mty"));
     }
 
     // ---- アカウントの疑似サーバ（intent AccessClass.as:368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 §4 の Task 5 の表） ----

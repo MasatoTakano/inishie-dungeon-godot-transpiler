@@ -194,3 +194,91 @@ intent Main.as:458
 根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: KeyDownFunc は keyCode が 240〜243 のとき view_level = keyCode − 240 にする（行の頭へ文を足す。続く原作の文と、ほかのキーの動きは変えない）
 - if(param1.altKey || _loc2_ == 18)
 + if(_loc2_ >= 240 && _loc2_ <= 243) { this.view_level = _loc2_ - 240; } if(param1.altKey || _loc2_ == 18)
+
+# マウスの切り替えの意図差分（plan docs/superpowers/plans/2026-12-03-wide-map-view.md の W4・§1.4。Task 2）。原作の PlayScreen.mouse_x・mouse_y
+# （:1289-1290。リプレイの再生は :1325 で上書き）と PC の写し（PlayerChara.as:62-63）は、UI の当たり（画面の固定の位置）とマップ上の位置
+# （+ field_x か、xx − field_x と比べる）の両方に使う。広げた表示（Main.view_level != 0）では 2 つがずれるので、mainFunc の区間ごとに値を
+# 切り替える: 入力の区間（:1289〜:1467）は UI 用、世界の区間（:1468〜:1845）はマップ用、UI の区間（:1846〜）は UI 用。
+# 足す変数（PlayScreen）: ui_mx・ui_my（そのフレームの UI 用）、fm_x・fm_y（そのフレームのマップ用）、pc_ui_x・pc_ui_y（PC の写しが表す
+# UI 用の値）、keep_mx・keep_my（slotOverCheck の控え）。原作の変数（mouse_x・mouse_y・PC の写し・mx・my）と原作の式に効く文は、どれも
+# view_level != 0 の関門の中（段 0 では原作の文だけが動く）。足した変数への代入は段によらない。読み手の仕分けと根拠の行は plan §5 の Task 2。
+intent PlayScreen.as:211
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 宣言の行へ、足す変数と、マップ用のマウスの式 viewMouse（plan §1.2。Host/ViewRange.cs の FieldMouse の 1 軸分と同じ値: 段 0 は p、ほかは 表示の左上〔カメラの中心へ合わせ、マップ 1296 の中に止める〕+ int(p × num / den) − f。half は x が 240、y が 180）を同じ行に足す（行の数は変えない）
+- public var mouse_x:int;
++ public var mouse_x:int; public var ui_mx:int; public var ui_my:int; public var fm_x:int; public var fm_y:int; public var pc_ui_x:int; public var pc_ui_y:int; public var keep_mx:int; public var keep_my:int; public function viewMouse(p:int, f:int, half:int) : int { var lv:int = this.Main.view_level; if(lv == 0) { return p; } var num:int = lv == 1 ? 4 : (lv == 2 ? 3 : 2); var den:int = lv == 1 ? 3 : (lv == 2 ? 2 : 1); var w:int = half * 2 * num / den; var l:int = f + half - w / 2; if(l < 0) { l = 0; } else if(l > 1296 - w) { l = 1296 - w; } return l + int(p * num / den) - f; }
+
+intent PlayScreen.as:1327
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: リプレイの上書き（:1325）の後で、ui_m へその時の mouse_x・mouse_y を、fm へ viewMouse の値を入れる（段によらず）。マウスの升 mx・my（読むのは DropItem.as:203-204・TownPotal.as:104-105 のマップの升）は、段が 0 でなければ fm で計算する
+- this.mx = (this.mouse_x + this.field_x) / 24;
+- this.my = (this.mouse_y + this.field_y) / 24;
++ this.ui_mx = this.mouse_x; this.ui_my = this.mouse_y; this.fm_x = this.viewMouse(this.ui_mx,this.field_x,240); this.fm_y = this.viewMouse(this.ui_my,this.field_y,180); this.mx = ((this.Main.view_level != 0 ? this.fm_x : this.mouse_x) + this.field_x) / 24;
++ this.my = ((this.Main.view_level != 0 ? this.fm_y : this.mouse_y) + this.field_y) / 24;
+
+intent PlayScreen.as:1355
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: ドラッグの離しの範囲（枠の中心からの距離）は、床の枠（slot_no 9。xx・yy は LocateItemSlot.as:139-146 の マップの位置 − field）で段が 0 でなければ fm から測る。袋の枠（slot_no > 9）は UI 用のまま
+- rx = this.mouse_x - (n.xx + n.rect_width / 2);
++ rx = (this.Main.view_level != 0 && n.slot_no == 9 ? this.fm_x : this.mouse_x) - (n.xx + n.rect_width / 2);
+
+intent PlayScreen.as:1357
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: :1355 と同じ（y）
+- ry = this.mouse_y - (n.yy + n.rect_height / 2);
++ ry = (this.Main.view_level != 0 && n.slot_no == 9 ? this.fm_y : this.mouse_y) - (n.yy + n.rect_height / 2);
+
+intent PlayScreen.as:1468
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 世界の区間の頭。段が 0 でなければ mouse_x・mouse_y を fm に、PC の写しを viewMouse(pc_ui)（前のフレームの UI 用を今のカメラで。:1643 の PlayerChara.as:62-63 までの読み手〔敵の overCheck・床の枠〕が読む）にする
+- myrect = new Rectangle(this.field_x,this.field_y,480,360);
++ if(this.Main.view_level != 0) { this.mouse_x = this.fm_x; this.mouse_y = this.fm_y; this.myPC.mouse_x = this.viewMouse(this.pc_ui_x,this.field_x,240); this.myPC.mouse_y = this.viewMouse(this.pc_ui_y,this.field_y,180); } myrect = new Rectangle(this.field_x,this.field_y,480,360);
+
+intent PlayScreen.as:1494
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 死亡画面の OK（DeadEffect.as:89-93 の SelectText。画面の位置。PC の die_flag が偽なら PC の写しを読む: SelectText.as:44-47）の前で、段が 0 でなければ PC の写しを ui_m にする（この後は :1497 で抜ける）
+- this.deadEffect.moveAction();
++ if(this.Main.view_level != 0) { this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; } this.deadEffect.moveAction();
+
+intent PlayScreen.as:1846
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: UI の区間の頭。段が 0 でなければ mouse_x・mouse_y と PC の写しを ui_m へ戻す。pc_ui へ ui_m を入れる（段によらず）
+- if(!this.myPC.die_flag)
++ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; this.myPC.mouse_x = this.ui_mx; this.myPC.mouse_y = this.ui_my; } this.pc_ui_x = this.ui_mx; this.pc_ui_y = this.ui_my; if(!this.myPC.die_flag)
+
+intent PlayScreen.as:2315
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: deadAction（:1495 から。世界の区間）の金貨・魂（:2306。マップ用）の後、soulView（SoulView.as:49-50）と再生のカーソル（RePlay.as:299-303）の前で、段が 0 でなければ mouse_x・mouse_y を ui_m にする
+- this.soulView.moveAction();
++ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; } this.soulView.moveAction();
+
+intent PlayScreen.as:6202
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: slotOverCheck（呼び手は :1348〔入力の区間〕と、世界の区間の敵の overCheck〔Chara.as:4751 ほか〕・ThrowLine.as:62。出口は :6294 の 1 つ）の頭で、段が 0 でなければ今の mouse_x・mouse_y を控えて ui_m にする（添字 0〜8 の HUD の枠は画面の位置）
+- _loc2_ = null;
++ _loc2_ = null; if(this.Main.view_level != 0) { this.keep_mx = this.mouse_x; this.keep_my = this.mouse_y; this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; }
+
+intent PlayScreen.as:6208
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: slotOverCheck の添字 9（床の枠 mySelectItemSlot。マップの位置 − field）は、段が 0 でなければ fm で判定する
+- _loc1_ = this.mySelectItemSlot;
++ _loc1_ = this.mySelectItemSlot; if(this.Main.view_level != 0) { this.mouse_x = this.fm_x; this.mouse_y = this.fm_y; }
+
+intent PlayScreen.as:6236
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: slotOverCheck の雇用窓と袋の枠（画面の位置）の判定の前で、段が 0 でなければ ui_m へ戻す
+- if(this.partyWindow != null)
++ if(this.Main.view_level != 0) { this.mouse_x = this.ui_mx; this.mouse_y = this.ui_my; } if(this.partyWindow != null)
+
+intent PlayScreen.as:6294
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: slotOverCheck の終わりで、段が 0 でなければ控えた mouse_x・mouse_y を戻す
+- return _loc2_;
++ if(this.Main.view_level != 0) { this.mouse_x = this.keep_mx; this.mouse_y = this.keep_my; } return _loc2_;
+
+intent PlayerChara.as:149
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: クリックの攻撃の画面内の関門（意味は「窓の中か」）は、段が 0 でなければ UI 用のマウス（PlayScreen.ui_mx・ui_my）で判定する（広げた所のクリックでも攻撃が出る。向き :153 はマップ用の PC の写しのまま）
+- if(this.mouse_x > 0 && this.mouse_x < 480 && this.mouse_y > 0 && this.mouse_y < 360)
++ if(myparent.Main.view_level != 0 ? myparent.ui_mx > 0 && myparent.ui_mx < 480 && myparent.ui_my > 0 && myparent.ui_my < 360 : this.mouse_x > 0 && this.mouse_x < 480 && this.mouse_y > 0 && this.mouse_y < 360)
+
+intent ThrowItem.as:87
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 投げの向きの元。構築は入力の区間（PlayScreen.as:1375・:1408・:1450）で、原作は PC の写し（前のフレームの値）を読む。段が 0 でなければ PlayScreen.fm_x・fm_y（そのフレームのマップ用）を読む
+- _loc6_ = param1.myPC.mouse_x - 12;
+- _loc7_ = param1.myPC.mouse_y - 12;
++ _loc6_ = (param1.Main.view_level != 0 ? param1.fm_x : param1.myPC.mouse_x) - 12;
++ _loc7_ = (param1.Main.view_level != 0 ? param1.fm_y : param1.myPC.mouse_y) - 12;
+
+intent ThrowItem.as:92
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: 投げの狙いの升。:87 と同じ
+- mtx = (param1.myPC.mouse_x + param1.field_x) / 24;
+- mty = (param1.myPC.mouse_y + param1.field_y) / 24;
++ mtx = ((param1.Main.view_level != 0 ? param1.fm_x : param1.myPC.mouse_x) + param1.field_x) / 24;
++ mty = ((param1.Main.view_level != 0 ? param1.fm_y : param1.myPC.mouse_y) + param1.field_y) / 24;
