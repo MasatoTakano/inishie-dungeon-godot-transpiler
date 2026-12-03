@@ -11,8 +11,8 @@ namespace As3Transpiler.GodotHost;
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
 // 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る）、音（GodotAudio）、
-// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（窓の大きさ
-// F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）。
+// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
+// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -41,6 +41,8 @@ public partial class HostMain : Control
     private Image _image = null!;
     private ImageTexture _texture = null!;
     private StageView _view = StageView.Fit(StageView.Width, StageView.Height);
+    // マップの表示範囲の今の段（plan 2026-12-03-wide-map-view §1.2・§1.3。起動のとき 0）。ゲームの側の Main.view_level と同じ値に保つ（SetViewLevel）。
+    private int _viewLevel;
     private string _cursor = "";
     private RunState _state = RunState.Starting;
     private int _shutdownFramesLeft;
@@ -190,6 +192,17 @@ public partial class HostMain : Control
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
         _notice.Size = new Vector2(size.X - 16, 0);
         _fps.Position = origin;
+        // 窓の倍率が変わって（F10・Alt+Enter）今の段が選べなくなったら、選べる段へ下げる。
+        SetViewLevel(ViewRange.FallbackFor(_viewLevel, _view.Scale));
+    }
+
+    // マップの表示範囲の段を変える: 変わったときだけ、段のキーを入力の列へ足す（次の RunFrame で Main.view_level が変わり、遊びの記録にも
+    // key の行で残る）。
+    private void SetViewLevel(int level)
+    {
+        if (level == _viewLevel) return;
+        _viewLevel = level;
+        _inputs.ViewLevel(level);
     }
 
     // F10: 窓を次の整数倍にし、画面の使える範囲（タスクバーを除く）の中央へ置く。枠ごと収まる最大の次は 1 倍（HostKeys.NextScale）。
@@ -215,7 +228,7 @@ public partial class HostMain : Control
         window.Mode = window.Mode == Window.ModeEnum.Windowed ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed;
     }
 
-    // ホストのキー（F10・F11・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。ほかの入力は届いた順に溜め（InputQueue）、
+    // ホストのキー（F9・F10・F11・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ。ほかの入力は届いた順に溜め（InputQueue）、
     // 次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
     public override void _Input(InputEvent @event)
     {
@@ -223,6 +236,7 @@ public partial class HostMain : Control
         if (@event is InputEventKey hostKey)
         {
             var taken = _hostKeys.Key(hostKey.Keycode.ToString(), hostKey.Pressed, hostKey.Echo, hostKey.AltPressed);
+            if (taken == HostKey.NextViewRange) SetViewLevel(ViewRange.NextSelectable(_viewLevel, _view.Scale));
             if (taken == HostKey.NextScale) NextWindowScale();
             if (taken == HostKey.ToggleFps) _fps.Visible = !_fps.Visible;
             if (taken == HostKey.ToggleFullscreen) ToggleFullscreen();

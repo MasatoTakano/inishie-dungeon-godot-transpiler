@@ -48,7 +48,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal((stageX, stageY), new StageView(scale, offsetX, offsetY).ToStage(x, y));
     }
 
-    // ---- ホストのキー（F10・F11・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
+    // ---- ホストのキー（F9・F10・F11・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
 
     // 引数は、画面の使える範囲から窓の枠を引いた大きさ。1904×993 は 1920×1032（1080p からタスクバー 48）から枠 16×39 を引いた例で、
     // 1904 / 480 = 3、993 / 360 = 2 → 最大 2 倍。
@@ -69,9 +69,10 @@ public sealed class GodotHostLogicTests
     }
 
     [Theory]
+    [InlineData("F9", HostKey.NextViewRange)]
     [InlineData("F10", HostKey.NextScale)]
     [InlineData("F11", HostKey.ToggleFps)]
-    public void F10とF11は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
+    public void F9とF10とF11は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
     {
         var keys = new HostKeys();
         Assert.Equal(command, keys.Key(key, pressed: true, echo: false, alt: false));
@@ -107,7 +108,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal(HostKey.Pass, keys.Key("Enter", pressed: true, echo: true, alt: true));
         Assert.Equal(HostKey.Pass, keys.Key("Enter", pressed: false, echo: false, alt: true));
         Assert.Equal(HostKey.Pass, keys.Key("F4", pressed: true, echo: false, alt: true));
-        Assert.Equal(HostKey.Pass, keys.Key("F9", pressed: true, echo: false, alt: false));
+        Assert.Equal(HostKey.Pass, keys.Key("F8", pressed: true, echo: false, alt: false));
         Assert.Equal(HostKey.Pass, keys.Key("Space", pressed: false, echo: false, alt: false));
     }
 
@@ -643,6 +644,26 @@ public sealed class GodotHostLogicTests
         // 入力欄の編集のキー（Home・End）は Flash の keyCode。
         Assert.Equal((36u, 35u, 8u, 46u, 37u, 39u), (FlashKeys.KeyCode("Home"), FlashKeys.KeyCode("End"), FlashKeys.KeyCode("Backspace"),
             FlashKeys.KeyCode("Delete"), FlashKeys.KeyCode("Left"), FlashKeys.KeyCode("Right")));
+    }
+
+    // 段のキー（マップの表示範囲の段。plan 2026-12-03-wide-map-view §1.3）: Flash の keyCode 240 + 段 の KEY_DOWN だけを、届いた順に足す
+    // （KEY_UP は足さない: 原作はほかのキーの KEY_UP で arrow_key = 0 にする。Main.as:464-516）。遊びの記録には普通の key の行で残り、
+    // 台本（HeadlessScript）で同じ値に戻る。
+    [Fact]
+    public void 段のキーは240に段を足したkeyCodeの押しだけを足し記録にkeyの行で残る()
+    {
+        var queue = new InputQueue();
+        static string NoClipboard() => throw new InvalidOperationException("貼り付けのキーでないのにクリップボードを読んだ");
+        queue.Key("Up", true, 0, false, false, false, false, NoClipboard);
+        queue.ViewLevel(3);
+        queue.ViewLevel(0);
+        queue.ViewLevel(2);
+        var inputs = queue.Take();
+        Assert.Equal(new HostInput[] { new KeyInput(true, 38), new KeyInput(true, 243), new KeyInput(true, 240), new KeyInput(true, 242) }, inputs);
+        Assert.Empty(queue.Take());
+        var lines = inputs.Select(input => PlayRecord.Line(7, input)).ToArray();
+        Assert.Equal(new[] { "7 key 38", "7 key 243", "7 key 240", "7 key 242" }, lines);
+        Assert.Equal(inputs, HeadlessScript.Parse(string.Join("\n", lines)).InputsAt(7));
     }
 
     // 貼り付けのキー（FlashHost.TextControlOf が Paste: Ctrl+V の押し。Shift があれば当たらない）で、貼り付け先（フォーカスのある編集できる

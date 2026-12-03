@@ -1,11 +1,12 @@
 namespace As3Transpiler.GodotHost;
 
 // ホストのキーの行き先。Pass は Host へ渡す。ほかはホストが取り、Host へ渡さない（Taken は取るだけ）。
-public enum HostKey { Pass, Taken, NextScale, ToggleFps, ToggleFullscreen }
+public enum HostKey { Pass, Taken, NextViewRange, NextScale, ToggleFps, ToggleFullscreen }
 
-// ホストのキー（Godot に依らない。tests でも同じソースをコンパイルする。設計 §6「ホストのキー」）: F10 は窓を次の整数倍へ、F11 は fps の
-// 表示の入り切り、Alt+Enter は全画面と窓の切り替え。取ったキーは、押し・OS の自動リピート・離しとも Host へ渡さない（原作はほかのキーの
-// KEY_UP で arrow_key = 0 にする: Main.as:464-516。離しだけ渡すと移動が止まる）。引数のキーは Godot.Key の列挙の名前（FlashKeys と同じ）。
+// ホストのキー（Godot に依らない。tests でも同じソースをコンパイルする。設計 §6「ホストのキー」）: F9 はマップの表示範囲を次の段へ
+// （Host の ViewRange。plan 2026-12-03-wide-map-view）、F10 は窓を次の整数倍へ、F11 は fps の表示の入り切り、Alt+Enter は全画面と窓の
+// 切り替え。取ったキーは、押し・OS の自動リピート・離しとも Host へ渡さない（原作はほかのキーの KEY_UP で arrow_key = 0 にする:
+// Main.as:464-516。離しだけ渡すと移動が止まる）。引数のキーは Godot.Key の列挙の名前（FlashKeys と同じ）。
 public sealed class HostKeys
 {
     // 今押している Enter を Alt+Enter として取ったか（Alt を先に離しても、その Enter の離しまで取る）。
@@ -15,6 +16,8 @@ public sealed class HostKeys
     {
         switch (godotKey)
         {
+            case "F9":
+                return pressed && !echo ? HostKey.NextViewRange : HostKey.Taken;
             case "F10":
                 return pressed && !echo ? HostKey.NextScale : HostKey.Taken;
             case "F11":

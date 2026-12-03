@@ -12,13 +12,13 @@ namespace As3Transpiler.Tests;
 // 期待値は、一覧の根拠の p-code の命令から手で計算した値。FFDec の文のままなら違う値になる（段1 plan §6 の Task 5 の未決 6 の影響の表。
 // 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
-// 渡す値〕を表の値と比べる）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
+// 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）をここで確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as" };
+          "AccessClass.as", "Main.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -771,6 +771,21 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- マップの表示範囲の段のキー（Main.as:81・:458 の intent） ----
+        // Main のキーの変数の宣言（:81-101・:105-111。:81 は当てた行で view_level を含む。:103 の ContextMenu は要らない）と、当てた KeyDownFunc。
+        ["KeyProbe.as"] = $$"""
+            package
+            {
+               import flash.events.KeyboardEvent;
+
+               public class KeyProbe
+               {
+            {{Lines("Main.as", 81, 101)}}
+            {{Lines("Main.as", 105, 111)}}
+            {{Function("Main.as", "public function KeyDownFunc(")}}
+               }
+            }
+            """,
         // ---- アカウントの疑似サーバ（AccessClass.as:368・:396-397・:1184-1185 の intent） ----
         // Main の代わり: 保存（mso）・言語・タイトルの窓・accessEnd と accessError の記録。first の regularflag は Main.as:790-797 の読み方。
         ["AccountMainProbe.as"] = """
@@ -1115,6 +1130,55 @@ public sealed class SourceFixTests
         var kept = New("QuestProbe");
         AsOps.Set(Path3(kept, "main", "mso", "data"), "quest", "1,0/0,0");
         Assert.Equal("1,0/0,0", AsOps.Call(kept, "gamestart"));
+    }
+
+    // ---- マップの表示範囲の段のキー（intent Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3） ----
+
+    private static void KeyDown(object probe, uint keyCode, bool alt = false) =>
+        AsOps.Call(probe, "KeyDownFunc", new KeyboardEvent(KeyboardEvent.KEY_DOWN, keyCode: keyCode, altKey: alt));
+
+    [Fact]
+    public void KeyDownFuncは段のキー240から243でview_levelを変えほかのキーでは変えない()
+    {
+        // 意図差分（plan の W4）: view_level は起動のとき 0 で、keyCode 240 + 段 の KEY_DOWN で段になる。範囲の外（239・244）と原作が見るキーでは変わらない。
+        var probe = New("KeyProbe");
+        Assert.Equal(0d, AsOps.Get(probe, "view_level"));
+        foreach (int level in new[] { 3, 1, 2, 0, 2 })
+        {
+            KeyDown(probe, (uint)(240 + level));
+            Assert.Equal((double)level, AsOps.Get(probe, "view_level"));
+        }
+        foreach (uint other in new uint[] { 239, 244, 0, 38, 49, 18, 32, 27 })
+        {
+            KeyDown(probe, other);
+            Assert.Equal(2d, AsOps.Get(probe, "view_level"));
+        }
+        KeyDown(probe, 0, alt: true);
+        Assert.Equal(2d, AsOps.Get(probe, "view_level"));
+    }
+
+    [Fact]
+    public void 段のキーはKeyDownFuncの元の動きを変えない()
+    {
+        // 原作 Main.as:378-462: 上（38）・右（39）は arrow_key へ 1・2 を足し（:381-394・:409-412）、数字 1〜4（49〜52）は num_key（:413-416）、
+        // Esc（27）は esc_key（:417-420）、Alt（altKey か 18）は arrow_key = 0（:458-461）。段のキーは、これらの値を変えない（押したままの
+        // 移動を止めない）。
+        var probe = New("KeyProbe");
+        KeyDown(probe, 38);
+        KeyDown(probe, 39);
+        KeyDown(probe, 38);   // 押したままの自動リピートは足さない
+        KeyDown(probe, 50);
+        Assert.Equal((3d, 2d, false), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "num_key"), AsOps.Get(probe, "esc_key")));
+        KeyDown(probe, 243);
+        Assert.Equal((3d, 2d, false, 3d), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "num_key"), AsOps.Get(probe, "esc_key"), AsOps.Get(probe, "view_level")));
+        KeyDown(probe, 27);
+        Assert.Equal((3d, true), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "esc_key")));
+        // Alt の旗のある段のキー（Host は旗なしで足すが、同じ行の 2 つの文はどちらも働く）と、Alt のキー。
+        KeyDown(probe, 241, alt: true);
+        Assert.Equal((0d, 1d), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "view_level")));
+        KeyDown(probe, 40);
+        KeyDown(probe, 18);
+        Assert.Equal((0d, 1d, 2d), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "view_level"), AsOps.Get(probe, "num_key")));
     }
 
     // ---- アカウントの疑似サーバ（intent AccessClass.as:368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 §4 の Task 5 の表） ----

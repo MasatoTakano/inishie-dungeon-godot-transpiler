@@ -4,8 +4,8 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 5 件の intent（BGM・初期化の後の
-  quest・アカウントの疑似サーバの 3 件）を持つこと。
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 7 件の intent（BGM・初期化の後の
+  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
@@ -201,11 +201,11 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと5件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと7件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
-                          ("AccessClass.as", 1184, 1185)],
+                          ("AccessClass.as", 1184, 1185), ("Main.as", 81, 81), ("Main.as", 458, 458)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -242,8 +242,16 @@ class SourceFixTests(unittest.TestCase):
         self.assertEqual("            this.loader.data.id = this.main.mso.data.acc_id;", line("AccessClass.as", 396))
         self.assertTrue(line("AccessClass.as", 1184).startswith("            var accSO:* = this.main.mso.data;"))
         self.assertTrue(line("AccessClass.as", 1185).startswith("            if(accWin != null) { accWin.errorSet(accMes);"))
+        # マップの表示範囲の段の意図差分（plan 2026-12-03-wide-map-view の W4）: 宣言の行と KeyDownFunc の行へ、同じ行に文を足す
+        # （原作の文は行の中に残る。期待値は置き場の原作の行と一覧の + の行から作る）。
+        for number in (81, 458):
+            original = (ORIGINALS / "Main.as").read_text(encoding="utf-8").split("\n")[number - 1].rstrip("\r")
+            level = next(f for f in fixes if f.source == "Main.as" and f.line == number)
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + level.after[0], line("Main.as", number).rstrip("\r"))
+            self.assertIn(original.strip(), level.after[0])
+            self.assertIn("view_level", level.after[0])
         # 差分の無いファイルと、当てたファイルの行の数は変わらない。
-        self.assertEqual((ORIGINALS / "Main.as").read_bytes(), (output / "Main.as").read_bytes())
+        self.assertEqual((ORIGINALS / "TitleScreen.as").read_bytes(), (output / "TitleScreen.as").read_bytes())
         for name in {f.source for f in fixes}:
             self.assertEqual((ORIGINALS / name).read_bytes().count(b"\n"), (output / name).read_bytes().count(b"\n"), name)
 

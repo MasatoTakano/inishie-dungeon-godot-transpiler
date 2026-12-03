@@ -44,6 +44,11 @@ public sealed class InputQueue
         _inputs.Add(key);
     }
 
+    // 段のキー（マップの表示範囲の段。plan 2026-12-03-wide-map-view §1.3）: Flash の keyCode 240 + 段（ViewRange.LevelKeyCode）の KEY_DOWN を
+    // 足す。意図差分の Main.KeyDownFunc（Main.as:458）が Main.view_level を段にする。KEY_UP は足さない（原作はほかのキーの KEY_UP で
+    // arrow_key = 0 にする: Main.as:464-516）。遊びの記録には普通の key の行で残り、再生は記録だけで同じ段になる。
+    public void ViewLevel(int level) => _inputs.Add(new KeyInput(true, ViewRange.LevelKeyCode(level)));
+
     // 窓へ入る・出る（窓の全体で決める）。
     public void Presence(bool inside) => _inputs.Add(new PointerPresenceInput(inside));
 
