@@ -451,11 +451,150 @@ public sealed class BitmapDataTests
         Assert.Equal((double)0x654321, AsOps.Call(bitmap, "getPixel", 0, 0));
     }
 
+    // ---- merge（plan「真エンディング」Task 1。設計 §4.4 の merge の行）。期待値は Ruffle f442d833 operations.rs:958-1043 の式（各成分
+    // (元 × 乗数 + 先 × (256 − 乗数)) ÷ 256 の切り捨て、先の透過で格納）の手計算。色は任意の値。
+
+    private static void MergeAll(BitmapData target, BitmapData source, Rectangle sourceRect, Point destPoint, uint multiplier) =>
+        target.merge(source, sourceRect, destPoint, multiplier, multiplier, multiplier, multiplier);
+
     [Fact]
-    public void mergeは未実装の印()
+    public void mergeは不透明どうしの各成分を乗数で混ぜて256で割り切り捨てる()
     {
         var environment = new FlashEnvironment();
-        var bitmap = new BitmapData(environment, 1, 1);
-        Assert.Throws<AsNotImplementedException>(() => bitmap.merge(bitmap, bitmap.rect, new Point(), 128, 128, 128, 128));
+        var target = new BitmapData(environment, 3, 3, false, 0xAABBCCDD);
+        var source = new BitmapData(environment, 3, 3, false, 0x12345678);
+        // R (0x34 × 32 + 0xBB × 224) ÷ 256 = 170.125、G (0x56 × 64 + 0xCC × 192) ÷ 256 = 174.5、B (0x78 × 128 + 0xDD × 128) ÷ 256 = 170.5
+        // → 0xAA・0xAE・0xAA（Ruffle のテスト avm1/bitmap_data_thorough/merge の Flash の出力の不透明どうしと同じ。G は四捨五入なら 0xAF）。
+        target.merge(source, new Rectangle(0, 0, 2, 2), new Point(1, 1), 32, 64, 128, 256);
+        const uint D = 0xFFBBCCDD, M = 0xFFAAAEAA;
+        Assert.Equal(new[] { D, D, D }, Row(target, 0));
+        Assert.Equal(new[] { D, M, M }, Row(target, 1));
+        Assert.Equal(new[] { D, M, M }, Row(target, 2));
+        // R (57 × 10 + 187 × 246) ÷ 256 = 181.92 → 181（0xB5。偶数丸め・四捨五入なら 0xB6）。
+        var red = new BitmapData(environment, 1, 1, false, 0xBB0000);
+        MergeAll(red, new BitmapData(environment, 1, 1, false, 0x390000), new Rectangle(0, 0, 1, 1), new Point(), 10);
+        Assert.Equal(0xFFB50000u, red.ReadStored(0, 0));
+        Assert.Empty(environment.Records);
+    }
+
+    [Fact]
+    public void mergeの乗数はint32へ読んで0から256へ切り詰め成分ごとに独立()
+    {
+        var environment = new FlashEnvironment();
+        uint Opaque(uint r, uint g, uint b, uint a)
+        {
+            var target = new BitmapData(environment, 1, 1, false, 0x102030);
+            target.merge(new BitmapData(environment, 1, 1, false, 0xF0E0D0), new Rectangle(0, 0, 1, 1), new Point(), r, g, b, a);
+            return target.ReadStored(0, 0);
+        }
+        Assert.Equal(0xFF102030u, Opaque(0, 0, 0, 0));                  // 0 は先のまま
+        Assert.Equal(0xFFF0E0D0u, Opaque(256, 256, 256, 0));            // 256 は元の値。不透明な先の α は α の乗数によらず 255
+        Assert.Equal(0xFFF0E0D0u, Opaque(300, 0x7FFFFFFF, 1000, 256));  // 256 を超える値は 256
+        // uint の 2^31 以上は負の int（Ruffle の get_i32）で 0 と同じ（AVM1 の Flash の出力でも −1・−2 は 0 と同じ）。
+        Assert.Equal(0xFF102030u, Opaque(0x80000000, 0xFFFFFFFF, 0xFFFFFFFE, 0x80000000));
+        // 成分ごとに独立: R 0 → 0x10、G (0xE0 × 128 + 0x20 × 128) ÷ 256 = 0x80、B 256 → 0xD0。
+        Assert.Equal(0xFF1080D0u, Opaque(0, 128, 256, 0));
+        // 透過の先は α も同じ式: α 0 の先へ α 255 の元を混ぜると、α の乗数 0 なら α 0（格納値 0）、256 なら α 255。
+        uint Transparent(uint r, uint g, uint b, uint a)
+        {
+            var target = Pixels(environment, 1, 1, 0x00000000);
+            target.merge(Pixels(environment, 1, 1, 0xFFF0E0D0), new Rectangle(0, 0, 1, 1), new Point(), r, g, b, a);
+            return target.ReadStored(0, 0);
+        }
+        Assert.Equal(0u, Transparent(256, 256, 256, 0));
+        Assert.Equal(0xFFF0E0D0u, Transparent(256, 256, 256, 256));
+        Assert.Equal(0xFF0070D0u, Transparent(0, 128, 256, 256));       // G (0xE0 × 128 + 0 × 128) ÷ 256 = 0x70
+    }
+
+    [Fact]
+    public void mergeの矩形は偶数丸めで置き場所はToInt32で範囲は先と元の全体の交わり()
+    {
+        var environment = new FlashEnvironment();
+        var source = Pixels(environment, 3, 1, 0xFF0000AA, 0xFF0000BB, 0xFF0000CC);
+        uint[] Merged(Rectangle sourceRect, Point destPoint)
+        {
+            var target = new BitmapData(environment, 3, 1, false, 0);
+            MergeAll(target, source, sourceRect, destPoint, 256);  // 乗数 256 は元の値（α 255 の元なら複写と同じ）
+            return Row(target, 0);
+        }
+        const uint K = 0xFF000000;
+        // 元の外へ出る矩形と、左が切れる置き場所: 元 [2] → 先 [0] だけ。
+        Assert.Equal(new[] { 0xFF0000CCu, K, K }, Merged(new Rectangle(1, 0, 5, 1), new Point(-1, 0)));
+        // 小数の置き場所は 0 の方へ切り捨て: (1.7, −0.5) → (1, 0)。
+        Assert.Equal(new[] { K, 0xFF0000AAu, 0xFF0000BB }, Merged(new Rectangle(0, 0, 2, 1), new Point(1.7, -0.5)));
+        // 矩形は x = round(0.5) = 0、x + width = round(1.5) = 2 の 2 画素。
+        Assert.Equal(new[] { K, 0xFF0000AAu, 0xFF0000BB }, Merged(new Rectangle(0.5, 0, 1, 1), new Point(1, 0)));
+        // 外の置き場所と幅 0 の矩形は何もしない（Flash の出力でも先のまま）。
+        Assert.Equal(new[] { K, K, K }, Merged(source.rect, new Point(100, 100)));
+        Assert.Equal(new[] { K, K, K }, Merged(new Rectangle(1, 0, 0, 1), new Point()));
+        // 左上が切れる置き場所 (−1, −1): 元 (1, 1) → 先 (0, 0) だけ。
+        var grid = Pixels(environment, 2, 2, 0xFF000011, 0xFF000022, 0xFF000033, 0xFF000044);
+        var corner = new BitmapData(environment, 2, 2, false, 0);
+        MergeAll(corner, grid, grid.rect, new Point(-1, -1), 256);
+        Assert.Equal(new[] { 0xFF000044u, K }, Row(corner, 0));
+        Assert.Equal(new[] { K, K }, Row(corner, 1));
+    }
+
+    // 原作 EndingImage.as:1365 の形（同じ透過画像の中で、重ならない矩形から矩形へ。毎フレーム累積する）。
+    [Fact]
+    public void mergeは同じ透過画像の重ならない矩形を書く前の画素で混ぜ切り捨てで累積する()
+    {
+        var environment = new FlashEnvironment();
+        // [0]・[1] が元、[2]・[3] が先。α 0 どうしは 0 のまま、α 255 どうしは (0xF0 × 128 + 0x10 × 128) ÷ 256 = 0x80。
+        var bitmap = Pixels(environment, 4, 1, 0x00000000, 0xFFF0F0F0, 0x00000000, 0xFF101010);
+        MergeAll(bitmap, bitmap, new Rectangle(0, 0, 2, 1), new Point(2, 0), 128);
+        Assert.Equal(new[] { 0u, 0xFFF0F0F0, 0u, 0xFF808080 }, Row(bitmap, 0));
+        // 乗数 3, 6, …, 255 の 85 回と 255 の 4 回: 先は元 − 1（0xEF）で止まる（(0xF0 × 255 + 0xEF × 1) ÷ 256 = 239.996 の切り捨て）。
+        var fading = Pixels(environment, 4, 1, 0x00000000, 0xFFF0F0F0, 0x00000000, 0xFF101010);
+        for (int count = 1; count <= 89; count++)
+            MergeAll(fading, fading, new Rectangle(0, 0, 2, 1), new Point(2, 0), (uint)Math.Min(count * 3, 255));
+        Assert.Equal(new[] { 0u, 0xFFF0F0F0, 0u, 0xFFEFEFEF }, Row(fading, 0));
+        // α 255 の元と α 0 の先を乗数 128 で混ぜると、α (255 × 128) ÷ 256 = 127、色 (0xF0 × 128) ÷ 256 = 120 を先の透過で格納する
+        // （(120 × 127 + 127) ÷ 255 = 60。設計 §4.4 の中間αの格納）。
+        var half = Pixels(environment, 2, 1, 0xFFF0F0F0, 0x00000000);
+        MergeAll(half, half, new Rectangle(0, 0, 1, 1), new Point(1, 0), 128);
+        Assert.Equal(new[] { 0xFFF0F0F0u, 0x7F3C3C3Cu }, Row(half, 0));
+        // その中間αの画素を読む merge は止まる（読戻しの印）。
+        Assert.Throws<AsNotImplementedException>(() => MergeAll(half, half, new Rectangle(0, 0, 1, 1), new Point(1, 0), 128));
+        Assert.Equal(new[] { 0xFFF0F0F0u, 0x7F3C3C3Cu }, Row(half, 0));
+        Assert.Empty(environment.Records);
+    }
+
+    [Fact]
+    public void 対象外のmergeの形は明示的に失敗し画素も記録も変えない()
+    {
+        var environment = new FlashEnvironment();
+        var other = new FlashEnvironment();
+        void Stops(BitmapData target, Action merge)
+        {
+            string before = target.Fingerprint();
+            Assert.Throws<AsNotImplementedException>(merge);
+            Assert.Equal(before, target.Fingerprint());
+        }
+        // 交わりの中の元の中間α（[0] は読める画素でも、書く前に止まる）。
+        var opaque = new BitmapData(environment, 2, 1, false, 0x102030);
+        var middleSource = Pixels(environment, 2, 1, 0xFF000000, 0x80404040);
+        Stops(opaque, () => MergeAll(opaque, middleSource, middleSource.rect, new Point(), 128));
+        // 交わりの中の先の中間α。
+        var middleTarget = Pixels(environment, 2, 1, 0xFF000000, 0x80404040);
+        Stops(middleTarget, () => MergeAll(middleTarget, new BitmapData(environment, 2, 1, false, 0), new Rectangle(0, 0, 2, 1), new Point(), 128));
+        // 同じ画像で、元と先の範囲が重なる（同じ置き場所も）。
+        var same = Pixels(environment, 3, 1, 0xFF0000AA, 0xFF0000BB, 0xFF0000CC);
+        Stops(same, () => MergeAll(same, same, new Rectangle(0, 0, 2, 1), new Point(1, 0), 128));
+        Stops(same, () => MergeAll(same, same, same.rect, new Point(), 128));
+        // 別の環境の元。
+        Stops(opaque, () => MergeAll(opaque, Pixels(other, 1, 1, 0xFF102030), new Rectangle(0, 0, 1, 1), new Point(), 128));
+        // 非有限・int32 の範囲外の矩形の値。
+        var small = new BitmapData(environment, 1, 1, false, 0);
+        Stops(opaque, () => MergeAll(opaque, small, new Rectangle(double.NaN, 0, 1, 1), new Point(), 128));
+        Stops(opaque, () => MergeAll(opaque, small, new Rectangle(0, 0, double.PositiveInfinity, 1), new Point(), 128));
+        Assert.Empty(environment.Records);
+        Assert.Empty(other.Records);
+
+        // 交わりの外の中間αでは止めない（元の [1]・先の [1] は読まない）。
+        middleSource.merge(new BitmapData(environment, 1, 1, false, 0x0000FF), new Rectangle(0, 0, 1, 1), new Point(), 256, 256, 256, 256);
+        Assert.Equal(new[] { 0xFF0000FFu, 0x80404040 }, Row(middleSource, 0));
+        MergeAll(opaque, middleSource, new Rectangle(0, 0, 1, 1), new Point(1, 0), 256);
+        Assert.Equal(new[] { 0xFF102030u, 0xFF0000FF }, Row(opaque, 0));
     }
 }

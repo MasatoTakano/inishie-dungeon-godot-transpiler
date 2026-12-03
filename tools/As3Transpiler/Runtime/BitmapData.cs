@@ -15,6 +15,7 @@ namespace As3Transpiler.Runtime;
 //              core/src/bitmap/operations/copy_on_cpu.rs:6-93
 //   draw   core/src/bitmap/operations.rs:1375-1567（行列の線形部が単位なら CPU の複写、ほかは一般の回転も画素の中心の最近傍。DisplayComposition）
 //   threshold core/src/bitmap/operations.rs:533-625
+//   merge  core/src/bitmap/operations.rs:958-1043（割り算の丸めは Ruffle のテストの Flash の出力で確かめた。メンバーのコメント）
 //   setPixel・getPixel32・floodFill・lock は、各メンバーのコメント。
 //
 // 構築の形（plan §3 の契約 6・7）: 割当て専用の `BitmapData(FlashEnvironment)`（画素をまだ持たない）と、AS3 のコンストラクターの
@@ -23,7 +24,7 @@ namespace As3Transpiler.Runtime;
 // 原作が資産のクラスを作る形は `new 資産のクラス(0,0)` が 89 件、`()` が 1 件（寸法は既定値）。資産の口が画像を返さないと、
 // 引数の寸法で作るので、(0,0) は ArgumentError #2015 になる（下の Fill）。
 //
-// 対象の形の外（中間αの読戻し・縮小の draw・同じ画像の中の copyPixels ほか）は、未実装の例外（AsNotImplementedException。
+// 対象の形の外（中間αの読戻し・縮小の draw・同じ画像の中の copyPixels・範囲の重なる同じ画像の merge ほか）は、未実装の例外（AsNotImplementedException。
 // 形ごとに [As3PartialStub]）で失敗させる。生成物の catch (e:Error) はこの例外を受けない（AsError.TryWrap。設計 §4.6）。
 [As3Package("flash.display")]
 public class BitmapData : IBitmapDrawable
@@ -287,13 +288,60 @@ public class BitmapData : IBitmapDrawable
     public void @lock() { }
     public void unlock(Rectangle? changeRect = null) { }
 
-    // merge は、画素ごとの式（乗算済みの格納値に対する丸め）を Flash Player と合わせる根拠がない。
-    // 調べた箇所: ActionScript 3.0 Reference の merge（[(src * 乗数) + (dst * (256 - 乗数))] / 256）。
-    // 確定できない理由: 式は非乗算の値で書かれていて、中間αの格納値との行き来の丸めが未確定（getPixel と同じ）。
-    // 確かめる手段: 原作 Flash での画素の観測。原作の呼出しは merge 3 件。
-    [As3Stub("BitmapData.merge: 画素の式の丸めが未確定")]
+    // operations.rs:958-1043 merge（引数は avm2 bitmap_data.rs:1547-1599）。矩形は round_to_even、置き場所は ToInt32、乗数は int へ読み
+    // （get_i32。宣言は uint なので 2^31 以上は負）0〜256 へ切り詰める（:1013-1016）。先の全体と元の全体を clamp_with_intersection で
+    // 交わらせ（:971-983。空なら何もしない）、各画素の元・先の格納値を非乗算へ戻し（to_un_multiplied_alpha。検査の後は α 0 か 255 だけで、
+    // 表の係数 0・65408 により α 0 は 0、α 255 は格納値のまま）、各成分（α も）を (元 × 乗数 + 先 × (256 − 乗数)) ÷ 256 の整数の割り算
+    // （切り捨て。:1018-1029）にして、先の透過で格納する（:1031-1037 → Store）。記録（Records）にも記録の口にも渡さない（setPixel・threshold と同じ）。
+    // 切り捨ては、Ruffle のテスト tests/tests/swfs/avm1/bitmap_data_thorough/merge の output.txt（Ruffle の CONTRIBUTING.md の定めで Flash Player
+    // の出力）の 80 件と全部合う（偶数丸めは 40 件、四捨五入は 42 件外れる。AVM2 の Flash の観測は無い）。
+    // 元が先と同じ画像でも、交わった後の元と先の範囲が重ならなければ、読む画素は書く前の値（原作 EndingImage.as:1365 の形）。重なる形は、Ruffle は
+    // その場で行優先に読み書きするが Flash の順が分からず、原作に無いので部分の印。中間αの読戻しは getPixel と同じ理由で部分の印（読む画素だけを見る）。
+    // 検査は書く前に全部する（止まった呼出しは画素を変えない）。順は copyPixels に合わせる: 矩形 → 置き場所 → 別の環境 → 範囲 → 重なり → 中間α。
+    [As3PartialStub("中間α（1〜254）の画素の読戻し")]
+    [As3PartialStub("元が先と同じ画像で、元と先の範囲が重なる")]
+    [As3PartialStub("別の環境の画像")]
+    [As3PartialStub("非有限・int32 の範囲外の矩形の値")]
     public void merge(BitmapData sourceBitmapData, Rectangle sourceRect, Point destPoint, uint redMultiplier, uint greenMultiplier,
-        uint blueMultiplier, uint alphaMultiplier) => throw new AsNotImplementedException("BitmapData.merge");
+        uint blueMultiplier, uint alphaMultiplier)
+    {
+        var (sx, sy, sxMax, syMax) = PixelRect(sourceRect);
+        int dx = AsNumber.ToInt32(destPoint.x), dy = AsNumber.ToInt32(destPoint.y);
+        if (sourceBitmapData.__as3_environment != __as3_environment) throw new AsNotImplementedException("別環境の画像からのmergeは対象外です。");
+        var (destRegion, sourceRegion) = BitmapPixels.ClampWithIntersection(width, height, (dx, dy), sourceBitmapData.width, sourceBitmapData.height,
+            (sx, sy), ((long)sxMax - sx, (long)syMax - sy));
+        if (destRegion.Width == 0 || destRegion.Height == 0) return;
+        if (ReferenceEquals(sourceBitmapData, this) && destRegion.XMin < sourceRegion.XMax && sourceRegion.XMin < destRegion.XMax
+            && destRegion.YMin < sourceRegion.YMax && sourceRegion.YMin < destRegion.YMax)
+            throw new AsNotImplementedException("同一画像内で範囲の重なるmergeは対象外です。");
+        sourceBitmapData.ThrowOnIntermediateAlpha(sourceRegion);
+        ThrowOnIntermediateAlpha(destRegion);
+        uint r = Multiplier(redMultiplier), g = Multiplier(greenMultiplier), b = Multiplier(blueMultiplier), a = Multiplier(alphaMultiplier);
+        for (int y = 0; y < destRegion.Height; y++)
+            for (int x = 0; x < destRegion.Width; x++)
+            {
+                uint source = Unmultiplied(sourceBitmapData._stored[(sourceRegion.YMin + y) * sourceBitmapData.width + sourceRegion.XMin + x]);
+                int index = (destRegion.YMin + y) * width + destRegion.XMin + x;
+                uint dest = Unmultiplied(_stored[index]);
+                uint Mix(int shift, uint multiplier) => (Channel(source, shift) * multiplier + Channel(dest, shift) * (256 - multiplier)) / 256;
+                _stored[index] = Store(Mix(24, a) << 24 | Mix(16, r) << 16 | Mix(8, g) << 8 | Mix(0, b), Transparent);
+            }
+
+        static uint Multiplier(uint value) => (uint)Math.Clamp(unchecked((int)value), 0, 256);
+        // α 0 か 255 の格納値の非乗算: α 0 は色も 0（表の係数 0）、α 255 は格納値のまま（係数 65408）。
+        static uint Unmultiplied(uint stored) => stored >> 24 == 0 ? 0 : stored;
+    }
+
+    // 範囲の中に中間α（1〜254）の画素があれば止める（merge の読戻し。getPixel と同じ理由）。
+    private void ThrowOnIntermediateAlpha(PixelRegion region)
+    {
+        for (int y = region.YMin; y < region.YMax; y++)
+            for (int x = region.XMin; x < region.XMax; x++)
+            {
+                uint alpha = _stored[y * width + x] >> 24;
+                if (alpha is not (0 or 255)) throw new AsNotImplementedException($"中間α({alpha})の読戻しは対象外です。");
+            }
+    }
 
     // operations.rs:533-625 threshold（引数は avm2 bitmap_data.rs:1361-1420）。元と先の範囲を交わらせ、元の格納値（乗算済みの ARGB）& mask を
     // threshold & mask と比べ、合えば color を透過として乗算した値を置いて数え（不透明な先にも中間αが入る。Ruffle の注記「Yay flash」）、

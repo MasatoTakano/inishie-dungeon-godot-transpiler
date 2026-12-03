@@ -257,7 +257,7 @@ public sealed class RuntimeContractTests
         // 型ごとに1つ以上（集計にある、ホストか未確定の規則が要る型）。
         foreach (string expected in new[]
         {
-            "Stage.get_quality", "Loader.load", "BitmapData.merge",
+            "Stage.get_quality", "Loader.load",
             "TextField.get_defaultTextFormat", "SoundTransform.get_pan", "URLLoader.close",
             "XML.GetIndex", "XMLList.SetNamed", "AsGlobal.navigateToURL",
         })

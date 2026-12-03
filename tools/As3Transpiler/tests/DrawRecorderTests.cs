@@ -91,6 +91,9 @@ public sealed class DrawRecorderTests
         target.floodFill(3, 2, 0x654321);
         target.draw(source);
         target.threshold(source, source.rect, new Point(), "==", 0xFF0000AA, 0xFF00FF00);
+        string beforeMerge = target.Fingerprint();
+        target.merge(source, new Rectangle(0, 0, 1, 1), new Point(), 128, 128, 128, 128);
+        Assert.NotEqual(beforeMerge, target.Fingerprint());
         Assert.Equal(7, recorder.Calls.Count);
     }
 
