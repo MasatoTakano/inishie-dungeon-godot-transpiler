@@ -400,7 +400,7 @@ git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1�
 | `HostMain.cs` | 時計（物理の 1 回 = `HostTick.Run` 1 回）・Godot の入力と窓の信号の取り込み（`InputQueue` へ）・画面（合成の画素の Texture〔描画ごとに今の絵か中間の絵を選ぶ〕・文字・カーソル・止まった所）・保存（`FileSave`）・終わり方・遊びの記録の配線（`PlayRecord` へ） |
 | `GodotAudio.cs` | 音の口の Godot の側（`AudioSchedule` の更新を `AudioStreamPlayer` へ写す） |
 | `TextLayer.cs` | `ComposedText`（Runtime が描かない TextField の文字）を画素の上に描く。AS3 が作った入力欄は字の幅の位置に 1 字ずつと範囲の選択・キャレット |
-| `Logic/*.cs` | Godot に依らない部分（`StageView`・`WindowKeys`・`FlashKeys`・`InputQueue`・`HostTick`・`HostArgs`・`AudioSchedule`・`StageOutput`・`StageReport`・`PlayRecord`・`DisplayPacing`）。tests も同じソースをコンパイルする |
+| `Logic/*.cs` | Godot に依らない部分（`StageView`・`HostKeys`・`FlashKeys`・`InputQueue`・`HostTick`・`HostArgs`・`AudioSchedule`・`StageOutput`・`StageReport`・`PlayRecord`・`DisplayPacing`）。tests も同じソースをコンパイルする |
 | `prepare_assets.py` | 資産の配置の道具 |
 
 ```powershell
@@ -416,7 +416,8 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 
 - **資産の配置:** `prepare_assets.py` が、画像 `ffdec_export/assets/images/{ID}_{クラス名}.png`（66 枚）を `GodotHost/assets/images/` へ、SE `audio/se/Snd0〜Snd175.wav|.mp3`（AGENTS.md「原作の素材」の 2 段の道具で作ったもの。git 管理外）を `GodotHost/assets/sounds/` へ写し（写す前に `images/`・`sounds/` を空にする）、`assets/.gdignore` を置く（Host の `FileAssets` が import を通さずに読む形。`assets/` は追跡しない）。SE は、この worktree の `audio/se` に全部があればそれを、無ければ main の作業ツリーの `audio/se` を使う（`--se-source` で指定もできる）。どれにも全部が無ければ、再生成の 2 段階を示して失敗し、何も写さない。BGM はリポジトリのルートの `bgm/audiostock_*.mp3`（原作の素材。追跡しない）をそのまま読む。
 - **毎 Tick（物理 30Hz の 1 回。`HostTick`）:** 溜めた入力の列で `RunFrame` → そのフレームの Error・trace をログへ → 音の口の更新 → カーソル（`Mouse.cursor` の auto は矢印、button は手）→ 表示リストの変化をログへ → `DisplayComposition.ComposeStageWithTexts`（今の絵）→ 表示の補間があれば中間の絵。HostMain が音の再生・カーソル・文字を写し、画素の `ImageTexture` は描画で今の絵か中間の絵を選んで写す（「表示の補間」）。Runtime の合成は `stage.quality` が low のときだけ実装してあるので、low になる前（`Main` の構築が `Main.as:212` より前で AS3 の Error で抜けたとき）は、その部分の印で止まる（ホストで飛ばさない）。AS3 の delta を掛けない。
-- **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒。窓の大きさは手で変えられない（遊びの最中に誤って変わらないように）。**F10** で窓を次の整数倍にして画面の中央へ置き（1 倍 → 2 倍 → … → 画面の使える範囲に枠ごと収まる最大 → 1 倍）、**Alt+Enter** で全画面と窓を切り替える（全画面も最大の整数倍で中央。全画面の間の F10 は何もしない）。この 2 つのキーは Host へ渡さず、遊びの記録にも入らない（`WindowKeys`。設計 §6「窓の拡大」）。
+- **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒。窓の大きさは手で変えられない（遊びの最中に誤って変わらないように）。**F10** で窓を次の整数倍にして画面の中央へ置き（1 倍 → 2 倍 → … → 画面の使える範囲に枠ごと収まる最大 → 1 倍）、**Alt+Enter** で全画面と窓を切り替える（全画面も最大の整数倍で中央。全画面の間の F10 は何もしない）。（設計 §6「窓の拡大」）
+- **ホストのキー（`HostKeys`。設計 §6「ホストのキー」）:** F10（窓の次の整数倍）・F11（fps の表示）・Alt+Enter（全画面）はホストが取り、Host へ渡さず、遊びの記録にも入らない。**F11** は、ステージの左上に Godot の描画の回数（fps。1 秒ごとの値）を出す・消す。
 - **表示の補間（[plan「GodotHost の 60fps 表示」](../../docs/superpowers/plans/2026-12-02-godot-host-60fps.md)。設計 §6「表示の補間（GodotHost の分）」）:** 既定は補間あり。Host の `DisplayInterpolation` を記録の口に付け、`HostTick` が今の絵と中間の絵（前と今の Tick の間）を返す。描画ごとに `DisplayPacing` が選び、Tick の後の最初の ⌊R ÷ 60⌋ 回（R は起動のときの画面のリフレッシュレートを整数の Hz にした物。取れなければ 60。60Hz で 1 回）の描画は中間の絵、残りは今の絵を出す（今の絵は半 Tick 遅れて出る）。文字・カーソルは今の Tick の値、`--shot-at` は今の絵。`--interpolate=off` で記録の口を付けず、補間なし（見比べ: `run.cmd --interpolate=off`）。ロジック・乱数・フレームの数・音・入力・遊びの記録は補間の有無で変わらない。
 - **入力（`InputQueue`）:** マウスの位置は窓の座標を拡大の逆の floor でステージの整数へ戻して `PointerMoveInput`（ステージの外も寄せない。前に溜めた位置と同じなら足さない）、左ボタンの押離はその位置を先に足してから `PointerButtonInput`、窓へ入る・出るを `PointerPresenceInput`、キーを Flash の keyCode の `KeyInput`（`FlashKeys`。原作が見るキーは原作の keyCode、ほかは 0〔手書き版の表と同じく Shift・Ctrl・Enter・Tab も写すが、原作は見ない。入力欄の編集の Home・End も写す〕。OS の自動リピートも KEY_DOWN。charCode は Godot の `InputEventKey.Unicode`〔打った字。字の無いキーは 0〕。貼り付けのキー〔Ctrl+V〕は、編集できる欄にフォーカスがあるか、同じ Tick に溜めた列に左の押下か Tab の押しがあるときだけ OS のクリップボードを読み、その中身の `ClipboardInput` をキーの前に足す）、窓のフォーカスを `ActivationInput`。届いた順に溜め、次の `RunFrame` の Idle の段で Host が配る。
 - **文字:** `ComposedText` を、枠の内側の余白 2 px（Ruffle `edit_text.rs` の GUTTER）・揃え・行の間・折り返しで描く。改行は `\n`・`\r` の 1 文字ずつ（`\r\n` は 2 つ。Ruffle の配置と同じ）。原作のフォント 6（ＭＳ ゴシック。機器のフォント）は Windows の `MS Gothic` を `SystemFont` で引き（字形の埋込みのビットマップを使う）、1 倍の大きさの字形を最近傍で拡大する。無ければ起動のログに書き、Godot の既定のフォントで描く。AS3 が作った入力欄（ひみつのコードほか。書式の font "ＭＳ　ゴシック" も `MS Gothic`）は、Runtime の字の幅（`ComposedText.Advances`。押した所のキャレットの位置と同じ置き方）の位置に 1 字ずつ置き（太字は 1 px 右へずらして重ねる）、フォーカスのある欄に範囲の選択（範囲の字の幅・高さ ascent + descent の黒の背景と白の字。Ruffle の `edit_text.rs` の選択の色）かキャレット（字の色の 1 px の縦の線。1000 ms の周期の前半だけ見せる）を描く。
@@ -440,7 +441,7 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 - 入力欄と Date（plan「実機プレイで B10 まで」の Task 4・Task 6）: `TextInputTests`（押下のフォーカスとキャレット・当たり判定の順・外した欄のフォーカス・字の入力と restrict・maxChars・編集のキー・文字の外に残った選択・Tab・キーから操作の表・範囲の選択・範囲の置き換え・語の境・Ctrl+A・C・X・V とクリップボード・押したままの移動とクリックの数・AS3 が作った欄の合成〔範囲とキャレット〕・字の幅・台本の実行の合成・`Date` と今の時刻の口）。
 - 音（同 §4.5）: `SoundTests`（再生・停止・音量・SOUND_COMPLETE の時機・URL からの読込み・Host の音の口）・`SoundGenerationTests`（BGM の意図差分を当てた `bgmLoad` を生成・実行）。
 - Probe: `WindowProbeTests`・`WindowProbeDrawingTests`。
-- GodotHost の Godot に依らない部分: `GodotHostLogicTests`（窓の拡大と座標の戻し・窓のキー〔F10・Alt+Enter〕と次の整数倍・キーの表・入力の列・毎 Tick の順〔low でない合成は部分の印で止まる・補間ありは今の絵と中間の絵を返し、なしは中間の絵を作らない〕・表示の選び方〔Tick の後の描画の最初の ⌊R ÷ 60⌋ 回は中間の絵〕・引数・音の口の段取り〔Runtime が SOUND_COMPLETE を配るフレームで止める・終わった再生の音量は渡さない・BGM0 は止める再生に入れない〕・画面への出し方・判定ログ）と `test_godot_host_assets.py`（資産の配置の道具）。
+- GodotHost の Godot に依らない部分: `GodotHostLogicTests`（窓の拡大と座標の戻し・ホストのキー〔F10・F11・Alt+Enter〕と次の整数倍・キーの表・入力の列・毎 Tick の順〔low でない合成は部分の印で止まる・補間ありは今の絵と中間の絵を返し、なしは中間の絵を作らない〕・表示の選び方〔Tick の後の描画の最初の ⌊R ÷ 60⌋ 回は中間の絵〕・引数・音の口の段取り〔Runtime が SOUND_COMPLETE を配るフレームで止める・終わった再生の音量は渡さない・BGM0 は止める再生に入れない〕・画面への出し方・判定ログ）と `test_godot_host_assets.py`（資産の配置の道具）。
 - frontend を起動するテストクラスは、同じコレクション（`FrontendCollection`）で直列に実行する。
 
 ## 限界
