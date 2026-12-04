@@ -320,7 +320,7 @@ public sealed class DiagnoseCommandTests
     // 結果の出力先を返す。
     private static (string Asts, string Code, string Result) Directories()
     {
-        var directory = Path.Combine(@"%TEMP%\opencode", "as3-task3-tests", Guid.NewGuid().ToString("N"));
+        var directory = Path.Combine(Path.GetTempPath(), "opencode", "as3-task3-tests", Guid.NewGuid().ToString("N"));
         var asts = Path.Combine(directory, "ast");
         foreach (var key in Keys)
         {

@@ -13,7 +13,8 @@ from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1]
 SCRIPT = TOOL / "GodotHost/prepare_assets.py"
-TEMP = Path(r"%TEMP%\opencode")
+TEMP = Path(tempfile.gettempdir()) / "opencode"
+TEMP.mkdir(exist_ok=True)
 
 
 def load_tool():
@@ -34,7 +35,6 @@ def make_sounds(directory, skip=(), mp3=(5,)):
 
 class PrepareAssetsTests(unittest.TestCase):
     def setUp(self):
-        TEMP.mkdir(parents=True, exist_ok=True)
         self.directory = tempfile.TemporaryDirectory(dir=TEMP)
         self.addCleanup(self.directory.cleanup)
         self.temp = Path(self.directory.name)

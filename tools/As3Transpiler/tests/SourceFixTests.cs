@@ -26,7 +26,7 @@ public sealed class SourceFixTests
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
     {
-        var output = Path.Combine(@"%TEMP%\opencode", "as3-source-fix-tests", Guid.NewGuid().ToString("N"));
+        var output = Path.Combine(Path.GetTempPath(), "opencode", "as3-source-fix-tests", Guid.NewGuid().ToString("N"));
         var start = new ProcessStartInfo("py") { WorkingDirectory = GenerationTests.Root, RedirectStandardError = true, RedirectStandardOutput = true };
         foreach (var argument in new[] { "tools/As3Transpiler/source_fixes.py", "apply", "--fixes", "tools/As3Transpiler/source-fixes.txt",
                      "--source-dir", "ffdec_export/script/scripts", "--output", output }.Concat(Files))

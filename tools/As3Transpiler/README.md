@@ -41,7 +41,7 @@ $env:PYTHONDONTWRITEBYTECODE = '1'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 ```
 
-frontend のキャッシュ（取得した JAR・コンパイルしたブリッジ・一時の出力）の既定は `%TEMP%\opencode\as3-transpiler-poc`。`--cache` か環境変数 `AS3_FRONTEND_CACHE` で変えられる。テストの一時入力は `%TEMP%\opencode` に置く。
+frontend のキャッシュ（取得した JAR・コンパイルしたブリッジ・一時の出力）の既定は `%TEMP%\opencode\as3-transpiler-poc`。`--cache` か環境変数 `AS3_FRONTEND_CACHE` で変えられる。テストの一時入力は `%TEMP%\opencode` に置く（無ければテストが作る）。
 
 ## コマンド
 

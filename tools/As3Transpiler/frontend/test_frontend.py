@@ -8,7 +8,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
-TEMP = Path(r"%TEMP%\opencode")
+TEMP = Path(tempfile.gettempdir()) / "opencode"
+TEMP.mkdir(exist_ok=True)
 SPEC = importlib.util.find_spec("frontend")
 if SPEC:
     import frontend

@@ -25,7 +25,8 @@ from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1]
 ROOT = TOOL.parents[1]
-TEMP = Path(r"%TEMP%\opencode")
+TEMP = Path(tempfile.gettempdir()) / "opencode"
+TEMP.mkdir(exist_ok=True)
 CORPUS = TOOL / "tests/diagnose/corpus"
 EXPECTED = TOOL / "tests/diagnose/expected"
 # 小コーパスの、宣言のない裸の名前の確認済みの一覧（diagnose.py の既定の一覧は原作の全ソースのもの）。

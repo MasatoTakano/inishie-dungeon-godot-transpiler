@@ -99,7 +99,7 @@ public sealed class GenerationTests
     // 複数の小入力を一つのJVMでfresh解析する（frontend survey）。キーは入力ルートからの `/` 区切り相対パスで、AST の source と同じ。
     internal static IReadOnlyDictionary<string, string> Survey(IReadOnlyDictionary<string, string> files)
     {
-        var dir = Path.Combine(@"%TEMP%\opencode", "as3-task2-tests", Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "opencode", "as3-task2-tests", Guid.NewGuid().ToString("N"));
         var input = Path.Combine(dir, "input");
         var output = Path.Combine(dir, "survey");
         foreach (var (path, text) in files)

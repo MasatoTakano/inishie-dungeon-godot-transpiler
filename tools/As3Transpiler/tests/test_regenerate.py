@@ -11,7 +11,8 @@ from pathlib import Path
 
 TOOL = Path(__file__).resolve().parents[1]
 ROOT = TOOL.parents[1]
-TEMP = Path(r"%TEMP%\opencode")
+TEMP = Path(tempfile.gettempdir()) / "opencode"
+TEMP.mkdir(exist_ok=True)
 ORIGINALS = ROOT / "ffdec_export/script/scripts"
 GENERATED = TOOL / "Generated"
 SOURCES = ["MTrandom.as"]
