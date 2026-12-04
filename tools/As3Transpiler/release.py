@@ -2,14 +2,15 @@
 （Apple Silicon）の 3 つの zip を作る。順に、Godot の export テンプレート（3 つの OS の物。無ければ入れ方を出して止まる）・Godot の版・GodotHost の
 下に原作の素材が無いこと（godot_project_material。pck に入るので）を確かめ → 生成（diagnose.py）→ Godot のライセンスの表記（release_licenses.gd）
 → OS ごとに、抽出の道具の publish（extract.exe・extract。自己完結の単一ファイル。macOS の物は署名を確かめる）→ GodotHost の書き出し
-（export_presets.cfg。Windows・Linux は実行ファイルと data_…/、macOS は .app の入った zip）→ data/*.xml・README.txt（原本は release-README.txt）・
-licenses/（.NET は同梱した版の RID のランタイムパックの LICENSE.TXT・THIRD-PARTY-NOTICES.TXT）を足して zip にする（package。Unix の権限つき）→
-中身の一覧と原作の素材の確かめ（check_package）。どこかで失敗したら止まる（終了 1）。
+（export_presets.cfg。Windows・Linux は実行ファイルと data_…/、macOS は .app の入った zip。macOS は .app を展開して rcodesign で署名し直し、DER の
+entitlements を確かめる: plan「Linux・macOS 対応」§1.5 の「署名し直し」）→ data/*.xml・README.txt（原本は release-README.txt）・licenses/（.NET は
+同梱した版の RID のランタイムパックの LICENSE.TXT・THIRD-PARTY-NOTICES.TXT）を足して zip にする（package。Unix の権限つき）→ 中身の一覧と原作の
+素材の確かめ（check_package）。どこかで失敗したら止まる（終了 1）。
 
 出力はリポジトリのルートの release/（追跡しない）: inishie-dungeon-<日付>-<OS>.zip（OS は windows・linux・macos。中はフォルダ
 inishie-dungeon-<日付>/）と、zip の中身の一覧 inishie-dungeon-<日付>-<OS>.txt（大きさと名前）。作業の場所は release/build/（実行のたびに作り直す）。
 
-    py tools/As3Transpiler/release.py [--godot <Godot 4.7.2 .NET 版のエディターの実行ファイル>]
+    py tools/As3Transpiler/release.py [--godot <Godot 4.7.2 .NET 版のエディターの実行ファイル>] [--rcodesign <rcodesign の実行ファイル>]
 """
 
 import argparse
@@ -70,7 +71,9 @@ ORIGINAL_DIRECTORIES = {"assets", "bgm", "ffdec_export", "audio"}
 ORIGINAL_NAME = re.compile(r"audiostock_|snd\d", re.IGNORECASE)
 # GodotHost の下で pck に入らない物: Godot の作業物と C# のビルドの出力。
 GODOT_OUTPUTS = {".godot", "bin", "obj"}
+MH_MAGIC_64, FAT_MAGIC = b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe"   # 64 bit の Mach-O（小さい端）・fat（大きい端）の頭
 LC_CODE_SIGNATURE = 0x1D
+DER_ENTITLEMENTS = 0xFADE7172
 
 
 def original_material(names):
@@ -94,29 +97,32 @@ def godot_project_material(directory):
 def package(archive, stage, executables, app=None):
     """stage（配布物のフォルダ）を zip にする。項目は stage の名前のフォルダの下で、Unix の権限を書く（作った OS は Unix。フォルダは 755、
     executables〔stage からの / 区切りのパス〕は 755、ほかは 644。Windows の Python の zipfile は書かないので、書かないと Linux の unzip が実行の
-    権限を付けない）。app（Godot が書き出した macOS の zip）があれば、その中の .app の項目を権限ごと写し、.app のフォルダの名前を APP にする。"""
+    権限を付けない）。app（Godot が書き出した macOS の zip と、それを展開して署名し直した .app のフォルダの組）があれば、.app のフォルダの中身を
+    APP の名前のフォルダの下に入れ、ファイルには Godot の zip の同じパスの項目の権限を付ける（無い項目は 644）。"""
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as output:
-        for path in sorted(stage.rglob("*")):
-            relative = path.relative_to(stage).as_posix()
-            entry = zipfile.ZipInfo.from_file(path, f"{stage.name}/{relative}")
-            entry.create_system = 3
-            if path.is_dir():
-                entry.external_attr = 0o40755 << 16 | 0x10
-                output.writestr(entry, b"")
-                continue
-            entry.external_attr = (0o100755 if relative in executables else 0o100644) << 16
-            entry.compress_type = zipfile.ZIP_DEFLATED
-            with open(path, "rb") as source, output.open(entry, "w") as target:
-                shutil.copyfileobj(source, target)
+        write_tree(output, stage, stage.name, {relative: 0o100755 for relative in executables})
         if app is None:
             return
-        with zipfile.ZipFile(app) as export:
-            for entry in export.infolist():
-                copy = zipfile.ZipInfo(f"{stage.name}/{APP}/{entry.filename.split('/', 1)[1]}", entry.date_time)
-                copy.create_system, copy.external_attr, copy.file_size = entry.create_system, entry.external_attr, entry.file_size
-                copy.compress_type = zipfile.ZIP_DEFLATED
-                with export.open(entry) as source, output.open(copy, "w") as target:
-                    shutil.copyfileobj(source, target)
+        export, folder = app
+        with zipfile.ZipFile(export) as godot:
+            modes = {entry.filename.split("/", 1)[1]: entry.external_attr >> 16 for entry in godot.infolist()}
+        write_tree(output, folder, f"{stage.name}/{APP}", modes)
+
+
+def write_tree(output, folder, top, modes):
+    """folder の下を top の下の項目として zip（output）に書く。フォルダは 755、ファイルは modes（folder からの / 区切りのパス → 権限）か 644。"""
+    for path in sorted(folder.rglob("*")):
+        relative = path.relative_to(folder).as_posix()
+        entry = zipfile.ZipInfo.from_file(path, f"{top}/{relative}")
+        entry.create_system = 3
+        if path.is_dir():
+            entry.external_attr = 0o40755 << 16 | 0x10
+            output.writestr(entry, b"")
+            continue
+        entry.external_attr = modes.get(relative, 0o100644) << 16
+        entry.compress_type = zipfile.ZIP_DEFLATED
+        with open(path, "rb") as source, output.open(entry, "w") as target:
+            shutil.copyfileobj(source, target)
 
 
 def check_package(archive):
@@ -135,16 +141,83 @@ def require_code_signature(path):
     """64 bit の Mach-O（publish した macOS の extract。thin）に署名（load command の LC_CODE_SIGNATURE）が無ければ止まる（plan「Linux・macOS
     対応」§1.4。Apple Silicon は署名の無い arm64 のコードを動かさない。.NET SDK 9 は macOS の上でだけ extract に署名を付けた）。"""
     data = path.read_bytes()
-    magic, _, _, _, commands = struct.unpack_from("<IiiII", data)
-    if magic != 0xFEEDFACF:
+    if data[:4] != MH_MAGIC_64:
         fail(f"64 bit の Mach-O でありません: {path}")
-    position, found = 32, set()
-    for _ in range(commands):
-        command, size = struct.unpack_from("<II", data, position)
-        found.add(command)
-        position += size
-    if LC_CODE_SIGNATURE not in found:
+    if LC_CODE_SIGNATURE not in {command for command, _ in load_commands(data)}:
         fail(f"macOS の extract に署名（Mach-O の LC_CODE_SIGNATURE）がありません: {path}（.NET SDK 10 で publish してください）")
+
+
+def load_commands(piece):
+    """64 bit の Mach-O（1 つのスライス）の load command の番号と、その頭の位置。"""
+    position = 32
+    for _ in range(struct.unpack_from("<I", piece, 16)[0]):
+        command, size = struct.unpack_from("<II", piece, position)
+        yield command, position
+        position += size
+
+
+def mach_o_slices(data):
+    """64 bit の Mach-O のスライス（thin はそれ自身、fat は中の各スライス）。Mach-O でなければ空。"""
+    if data[:4] == MH_MAGIC_64:
+        return [data]
+    if data[:4] != FAT_MAGIC:
+        return []
+    table = (struct.unpack_from(">iiIII", data, 8 + 20 * index) for index in range(struct.unpack_from(">I", data, 4)[0]))
+    return [data[offset:offset + size] for _, _, offset, size, _ in table]
+
+
+def require_der_entitlements(path):
+    """path が Mach-O なら、各スライスの署名の DER の entitlements（SuperBlob の中の magic 0xFADE7172 の blob）の長さが最小の形でなければ止まる
+    （plan「Linux・macOS 対応」§1.5 の「署名し直し」）。確かめた blob の数を返す（Mach-O でない・署名や blob が無いときは 0）。"""
+    count = 0
+    for piece in mach_o_slices(path.read_bytes()):
+        for command, position in load_commands(piece):
+            if command != LC_CODE_SIGNATURE:
+                continue
+            offset, size = struct.unpack_from("<II", piece, position + 8)
+            signature = piece[offset:offset + size]   # SuperBlob（大きい端）: magic・長さ・blob の数・index（番号・位置）
+            for index in range(struct.unpack_from(">I", signature, 8)[0]):
+                blob = struct.unpack_from(">I", signature, 16 + 8 * index)[0]
+                magic, length = struct.unpack_from(">II", signature, blob)
+                if magic == DER_ENTITLEMENTS:
+                    require_minimal_der(signature[blob + 8:blob + length], path)
+                    count += 1
+    return count
+
+
+def require_minimal_der(data, where):
+    """DER（ASN.1）のバイト列を入れ子まで読み、長さが最小の形でない（128 未満を長い形で書く・長い形の頭が 0・不定長）か、中身が外に収まらなければ
+    止まる。Godot 4.7.2 の署名は DER の entitlements の長さを全部 82 hi lo で書き、macOS 26 は起動を止める（godotengine/godot#124317）。"""
+    def walk(start, end):
+        position = start
+        while position < end:
+            if data[position] & 0x1F == 0x1F or position + 2 > end:
+                fail(f"DER を読めません（位置 {position}）: {where}")
+            first = data[position + 1]
+            head, length = 2, first
+            if first >= 0x80:
+                digits = data[position + 2:position + 2 + (first & 0x7F)]
+                head, length = 2 + len(digits), int.from_bytes(digits, "big")
+                if not digits or digits[0] == 0 or length < 0x80:
+                    fail(f"DER の長さが最小の形でありません（位置 {position}・{data[position + 1:position + head].hex(' ')}）: {where}")
+            if position + head + length > end:
+                fail(f"DER の中身が外に収まりません（位置 {position}）: {where}")
+            if data[position] & 0x20:
+                walk(position + head, position + head + length)
+            position += head + length
+
+    walk(0, len(data))
+
+
+def find_rcodesign(path):
+    """rcodesign の実行ファイル（path〔--rcodesign〕か PATH の rcodesign）。無ければ入れ方を案内して止まる（plan「Linux・macOS 対応」§1.5 の
+    「署名し直し」）。"""
+    rcodesign = shutil.which(path or "rcodesign")
+    if rcodesign is None:
+        fail(f"rcodesign が見つかりません（{path or 'PATH の rcodesign'}）。macOS の .app の署名し直しに使います（Godot 4.7.2 の署名の不具合の"
+             "回避）。GitHub の indygreg/apple-platform-rs のリリースの apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip を展開し、"
+             "--rcodesign で rcodesign.exe を指定するか、PATH に置いてください。")
+    return rcodesign
 
 
 def fail(message):
@@ -160,7 +233,7 @@ def run(step, command, **options):
         fail(f"{step}が失敗しました（終了コード {code}）。")
 
 
-def release(target, name, godot, dotnet, licenses, env):
+def release(target, name, godot, dotnet, rcodesign, licenses, env):
     """1 つの OS の zip（release/inishie-dungeon-<日付>-<OS>.zip）と中身の一覧を作る。"""
     work = OUTPUT / "build" / target.name
     stage = work / name
@@ -185,6 +258,11 @@ def release(target, name, godot, dotnet, licenses, env):
         if len(apps) != 1:
             fail(f"書き出しの zip に .app が 1 つでありません: {exported}")
         folder = apps[0]
+        # Godot 4.7.2 の署名は DER の entitlements が DER でなく、macOS 26 が起動を止める（godotengine/godot#124317）。rcodesign で ad-hoc で
+        # 署名し直す（中の Mach-O を全部。識別子・Hardened Runtime・entitlements は引き継ぐ）。直った Godot（4.7.3 か 4.8）に上げたら外す。
+        run("macos の .app の署名し直し", [rcodesign, "sign", folder], cwd=ROOT, env=env)
+        count = sum(require_der_entitlements(path) for path in sorted(folder.rglob("*")) if path.is_file())
+        print(f"[macos の .app の署名の確かめ] DER の entitlements {count} 個の長さが最小の形", flush=True)
         executable = folder / "Contents/MacOS" / plistlib.loads((folder / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
     else:
         folder, executable = stage, exported
@@ -208,7 +286,7 @@ def release(target, name, godot, dotnet, licenses, env):
         shutil.copy2(pack / file, stage / "licenses" / copy)
 
     archive = OUTPUT / f"{name}-{target.name}.zip"
-    package(archive, stage, target.executables, app=exported if target.app else None)
+    package(archive, stage, target.executables, app=(exported, folder) if target.app else None)
     count = check_package(archive)
     print(f"[完了] {archive}（{archive.stat().st_size:,} バイト・項目 {count} 個・原作の素材なし）。中身の一覧 {archive.with_suffix('.txt')}",
           flush=True)
@@ -217,6 +295,7 @@ def release(target, name, godot, dotnet, licenses, env):
 def main():
     parser = argparse.ArgumentParser(description="配布の zip を作る（release/inishie-dungeon-<日付>-<windows|linux|macos>.zip）。")
     parser.add_argument("--godot", help="Godot 4.7.2 .NET 版のエディターの実行ファイル（既定は PATH の godot。godot.cmd でもよい）")
+    parser.add_argument("--rcodesign", help="rcodesign（apple-codesign 0.29.0）の実行ファイル（既定は PATH の rcodesign。macOS の .app の署名し直し）")
     args = parser.parse_args()
 
     missing = [target.template for target in TARGETS if not (GODOT_TEMPLATES / target.template).is_file()]
@@ -239,6 +318,7 @@ def main():
     dotnet = shutil.which("dotnet")
     if dotnet is None:
         fail("dotnet が見つかりません（.NET SDK を入れてください）。")
+    rcodesign = find_rcodesign(args.rcodesign)
 
     name = "inishie-dungeon-" + datetime.date.today().strftime("%Y%m%d")
     build = OUTPUT / "build"
@@ -257,7 +337,7 @@ def main():
     licenses.mkdir()
     run("Godot のライセンスの表記", [godot, "--headless", "--script", HERE / "release_licenses.gd", "--", licenses], cwd=build, env=env)
     for target in TARGETS:
-        release(target, name, godot, dotnet, licenses, env)
+        release(target, name, godot, dotnet, rcodesign, licenses, env)
 
 
 if __name__ == "__main__":
