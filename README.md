@@ -16,15 +16,21 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 
 ## 遊ぶ（配布の zip）
 
-遊ぶだけなら、道具は要らない（Windows 10・11 の x64 だけ。.NET・Godot・Java・Python・FFDec を入れない）。
+遊ぶだけなら、道具は要らない（.NET・Godot・Java・Python・FFDec を入れない）。配布の zip は OS ごとに 3 つ（作り方は下の「配布の zip を作る」）。
 
-1. 配布の zip（`inishie-dungeon-<日付>.zip`。作り方は下の「配布の zip を作る」）を展開する。
+| OS | zip | extract | 起動 |
+|---|---|---|---|
+| Windows 10・11（x64） | `inishie-dungeon-<日付>-windows.zip` | `extract.exe` をダブルクリック | `InishieDungeon.exe` |
+| Linux（x86_64。日本語のフォントが要る） | `inishie-dungeon-<日付>-linux.zip`（`unzip` ほか権限を保つ道具で展開） | 端末で `./extract` | `./InishieDungeon.x86_64` |
+| macOS 13 以上（Apple Silicon） | `inishie-dungeon-<日付>-macos.zip` | 先にターミナルで `xattr -dr com.apple.quarantine <展開したフォルダ>`。`extract` をダブルクリック | `InishieDungeon.app` |
+
+1. 配布の zip を展開する。
 2. 自分の持つ原作の `inishie.swf` を、展開したフォルダに置く。
 3. 任意で、別に手に入れた `Inishie-Dungeon OST.zip` を zip のまま同じフォルダに置く（無ければ BGM が鳴らないだけ）。
-4. `extract.exe` を 1 回動かす（`inishie.swf` から画像・SE を、OST.zip から BGM を取り出す）。
-5. `InishieDungeon.exe` で遊ぶ。
+4. `extract` を 1 回動かす（`inishie.swf` から画像・SE を、OST.zip から BGM を取り出す）。
+5. 起動して遊ぶ。
 
-詳しい手順と、止まるときの見方は zip の中の `README.txt`（原本は [`tools/As3Transpiler/release-README.txt`](tools/As3Transpiler/release-README.txt)）。
+詳しい手順と、止まるときの見方は zip の中の `README.txt`（3 つの zip で同じ。原本は [`tools/As3Transpiler/release-README.txt`](tools/As3Transpiler/release-README.txt)）。
 
 ## 素材の扱い
 
@@ -33,7 +39,7 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 | 物 | 何か | リポジトリ | 配布の zip | 置き方 |
 |---|---|---|---|---|
 | `inishie.swf` | 原作の SWF | 入れない | 入れない | 利用者が自分の持つ物を置く |
-| 画像・SE（`assets/`） | 原作の SWF の中の画像 66 枚と SE 176 個 | 入れない | 入れない | 抽出の道具（`extract.exe`）が `inishie.swf` から書く |
+| 画像・SE（`assets/`） | 原作の SWF の中の画像 66 枚と SE 176 個 | 入れない | 入れない | 抽出の道具（`extract`。Windows は `extract.exe`）が `inishie.swf` から書く |
 | BGM（`bgm/`） | `Inishie-Dungeon OST.zip` の mp3 31 曲。原作の SWF には入っていない（原作の SWF は BGM を鳴らさない。鳴らすのは意図差分。2026-12-01 ユーザー決定） | 入れない | 入れない | 利用者が別に手に入れた OST.zip を置き、抽出の道具が書く。無くても動く |
 | 原作の AS3（`ffdec_export/script/scripts/`） | 原作の SWF の中のプログラム | 入れない | 入れない | 開発で生成物を作るときだけ、FFDec で書き出す（下の「開発する」） |
 | ゲームのロジック（生成物） | 原作の AS3 を機械変換した C#（`*.g.cs`）とその DLL | 入れない（`*.g.cs` は追跡しない） | 入れる（DLL。2026-12-04 ユーザー決定） | 開発の側で作ってビルドする |
@@ -73,7 +79,7 @@ dotnet run --project tools/As3Transpiler/Extract -- --root . --no-wait
 
 - **1 行目（FFDec の書き出し）:** スクリプトだけ（形式は既定の AS）。FFDec の場所はインストール先に合わせる。
 - **2 行目（AS3 の改行）:** FFDec は AS3 を CRLF で書き出すので、LF に直す。進捗表（`docs/coverage/As3Transpiler.md`）は LF の AS3 から作ったので、LF なら `diagnose.py` の後に `git status` が空になり、書き出しが同じだと確かめられる。CRLF のままでも生成物は同じで、進捗表の原文マニフェストの指紋の 1 行だけが変わる。
-- **3 行目（抽出の道具）:** `assets/`（画像・SE）と `bgm/`（BGM）を書く。配布の zip の `extract.exe` と同じ物。
+- **3 行目（抽出の道具）:** `assets/`（画像・SE）と `bgm/`（BGM）を書く。配布の zip の `extract`（Windows は `extract.exe`）と同じ物。
 
 **worktree での作業:** 素材は追跡しないので、`git worktree add` で作った worktree には無い。道具とテストは worktree のルートから読むので、worktree のルートに main の作業ツリーの素材へのジャンクション（`ffdec_export`・`assets`・`bgm`）と、`inishie.swf` のハードリンクを置く（`data/` は追跡しているので要らない）。worktree で抽出の道具を動かすと、ジャンクションの先（main の作業ツリーの `assets/`・`bgm/`）へ書く。
 
@@ -116,14 +122,14 @@ godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 
 
 ### 配布の zip を作る
 
-利用者向けの配布物（`release/inishie-dungeon-<日付>.zip`）を、リポジトリのルートで作る。
+利用者向けの配布物（`release/inishie-dungeon-<日付>-windows.zip`・`-linux.zip`・`-macos.zip`）を、リポジトリのルートで 1 回で作る（開発は Windows だけ）。
 
 ```bat
 py tools/As3Transpiler/release.py
 ```
 
-- 要る物: 上の「道具」と「素材を置く」（生成に使う）と、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。
-- 生成 → `extract.exe` の publish → GodotHost の書き出し（`InishieDungeon.exe`。.NET のランタイムごと）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし、中身の一覧（`release/inishie-dungeon-<日付>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
+- 要る物: 上の「道具」と「素材を置く」（生成に使う）と、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。.NET SDK は 10（macOS の `extract` の ad-hoc の署名を Windows で付ける）。
+- 生成 → OS ごとに `extract` の publish → GodotHost の書き出し（.NET のランタイムごと。macOS は `.app`）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし（Linux・macOS の実行ファイルは Unix の権限 755）、中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
 
 ## 来歴
 
