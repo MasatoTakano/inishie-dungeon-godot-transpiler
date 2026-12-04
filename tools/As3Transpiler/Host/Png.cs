@@ -3,7 +3,7 @@ using System.IO.Compression;
 
 namespace As3Transpiler.Host;
 
-// PNG の読込み（FFDec の書き出しの形だけ: ビット深度 8・色の型 2〔RGB〕と 6〔RGBA〕・インターレースなし）。Godot に依らないヘッドレスの
+// PNG の読込み（抽出の道具の書き出しの形〔FFDec と同じ〕だけ:ビット深度 8・色の型 2〔RGB〕と 6〔RGBA〕・インターレースなし）。Godot に依らないヘッドレスの
 // 資産の口のため。ほかの形は NotSupportedException（資産の誤り）。PNG の仕様（W3C Portable Network Graphics 第 2 版）の 5〜9 節。
 internal static class Png
 {
