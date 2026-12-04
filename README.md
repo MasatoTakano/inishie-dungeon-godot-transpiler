@@ -1,6 +1,6 @@
 # inishie-dungeon-godot-transpiler
 
-Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械変換するトランスコンパイラと、その生成物を動かすホスト。生成物は Godot 4.7.2 .NET のホスト（GodotHost）で動き、B40F のエンディング 0 まで実機で遊べた（2026-12-03）。今は真エンディング（B110）までを進めている（[`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md)）。
+Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械変換するトランスコンパイラと、その生成物を動かすホスト。生成物は Godot 4.7.2 .NET のホスト（GodotHost）で動き、B40F のエンディング 0 まで実機で遊べた（2026-12-03。Godot 4.6.3・.NET 8 のとき）。今は真エンディング（B110）までを進めている（[`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md)）。
 
 - 道具の構成・コマンド・規則: [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)
 - 作業の規則: [`AGENTS.md`](AGENTS.md)
