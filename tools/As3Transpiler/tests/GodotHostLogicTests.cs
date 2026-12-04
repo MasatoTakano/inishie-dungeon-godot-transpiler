@@ -48,7 +48,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal((stageX, stageY), new StageView(scale, offsetX, offsetY).ToStage(x, y));
     }
 
-    // ---- ホストのキー（F9・F10・F11・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
+    // ---- ホストのキー（F9・F10・F11・F12・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
 
     // 引数は、画面の使える範囲から窓の枠を引いた大きさ。1904×993 は 1920×1032（1080p からタスクバー 48）から枠 16×39 を引いた例で、
     // 1904 / 480 = 3、993 / 360 = 2 → 最大 2 倍。
@@ -72,7 +72,8 @@ public sealed class GodotHostLogicTests
     [InlineData("F9", HostKey.NextViewRange)]
     [InlineData("F10", HostKey.NextScale)]
     [InlineData("F11", HostKey.ToggleFps)]
-    public void F9とF10とF11は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
+    [InlineData("F12", HostKey.ToggleFps)]   // macOS は F11 が「デスクトップを表示」に取られる（plan「Linux・macOS 対応」M9）
+    public void F9とF10とF11とF12は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
     {
         var keys = new HostKeys();
         Assert.Equal(command, keys.Key(key, pressed: true, echo: false, alt: false));
@@ -232,7 +233,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal(seed, HostArgs.SeedFromClock(ticks));
     }
 
-    // ---- 基準の場所（assets/・bgm/・data/ を読む所。plan「配布物」§1.1・§1.5）
+    // ---- 基準の場所（assets/・bgm/・data/ を読む所。plan「配布物」§1.1・§1.5、plan「Linux・macOS 対応」§1.3・§1.10）
 
     // 書き出した exe（Godot の機能 template）は exe のフォルダ（配布物を展開したフォルダ）。Godot の返すパスは / 区切り。
     [Theory]
@@ -251,6 +252,33 @@ public sealed class GodotHostLogicTests
     public void 書き出したmacOSの基準の場所はappのあるフォルダ(string executable, string root)
     {
         Assert.Equal(root, BaseLocation.Resolve(exported: true, executable, "res://"));
+    }
+
+    // 実行ファイルの .app（plan「Linux・macOS 対応」§1.10）: <名前>.app/Contents/MacOS/<実行ファイル> のときだけ、その .app。
+    [Theory]
+    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.app/Contents/MacOS/AS3 Transpiler GodotHost", @"C:\Games\inishie-dungeon\InishieDungeon.app")]
+    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.exe", null)]                  // .app の中でない
+    [InlineData("C:/Games/inishie-dungeon/Contents/MacOS/InishieDungeon", null)]       // Contents の親が .app でない
+    [InlineData("C:/Games/InishieDungeon.app/Contents/Resources/InishieDungeon", null)] // MacOS でない
+    [InlineData("C:/Games/InishieDungeon.app/MacOS/InishieDungeon", null)]             // Contents の下でない
+    [InlineData("C:/Games/InishieDungeon.app/Contents/MacOS/Helpers/InishieDungeon", null)] // MacOS の直下でない
+    public void 実行ファイルのappはContentsのMacOSの直下のときだけ(string executable, string? app)
+    {
+        Assert.Equal(app, BaseLocation.AppBundle(executable));
+    }
+
+    // macOS が写して動かしている .app（App Translocation。plan「Linux・macOS 対応」§1.10）: 写した先の実行ファイルを、元の .app の中の同じ
+    // 実行ファイルへ置き換えると、基準の場所は元の .app の 1 つ上（展開したフォルダ）。元の .app のパスの末尾の / があっても同じ。
+    [Theory]
+    [InlineData("C:/Users/me/Downloads/inishie-dungeon-20261204/InishieDungeon.app")]
+    [InlineData("C:/Users/me/Downloads/inishie-dungeon-20261204/InishieDungeon.app/")]
+    public void 写して動かしているmacOSの基準の場所は元のappのあるフォルダ(string originalApp)
+    {
+        const string executable = "C:/private/var/folders/xy/abc/T/AppTranslocation/0A1B2C3D/d/InishieDungeon.app/Contents/MacOS/AS3 Transpiler GodotHost";
+        string original = BaseLocation.InApp(executable, originalApp);
+        Assert.Equal(@"C:\Users\me\Downloads\inishie-dungeon-20261204\InishieDungeon.app\Contents\MacOS\AS3 Transpiler GodotHost", original);
+        Assert.Equal(@"C:\Users\me\Downloads\inishie-dungeon-20261204", BaseLocation.Resolve(exported: true, original, "res://"));
+        Assert.Equal(@"C:\private\var\folders\xy\abc\T\AppTranslocation\0A1B2C3D\d", BaseLocation.Resolve(exported: true, executable, "res://"));
     }
 
     // godot --path で動かすとき（エディターの実行ファイル）は res://（tools/As3Transpiler/GodotHost）から 3 つ上のリポジトリのルート。

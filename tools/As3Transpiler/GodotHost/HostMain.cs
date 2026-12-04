@@ -13,7 +13,7 @@ namespace As3Transpiler.GodotHost;
 // 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る。マップの表示範囲の段が 0 で
 // ない Tick は、広い絵の世界の層と画面の層の 2 枚を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
 // 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
-// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
+// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11 と F12・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -95,9 +95,19 @@ public partial class HostMain : Control
         // 記録は保存の場所を読む前（最初の RunFrame の前）に始め、起動のログから書く。
         if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed, startTime);
         // 基準の場所（BaseLocation）: 書き出した実行ファイルはそのフォルダ（macOS は .app のあるフォルダ）、godot --path は res:// から 3 つ上（リポジトリのルート）。
-        string root = BaseLocation.Resolve(OS.HasFeature("template"), OS.GetExecutablePath(), ProjectSettings.GlobalizePath("res://"));
+        // 書き出した macOS で、macOS が .app を写して動かしているとき（App Translocation）は、元の .app の中の実行ファイルのパスで決める（plan「Linux・macOS 対応」§1.10）。
+        bool exported = OS.HasFeature("template");
+        string executable = OS.GetExecutablePath();
+        string translocation = "";
+        if (exported && OS.HasFeature("macos") && BaseLocation.AppBundle(executable) is { } app)
+        {
+            string? originalApp = AppTranslocation.OriginalPath(app);
+            translocation = originalApp is null ? "（.app は写されていない）" : $"（.app は macOS が写して動かしている。写した先 {app}・元 {originalApp}）";
+            if (originalApp is not null) executable = BaseLocation.InApp(executable, originalApp);
+        }
+        string root = BaseLocation.Resolve(exported, executable, ProjectSettings.GlobalizePath("res://"));
         string assets = Path.Combine(root, "assets");
-        Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）基準の場所 {root}");
+        Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）基準の場所 {root}{translocation}");
 
         // 生成物（GeneratedAll。追跡しない。py tools/As3Transpiler/diagnose.py が作る）。Godot がこのアセンブリを読んだ読込みの文脈で引く。
         // プロジェクトの参照なので、出力に DLL がいつもある（生成物が無いときは空のアセンブリで、Main が無い）。
@@ -107,7 +117,7 @@ public partial class HostMain : Control
 
         // 資産（抽出の道具が基準の場所の assets/ へ書く。res:// の外なので Godot の import を通さず、Host の FileAssets が読む）。
         if (!Directory.Exists(Path.Combine(assets, "images")) || !Directory.Exists(Path.Combine(assets, "sounds")))
-            throw new InvalidOperationException($"資産がありません: {assets}。抽出の道具を実行してください（配布物は同じフォルダの extract〔Windows は extract.exe〕。macOS で extract の後もこの案内が出るときは、README.txt の隔離の印を外す手順を行ってください。開発はリポジトリのルートで dotnet run --project tools/As3Transpiler/Extract -- --root .）。");
+            throw new InvalidOperationException($"資産がありません: {assets}。抽出の道具を実行してください（配布物は同じフォルダの extract〔Windows は extract.exe〕。macOS で extract の後もこの案内が出るときは、README.txt の macOS の所〔フォルダへのアクセスの許可・うまくいかないときの手順〕を見てください。開発はリポジトリのルートで dotnet run --project tools/As3Transpiler/Extract -- --root .）。");
         Log($"[起動] 資産 {assets}（画像 {Directory.GetFiles(Path.Combine(assets, "images"), "*.png").Length} 枚・音 {Directory.GetFiles(Path.Combine(assets, "sounds")).Length} 個）");
 
         string fontName = StageOutput.FontName(6);
@@ -213,7 +223,7 @@ public partial class HostMain : Control
         _notice.AddThemeColorOverride("font_color", Colors.White);
         _notice.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.5f, 0, 0, 0.85f) });
         AddChild(_notice);
-        // fps の表示（F11。起動のときは出さない）。ステージの左上に置く（Layout）。
+        // fps の表示（F11・F12。起動のときは出さない）。ステージの左上に置く（Layout）。
         _fps = new Label { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
         _fps.AddThemeColorOverride("font_color", Colors.White);
         _fps.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.6f) });
@@ -289,7 +299,7 @@ public partial class HostMain : Control
         window.Mode = window.Mode == Window.ModeEnum.Windowed ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed;
     }
 
-    // ホストの設定を書く（F9・F10・F11・Alt+Enter のたび。ヘッドレスでは書かない）。
+    // ホストの設定を書く（F9・F10・F11・F12・Alt+Enter のたび。ヘッドレスでは書かない）。
     private void SaveSettings()
     {
         if (_settingsPath is null) return;
@@ -302,7 +312,7 @@ public partial class HostMain : Control
         }.Save(_settingsPath);
     }
 
-    // ホストのキー（F9・F10・F11・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ。ほかの入力は届いた順に溜め（InputQueue）、
+    // ホストのキー（F9・F10・F11・F12・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ。ほかの入力は届いた順に溜め（InputQueue）、
     // 次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
     public override void _Input(InputEvent @event)
     {
