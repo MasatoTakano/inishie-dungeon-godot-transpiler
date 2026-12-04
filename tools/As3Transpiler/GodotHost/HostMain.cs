@@ -94,7 +94,7 @@ public partial class HostMain : Control
         string saveDir = _args.SaveDir ?? ProjectSettings.GlobalizePath("user://save");
         // 記録は保存の場所を読む前（最初の RunFrame の前）に始め、起動のログから書く。
         if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed, startTime);
-        // 基準の場所（BaseLocation）: 書き出した exe は exe のフォルダ、godot --path は res:// から 3 つ上（リポジトリのルート）。
+        // 基準の場所（BaseLocation）: 書き出した実行ファイルはそのフォルダ（macOS は .app のあるフォルダ）、godot --path は res:// から 3 つ上（リポジトリのルート）。
         string root = BaseLocation.Resolve(OS.HasFeature("template"), OS.GetExecutablePath(), ProjectSettings.GlobalizePath("res://"));
         string assets = Path.Combine(root, "assets");
         Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）基準の場所 {root}");
@@ -107,7 +107,7 @@ public partial class HostMain : Control
 
         // 資産（抽出の道具が基準の場所の assets/ へ書く。res:// の外なので Godot の import を通さず、Host の FileAssets が読む）。
         if (!Directory.Exists(Path.Combine(assets, "images")) || !Directory.Exists(Path.Combine(assets, "sounds")))
-            throw new InvalidOperationException($"資産がありません: {assets}。抽出の道具を実行してください（配布物は同じフォルダの extract.exe、開発はリポジトリのルートで dotnet run --project tools/As3Transpiler/Extract -- --root .）。");
+            throw new InvalidOperationException($"資産がありません: {assets}。抽出の道具を実行してください（配布物は同じフォルダの extract〔Windows は extract.exe〕。macOS で extract の後もこの案内が出るときは、README.txt の隔離の印を外す手順を行ってください。開発はリポジトリのルートで dotnet run --project tools/As3Transpiler/Extract -- --root .）。");
         Log($"[起動] 資産 {assets}（画像 {Directory.GetFiles(Path.Combine(assets, "images"), "*.png").Length} 枚・音 {Directory.GetFiles(Path.Combine(assets, "sounds")).Length} 個）");
 
         string fontName = StageOutput.FontName(6);

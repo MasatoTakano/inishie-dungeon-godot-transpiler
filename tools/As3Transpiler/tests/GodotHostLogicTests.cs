@@ -243,6 +243,16 @@ public sealed class GodotHostLogicTests
         Assert.Equal(root, BaseLocation.Resolve(exported: true, executable, "res://"));
     }
 
+    // 書き出した macOS の実行ファイル（<名前>.app/Contents/MacOS/<実行ファイル>）は、.app のあるフォルダ（plan「Linux・macOS 対応」§1.3）。
+    // .app の中でない MacOS のフォルダは、ほかの OS と同じく実行ファイルのフォルダ。
+    [Theory]
+    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.app/Contents/MacOS/InishieDungeon", @"C:\Games\inishie-dungeon")]
+    [InlineData("C:/Games/inishie-dungeon/Contents/MacOS/InishieDungeon", @"C:\Games\inishie-dungeon\Contents\MacOS")]
+    public void 書き出したmacOSの基準の場所はappのあるフォルダ(string executable, string root)
+    {
+        Assert.Equal(root, BaseLocation.Resolve(exported: true, executable, "res://"));
+    }
+
     // godot --path で動かすとき（エディターの実行ファイル）は res://（tools/As3Transpiler/GodotHost）から 3 つ上のリポジトリのルート。
     [Theory]
     [InlineData("C:/repo/tools/As3Transpiler/GodotHost/", @"C:\repo")]
