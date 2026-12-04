@@ -10,9 +10,9 @@
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
-| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `2d5ff94b23f905d3a49fc6d15b23f435b4966bb70c1a04b18ae75f6bddf04810` |
-| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `779c646915320514c9fb2d16c9b82601b7551b5249424a9aedc35c63f3d8295d` |
-| 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `2f1681c0a5a74a511bf43cc382b9cbfab70d379ffdf1491099e8b3976a8c821b` |
+| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `ec0242bcc3e4840f74d01bac54ccbd18ed327b12417b787cd56c01bd7a27ec6e` |
+| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `4590f4808a378c45582620f8a26046923f3dacdd8c83632a11d8d1d29e09507b` |
+| 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `6ab8233f3d13416cef7a44b5da136be2f9360b74c1f09c16de22876e07d4b5e9` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
 | 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `9e0cb771b884d5fd1e7e7698529338f6c64b5661ee8ea59bacf975fdf7d6fd2e` |
 

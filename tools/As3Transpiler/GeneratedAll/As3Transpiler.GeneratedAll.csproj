@@ -2,7 +2,7 @@
   <!-- 全ファイルの生成物（*.g.cs。git で追跡しない）を Runtime と一緒に1アセンブリへ（設計 2026-11-30 §4.1）。
        生成物は diagnose.py が書く（py tools/As3Transpiler/diagnose.py）。生成コードは暗黙 using に依らない。 -->
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>As3Transpiler.Generated</RootNamespace>

@@ -141,7 +141,7 @@ internal static class SharedObjectFormat
         writer.WriteEndObject();
     }
 
-    // Utf8JsonWriter は対にならないサロゲートを黙って U+FFFD に置き換える（.NET 8）ので、書く前に止める。Flash Player の AMF3 の文字列（UTF-8）が
+    // Utf8JsonWriter は対にならないサロゲートを黙って U+FFFD に置き換える（.NET 8 と 10）ので、書く前に止める。Flash Player の AMF3 の文字列（UTF-8）が
     // どう書くかは確かめていない。原作が保存する文字列（名前の入力は画面の文字盤）に、この形は無い。
     private static string CheckSurrogates(string text)
     {

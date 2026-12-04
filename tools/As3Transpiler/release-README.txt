@@ -83,4 +83,4 @@ save の 1 つ上（%APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost）に�
 licenses フォルダに、同梱している物のライセンスの表記があります。
 
 - Godot-LICENSE.txt・Godot-COPYRIGHT.txt   Godot Engine と、Godot が含む物
-- dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 8 のランタイム（InishieDungeon.exe と extract.exe が同梱）
+- dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 10 のランタイム（InishieDungeon.exe と extract.exe が同梱）

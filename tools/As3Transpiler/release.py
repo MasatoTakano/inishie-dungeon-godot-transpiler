@@ -8,7 +8,7 @@ export_presets.cfg）→ data/*.xml・README.txt（原本は release-README.txt�
 inishie-dungeon-<日付>.txt（大きさと名前）。作業の場所は release/build/ と release/inishie-dungeon-<日付>/（実行のたびに作り直す）。zip の
 中身に原作の素材（original_material）があれば、zip を消して止まる。
 
-    py tools/As3Transpiler/release.py [--godot <Godot 4.6.3 .NET 版のエディターの実行ファイル>]
+    py tools/As3Transpiler/release.py [--godot <Godot 4.7.2 .NET 版のエディターの実行ファイル>]
 """
 
 import argparse
@@ -25,7 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUTPUT = ROOT / "release"
-GODOT_VERSION = "4.6.3.stable.mono"
+GODOT_VERSION = "4.7.2.stable.mono"
 GODOT_TEMPLATES = Path(os.environ.get("APPDATA", "")) / "Godot/export_templates" / GODOT_VERSION
 PRESET = "Windows Desktop"
 EXE = "InishieDungeon.exe"
@@ -73,17 +73,17 @@ def run(step, command, **options):
 
 def main():
     parser = argparse.ArgumentParser(description="配布の zip を作る（release/inishie-dungeon-<日付>.zip）。")
-    parser.add_argument("--godot", help="Godot 4.6.3 .NET 版のエディターの実行ファイル（既定は PATH の godot。godot.cmd でもよい）")
+    parser.add_argument("--godot", help="Godot 4.7.2 .NET 版のエディターの実行ファイル（既定は PATH の godot。godot.cmd でもよい）")
     args = parser.parse_args()
 
     if not (GODOT_TEMPLATES / "windows_release_x86_64.exe").is_file():
-        fail(f"Godot 4.6.3 .NET 版の export テンプレートがありません: {GODOT_TEMPLATES}\n"
-             "Godot のエディターの「エディター → エクスポートテンプレートを管理」で 4.6.3.stable.mono をダウンロードしてインストールするか、"
-             "Godot の公式の配布の Godot_v4.6.3-stable_mono_export_templates.tpz を同じ画面の「ファイルからインストール」で入れてください。")
+        fail(f"Godot 4.7.2 .NET 版の export テンプレートがありません: {GODOT_TEMPLATES}\n"
+             "Godot のエディターの「エディター → エクスポートテンプレートを管理」で 4.7.2.stable.mono をダウンロードしてインストールするか、"
+             "Godot の公式の配布の Godot_v4.7.2-stable_mono_export_templates.tpz を同じ画面の「ファイルからインストール」で入れてください。")
     # subprocess は PATHEXT を見ないので、godot.cmd は shutil.which で探してフルパスで呼ぶ。
     godot = args.godot or shutil.which("godot")
     if godot is None:
-        fail("Godot が見つかりません。--godot で Godot 4.6.3 .NET 版のエディターの実行ファイルを指定してください。")
+        fail("Godot が見つかりません。--godot で Godot 4.7.2 .NET 版のエディターの実行ファイルを指定してください。")
     # エンジン（export テンプレート）と GodotSharp（エディターの版の NuGet）の版を揃える。
     version = subprocess.run([godot, "--version"], capture_output=True, text=True).stdout.strip()
     if not version.startswith(GODOT_VERSION):
@@ -127,7 +127,7 @@ def main():
     licenses = stage / "licenses"
     licenses.mkdir()
     run("Godot のライセンスの表記", [godot, "--headless", "--script", HERE / "release_licenses.gd", "--", licenses], cwd=build, env=env)
-    # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract.exe も同じ net8.0 の自己完結）のランタイムパックの物。
+    # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract.exe も同じ net10.0 の自己完結）のランタイムパックの物。
     runtime = json.loads((stage / DATA / "As3Transpiler.GodotHost.runtimeconfig.json").read_text(encoding="utf-8"))
     runtime_version = next(framework["version"] for framework in runtime["runtimeOptions"]["includedFrameworks"]
                            if framework["name"] == "Microsoft.NETCore.App")
