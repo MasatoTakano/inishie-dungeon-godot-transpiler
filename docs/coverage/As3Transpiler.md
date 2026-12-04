@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `4590f4808a378c45582620f8a26046923f3dacdd8c83632a11d8d1d29e09507b` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `6ab8233f3d13416cef7a44b5da136be2f9360b74c1f09c16de22876e07d4b5e9` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `cf18011737fc1a47ad8d831a5bc92e8cedeec9d6057755d038ed8805936c36e1` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `20581ec10f179ca7f9a63280470215cfd33a1a6bc5f3f3d7ef26c685da822c32` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 

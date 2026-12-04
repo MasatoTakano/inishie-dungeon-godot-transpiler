@@ -1290,7 +1290,7 @@ public sealed class SourceFixTests
             """,
         // ---- ザイーガの品（AccessClass.as:777 の intent） ----
         // 当てた疑似サーバの zaeega の枝（AccessClass.as:774-779）。前の枝の代わりに空の if を置く。seedAC は newloaderCompleteFunc の局所の
-        // 変数（:383）の代わりの引数。main は * 型なので Object で、PlayScreen の代わり（town_data.zaeega_cnt と myItemOption）を持つ。MTrandom は
+        // 変数（:384）の代わりの引数。main は * 型なので Object で、PlayScreen の代わり（town_data.zaeega_cnt と myItemOption）を持つ。MTrandom は
         // 原作のクラス（置き場から読む）。optionSet の代わりの記録係は、品番・OP の数と、渡された MTrandom の次の nextInt(1000) を返す。
         ["ZaeegaProbe.as"] = $$"""
             package
