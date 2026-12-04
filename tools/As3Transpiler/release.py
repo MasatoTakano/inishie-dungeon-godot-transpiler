@@ -166,11 +166,17 @@ def mach_o_slices(data):
     return [data[offset:offset + size] for _, _, offset, size, _ in table]
 
 
-def require_der_entitlements(path):
+def require_der_entitlements(path, required=False):
     """path が Mach-O なら、各スライスの署名の DER の entitlements（SuperBlob の中の magic 0xFADE7172 の blob）の長さが最小の形でなければ止まる
-    （plan「Linux・macOS 対応」§1.5 の「署名し直し」）。確かめた blob の数を返す（Mach-O でない・署名や blob が無いときは 0）。"""
+    （plan「Linux・macOS 対応」§1.5 の「署名し直し」）。確かめた blob の数を返す（Mach-O でない・署名や blob が無いときは 0）。required（.app の
+    実行ファイル）なら、Mach-O でないか、どれかのスライスに DER の entitlements が無ければ止まる（entitlements が落ちると、Hardened Runtime の下で
+    .NET の JIT が止まる）。"""
+    slices = mach_o_slices(path.read_bytes())
+    if required and not slices:
+        fail(f"Mach-O でありません: {path}")
     count = 0
-    for piece in mach_o_slices(path.read_bytes()):
+    for piece in slices:
+        found = 0
         for command, position in load_commands(piece):
             if command != LC_CODE_SIGNATURE:
                 continue
@@ -181,7 +187,10 @@ def require_der_entitlements(path):
                 magic, length = struct.unpack_from(">II", signature, blob)
                 if magic == DER_ENTITLEMENTS:
                     require_minimal_der(signature[blob + 8:blob + length], path)
-                    count += 1
+                    found += 1
+        if required and not found:
+            fail(f"署名に DER の entitlements が無いスライスがあります: {path}")
+        count += found
     return count
 
 
@@ -259,11 +268,12 @@ def release(target, name, godot, dotnet, rcodesign, licenses, env):
             fail(f"書き出しの zip に .app が 1 つでありません: {exported}")
         folder = apps[0]
         # Godot 4.7.2 の署名は DER の entitlements が DER でなく、macOS 26 が起動を止める（godotengine/godot#124317）。rcodesign で ad-hoc で
-        # 署名し直す（中の Mach-O を全部。識別子・Hardened Runtime・entitlements は引き継ぐ）。直った Godot（4.7.3 か 4.8）に上げたら外す。
+        # 署名し直す（中の Mach-O を全部。Hardened Runtime・entitlements は引き継ぐ。識別子は、実行ファイルは Info.plist の CFBundleIdentifier、
+        # dylib と createdump はファイルの名前）。直った Godot（4.7.3 か 4.8）に上げたら外す。
         run("macos の .app の署名し直し", [rcodesign, "sign", folder], cwd=ROOT, env=env)
-        count = sum(require_der_entitlements(path) for path in sorted(folder.rglob("*")) if path.is_file())
-        print(f"[macos の .app の署名の確かめ] DER の entitlements {count} 個の長さが最小の形", flush=True)
         executable = folder / "Contents/MacOS" / plistlib.loads((folder / "Contents/Info.plist").read_bytes())["CFBundleExecutable"]
+        count = sum(require_der_entitlements(path, required=path == executable) for path in sorted(folder.rglob("*")) if path.is_file())
+        print(f"[macos の .app の署名の確かめ] DER の entitlements {count} 個の長さが最小の形（実行ファイルのどのスライスにもある）", flush=True)
     else:
         folder, executable = stage, exported
     for output in (executable, *(folder / target.data / file for file in (f"{ASSEMBLY}.dll", *target.native))):

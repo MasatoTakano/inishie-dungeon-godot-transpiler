@@ -4,7 +4,8 @@
 項目に Unix の権限（実行ファイルは 755、ほかは 644）を書き、署名し直した macOS の .app に Godot の zip の権限を付けて入れること（package）。zip の
 中身の一覧を書き、原作の素材があれば zip を消して止まること（check_package）。macOS の extract（Mach-O）に署名（LC_CODE_SIGNATURE）が無ければ止まる
 こと（require_code_signature）。plan「Linux・macOS 対応」§1.5 の「署名し直し」: DER の長さが最小の形でなければ止まること（require_minimal_der）、
-thin と fat の Mach-O の DER の entitlements を確かめること（require_der_entitlements）、rcodesign が無ければ案内して止まること（find_rcodesign）。"""
+thin と fat の Mach-O の DER の entitlements を確かめ、.app の実行ファイルはどのスライスにも要ること（require_der_entitlements）、rcodesign が
+無ければ案内して止まること（find_rcodesign）。"""
 
 import contextlib
 import io
@@ -246,6 +247,15 @@ class MinimalDerTests(unittest.TestCase):
         inner = tlv(0x30, tlv(0x0C, b"com.apple.security.cs.allow-jit", form=lambda size: bytes([0x81, size])), tlv(0x01, b"\xff"))
         self.check(tlv(0x70, tlv(0x02, b"\x01"), tlv(0xB0, inner)))
 
+    def test_128以上の長さを82_00_xxの形で書くと止まる(self):
+        # 本物の Godot の外側（31 82 00 ef）と同じく、長さは 128 以上で頭が 0。中は最小の形にし、この 1 つだけで止まることを見る。
+        data = tlv(0x70, tlv(0x02, b"\x01"), tlv(0xB0, tlv(0x30, tlv(0x0C, b"k" * 200), tlv(0x01, b"\xff"))), form=godot)
+        self.assertEqual(b"\x70\x82\x00\xd7", data[:4])
+        self.check(data)
+
+    def test_不定長の80で止まる(self):
+        self.check(b"\x70\x80" + tlv(0x02, b"\x01") + b"\x00\x00")
+
     def test_中身が外に収まらなければ止まる(self):
         self.check(entitlements()[:-1])
 
@@ -274,15 +284,15 @@ def fat(*slices):
 
 
 class DerEntitlementsTests(unittest.TestCase):
-    def check(self, data):
+    def check(self, data, required=False):
         with tempfile.TemporaryDirectory(dir=TEMP) as name:
             path = Path(name) / "AS3 Transpiler GodotHost"
             path.write_bytes(data)
-            return release.require_der_entitlements(path)
+            return release.require_der_entitlements(path, required)
 
-    def stops(self, data):
+    def stops(self, data, required=False):
         with self.assertRaises(SystemExit) as stop:
-            self.check(data)
+            self.check(data, required)
         self.assertEqual(1, stop.exception.code)
 
     def test_thinのMachOのDERのentitlementsを確かめる(self):
@@ -298,6 +308,13 @@ class DerEntitlementsTests(unittest.TestCase):
         self.assertEqual(0, self.check(signed_mach_o((*CD, b"cd"))))
         self.assertEqual(0, self.check(mach_o(LC_UUID)))
         self.assertEqual(0, self.check(b"GDPC" + bytes(60)))
+
+    def test_実行ファイルはどのスライスにもDERのentitlementsが無ければ止まる(self):
+        good = signed_mach_o((*CD, b"cd"), (*DER, entitlements()))
+        self.assertEqual(2, self.check(fat(good, good), required=True))
+        self.stops(fat(good, signed_mach_o((*CD, b"cd"))), required=True)
+        self.stops(mach_o(LC_UUID), required=True)
+        self.stops(b"GDPC" + bytes(60), required=True)
 
 
 class RcodesignTests(unittest.TestCase):
