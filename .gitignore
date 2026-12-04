@@ -21,5 +21,8 @@ bgm/
 # 作業の worktree
 .worktrees/
 
+# 配布の zip の出力（tools/As3Transpiler/release.py）
+/release/
+
 # run-movie.cmd の録画（起動したときのフォルダへ書く）
 *.avi
