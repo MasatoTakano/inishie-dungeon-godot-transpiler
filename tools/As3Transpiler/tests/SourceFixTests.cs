@@ -3,6 +3,7 @@ using System.Reflection;
 using As3Transpiler.Host;
 using As3Transpiler.Runtime;
 using As3Transpiler.Translation;
+using InishieDungeon.Map;
 using Xunit;
 
 namespace As3Transpiler.Tests;
@@ -15,14 +16,15 @@ namespace As3Transpiler.Tests;
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
-// うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）をここで確かめる。BGM の意図差分（Sounds.as）は
+// うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）を
+// ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1286,6 +1288,57 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- ザイーガの品（AccessClass.as:777 の intent） ----
+        // 当てた疑似サーバの zaeega の枝（AccessClass.as:774-779）。前の枝の代わりに空の if を置く。seedAC は newloaderCompleteFunc の局所の
+        // 変数（:383）の代わりの引数。main は * 型なので Object で、PlayScreen の代わり（town_data.zaeega_cnt と myItemOption）を持つ。MTrandom は
+        // 原作のクラス（置き場から読む）。optionSet の代わりの記録係は、品番・OP の数と、渡された MTrandom の次の nextInt(1000) を返す。
+        ["ZaeegaProbe.as"] = $$"""
+            package
+            {
+               import flash.net.*;
+
+               public class ZaeegaProbe
+               {
+                  public var loader:URLLoader;
+                  public var main:*;
+
+                  public function ZaeegaProbe(param1:int)
+                  {
+                     this.main = new Object();
+                     this.main.myPlayScreen = new Object();
+                     this.main.myPlayScreen.town_data = new Object();
+                     this.main.myPlayScreen.town_data.zaeega_cnt = param1;
+                     this.main.myPlayScreen.myItemOption = new ZaeegaOptionSpy();
+                     this.loader = new URLLoader();
+                     this.loader.data = new URLVariables();
+                     this.loader.data.mode = "eventsave";
+                     this.loader.data.eventtype = "zaeega";
+                  }
+
+                  public function run(seedAC:*) : *
+                  {
+                     if(this.loader.data.eventtype == "")
+                     {
+                     }
+            {{Lines("AccessClass.as", 774, 779)}}
+                     return this.loader.data;
+                  }
+               }
+            }
+            """,
+        ["ZaeegaOptionSpy.as"] = """
+            package
+            {
+               public class ZaeegaOptionSpy
+               {
+                  public function optionSet(param1:int, param2:int, param3:MTrandom) : String
+                  {
+                     return "," + param1 + ":" + param2 + ":" + param3.nextInt(1000);
+                  }
+               }
+            }
+            """,
+        ["MTrandom.as"] = string.Join("\n", Patched.Value["MTrandom.as"]),
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -1492,6 +1545,51 @@ public sealed class SourceFixTests
         var person = Cow("Nw0y", 1);
         AsOps.SetIndex(AsOps.Get(person, "talk_data"), 2, "もー");
         Assert.Equal("", AsOps.Call(person, "talkGet"));
+    }
+
+    // ---- ザイーガの品（intent AccessClass.as:777。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 4） ----
+
+    // 手書き版（C:\Game\inishieClon の Scripts/Items/ZaeegaItemGenerator.cs）のプール。Wiki の値段表の記録からの推定（原作の素材でない）。
+    // 装備（ノーマル帯。RP の付くレア帯は除く）・契約書・巻物・タウンポータル・こころえの順。割合は 100 のうち 70・10・12・3・5。
+    private static readonly int[][] ZaeegaPools =
+    [
+        [800, 820, .. Enumerable.Range(900, 12), .. Enumerable.Range(1000, 16), .. Enumerable.Range(1100, 12), .. Enumerable.Range(1200, 12),
+         .. Enumerable.Range(1300, 15), .. Enumerable.Range(1400, 18), .. Enumerable.Range(1500, 14)],
+        [1610, 1631, 1632, 1660, 1680, 1690, 1710, 1740],
+        [.. Enumerable.Range(500, 7)],
+        [400],
+        [.. Enumerable.Range(420, 5)],
+    ];
+
+    private static readonly int[] ZaeegaBounds = [70, 80, 92, 95, 100];
+
+    [Fact]
+    public void ザイーガの品は種ごとに手書き版のプールと割合から選び装備と契約書にOPを4か5個付け回数を1足す()
+    {
+        // 意図差分（2026-12-04 ユーザー決定「手動移植版を参考にして同様に修正」）: 原作の疑似サーバは品をいつも "1,,"（スモールライフポーション）、
+        // zcnt をいつも 1 で返す。当てた枝は、種 seedAC の MTrandom で割合（nextInt(100)）→ プールの品（nextInt(長さ)）を引き、装備と契約書は
+        // OP の数（nextInt(2) + 4）を引いて optionSet へ同じ MTrandom を渡す（"品番," + optionSet の戻り ",OP" = "品番,,OP"）。ほかは "品番,,"。
+        // 記録係の optionSet は ",品番:OP の数:次の nextInt(1000)" を返す。
+        // 期待値は MT19937 の写し（Mt19937MapRandom。原作 MTrandom と一致することは GenerationTests が確かめる）で同じ順に引いた値。
+        var counts = new int[ZaeegaBounds.Length];
+        for (int seed = 0; seed < 1000; seed++)
+        {
+            var random = new Mt19937MapRandom(seed);
+            int roll = random.NextInt(100);
+            int category = Array.FindIndex(ZaeegaBounds, bound => roll < bound);
+            int[] pool = ZaeegaPools[category];
+            int no = pool[random.NextInt(pool.Length)];
+            string expected = category <= 1 ? $"{no},,{no}:{random.NextInt(2) + 4}:{random.NextInt(1000)}" : $"{no},,";
+            var data = AsOps.Call(New("ZaeegaProbe", 3), "run", (double)seed);
+            Assert.Equal(expected, AsOps.Get(data, "item"));
+            Assert.Equal("zaeega", AsOps.Get(data, "mode"));
+            counts[category]++;
+        }
+        // 1000 の種で 5 つの区分を全部通る。
+        Assert.All(counts, count => Assert.True(count > 0));
+        // zcnt は今の zaeega_cnt + 1（Main.accessEnd :776 が zaeega_cnt へ入れ、Zaeega.talkGet :44 の 10 回の上限が効く）。
+        Assert.Equal(4d, AsOps.ToNumber(AsOps.Get(AsOps.Call(New("ZaeegaProbe", 3), "run", 7d), "zcnt")));
+        Assert.Equal(10d, AsOps.ToNumber(AsOps.Get(AsOps.Call(New("ZaeegaProbe", 9), "run", 7d), "zcnt")));
     }
 
     // ---- マップの表示範囲の段のキー（intent Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3） ----

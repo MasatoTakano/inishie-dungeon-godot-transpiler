@@ -391,3 +391,13 @@ intent Cow.as:305
 根拠: ユーザーの決定（2026-12-04「A で直す」）: うしの姿で話しかけたとき、会話データ talkData[100] が無く null になる（talk_data[1]・[2]・[3] が undefined）→ 空の文にする（talkSet は会話を開かず鳴き声だけ。うしの姿でないときと同じ結果。行の数は変えない）
 - return _loc1_;
 + return _loc1_ == null ? "" : _loc1_;
+
+# ザイーガの品の意図差分（plan docs/superpowers/plans/2026-12-03-as3-transpiler-play-b110.md §6 の Task 4）。原作の疑似サーバ（オフライン版）の
+# zaeega の枝（AccessClass.as:774-779）は、品をいつも "1,,"（スモールライフポーション）、購入の回数 zcnt をいつも 1 で返す（Main.accessEnd の
+# :769-777 が品を足元へ落とし、town_data.zaeega_cnt を zcnt にする）。オンライン版はサーバが品を作り、回数を数えていた（Zaeega.talkGet :44 の 10 回の上限）。
+intent AccessClass.as:777
+根拠: ユーザーの決定（2026-12-04「手動移植版を参考にして同様に修正」。手書き版 Scripts/Items/ZaeegaItemGenerator.cs と plan 2026-09-27-zaeega-online-item-design。プールと割合は Wiki の値段表の記録からの推定）: 品は疑似サーバの種 seedAC（:383）の MTrandom で選ぶ（nextInt(100) が 70 未満は装備〔ノーマル帯の盾・剣・斧・短剣・弓・杖・棍棒とリング・アミュレット。RP の付くレア帯は除く〕、80 未満は契約書 8 種、92 未満は巻物 500〜506、95 未満はタウンポータル 400、ほかはこころえ 420〜424。品はプールから nextInt(長さ)）。装備と契約書は ItemOption.optionSet で OP を 4 か 5 個（nextInt(2) + 4）付けて "品番,,OP"（行商人の TownData.shopSet :1452-1453 と同じ呼び方）、ほかは "品番,,"。zcnt は今の zaeega_cnt に 1 を足した値（行の数は変えない）
+- this.loader.data.item = "1,,";
+- this.loader.data.zcnt = 1;
++ var zaeegaRand:MTrandom = new MTrandom(int(seedAC)); var zaeegaRoll:int = zaeegaRand.nextInt(100); var zaeegaPool:Array = zaeegaRoll < 70 ? [800,820,900,901,902,903,904,905,906,907,908,909,910,911,1000,1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,1011,1012,1013,1014,1015,1100,1101,1102,1103,1104,1105,1106,1107,1108,1109,1110,1111,1200,1201,1202,1203,1204,1205,1206,1207,1208,1209,1210,1211,1300,1301,1302,1303,1304,1305,1306,1307,1308,1309,1310,1311,1312,1313,1314,1400,1401,1402,1403,1404,1405,1406,1407,1408,1409,1410,1411,1412,1413,1414,1415,1416,1417,1500,1501,1502,1503,1504,1505,1506,1507,1508,1509,1510,1511,1512,1513] : (zaeegaRoll < 80 ? [1610,1631,1632,1660,1680,1690,1710,1740] : (zaeegaRoll < 92 ? [500,501,502,503,504,505,506] : (zaeegaRoll < 95 ? [400] : [420,421,422,423,424]))); var zaeegaNo:int = int(zaeegaPool[zaeegaRand.nextInt(zaeegaPool.length)]); this.loader.data.item = zaeegaRoll < 80 ? zaeegaNo + "," + this.main.myPlayScreen.myItemOption.optionSet(zaeegaNo,zaeegaRand.nextInt(2) + 4,zaeegaRand) : zaeegaNo + ",,";
++ this.loader.data.zcnt = this.main.myPlayScreen.town_data.zaeega_cnt + 1;
