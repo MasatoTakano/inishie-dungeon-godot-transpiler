@@ -93,6 +93,17 @@ godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 
 | `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`。再生は `tools/As3Transpiler/README.md`）を残す |
 | `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動したときのフォルダの `movie-<日時>.avi`。30 fps・実時間）を足す |
 
+## 配布の zip を作る（開発の側）
+
+利用者向けの配布物（`release/inishie-dungeon-<日付>.zip`。原作の素材は入らない。利用者の手順は zip の中の `README.txt`。原本は `tools/As3Transpiler/release-README.txt`）を、リポジトリのルートで作る。
+
+```bat
+py tools/As3Transpiler/release.py
+```
+
+- 要る物: 上の「道具」と「原作の素材」（生成に使う）と、Godot 4.6.3 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.6.3.stable.mono`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。
+- 生成 → `extract.exe` の publish → GodotHost の書き出し（`InishieDungeon.exe`）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし、中身の一覧（`release/inishie-dungeon-<日付>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
+
 ## 来歴
 
 手書きの移植版のリポジトリ（`inishie-dungeon-godot-cs`）の `tools/As3Transpiler/` で作り、2026-12-02 に分けた。分ける前の履歴は、元のリポジトリのブランチ `feature/as3-transpiler-complete`（`ace35f9ba`）にある。
