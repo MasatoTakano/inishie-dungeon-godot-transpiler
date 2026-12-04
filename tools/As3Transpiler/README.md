@@ -33,7 +33,7 @@
 
 ## 環境
 
-Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 9（対象 net8.0）。Python の追加パッケージ・Maven は不要。Godot（4.6.3 .NET）は GodotHost の起動にだけ要る。コマンドはリポジトリ（worktree）のルートで実行する。
+Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 9 と .NET 8 のランタイム（対象 net8.0）。Python の追加パッケージ・Maven は不要。Godot（4.6.3 .NET）は GodotHost の起動にだけ要る。道具の一覧と原作の素材の書き出し方は、リポジトリのルートの `README.md`（「道具」・「原作の素材」）。コマンドはリポジトリ（worktree）のルートで実行する。
 
 ```powershell
 $env:PYTHONIOENCODING = 'utf-8'
