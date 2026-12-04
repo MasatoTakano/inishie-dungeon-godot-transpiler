@@ -14,14 +14,15 @@ namespace As3Transpiler.Tests;
 // 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
-// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）をここで
-// 確かめる。BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
+// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
+// うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）をここで確かめる。BGM の意図差分（Sounds.as）は
+// SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -774,6 +775,69 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- うしの会話（Cow.as:305 の intent） ----
+        // 当てた Cow.talkGet（:273-306）。読む物は Chara・Cow のフィールドの代わり（head・bx・by・talk_data・myparent）。myparent は * 型なので
+        // Object で、主人公のアバター（myPC.avatar_str）・乱数（MTrand.nextInt は決めた値を返す）・音（snds.sndPlay）を持つ。頭（head_cry）と
+        // 音は同じ記録係へ順に残す。
+        ["CowProbe.as"] = $$"""
+            package
+            {
+               public class CowProbe
+               {
+                  public var myparent:*;
+                  public var head:CowSpy;
+                  public var bx:int;
+                  public var by:int;
+                  public var talk_data:Array;
+
+                  public function CowProbe(param1:String, param2:int, param3:int, param4:int)
+                  {
+                     this.head = new CowSpy(param2);
+                     this.myparent = new Object();
+                     this.myparent.myPC = new Object();
+                     this.myparent.myPC.avatar_str = param1;
+                     this.myparent.MTrand = this.head;
+                     this.myparent.snds = this.head;
+                     this.bx = param3;
+                     this.by = param4;
+                     this.talk_data = [];
+                  }
+
+            {{Function("Cow.as", "public function talkGet(")}}
+               }
+            }
+            """,
+        ["CowSpy.as"] = """
+            package
+            {
+               public class CowSpy
+               {
+                  public var calls:Array;
+                  public var roll:int;
+
+                  public function CowSpy(param1:int)
+                  {
+                     this.calls = [];
+                     this.roll = param1;
+                  }
+
+                  public function head_cry() : void
+                  {
+                     this.calls.push("cry");
+                  }
+
+                  public function nextInt(param1:int) : int
+                  {
+                     return this.roll;
+                  }
+
+                  public function sndPlay(param1:int) : void
+                  {
+                     this.calls.push(param1);
+                  }
+               }
+            }
+            """,
         // ---- マップの表示範囲の段のキー（Main.as:81・:458 の intent） ----
         // Main のキーの変数の宣言（:81-101・:105-111。:81 は当てた行で view_level を含む。:103 の ContextMenu は要らない）と、当てた KeyDownFunc。
         ["KeyProbe.as"] = $$"""
@@ -1399,6 +1463,35 @@ public sealed class SourceFixTests
         var kept = New("QuestProbe");
         AsOps.Set(Path3(kept, "main", "mso", "data"), "quest", "1,0/0,0");
         Assert.Equal("1,0/0,0", AsOps.Call(kept, "gamestart"));
+    }
+
+    // ---- うしの会話（intent Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3） ----
+
+    private static object Cow(string avatar, int roll, int x = 0, int y = 0) => New("CowProbe", avatar, roll, x, y);
+
+    [Fact]
+    public void CowのtalkGetはうしの姿で会話データが無ければ空の文を返し鳴き声だけにする()
+    {
+        // 意図差分（2026-12-04 ユーザー決定）: うしの会話データ talkData[100] は、inishieFirst.xml の talkdata に 100 番の行が無く空の配列
+        // （Language.as:25-51）。うしの姿（avatar_str の 5 文字目が "2"。AvatarChange.as:37-40）の talkGet は undefined を String の変数へ
+        // 入れた null を返し（差分の前）、PlayScreen.talkSet（:4624-4633）が TalkDialog を開いて :103 の substr で TypeError #1009 になる。
+        // 空の文なら talkSet は会話を開かない。頭の動き（head_cry）と鳴き声（nextInt(500) が 0 でなければ 121、0 なら 122）は原作のまま。
+        var cow = Cow("Nw0y2", 1);
+        Assert.Equal("", AsOps.Call(cow, "talkGet"));
+        Assert.Equal(new object?[] { "cry", 121d }, GeneratorCorpus.Elements(Path3(cow, "head", "calls")));
+        var rare = Cow("Nw0y2", 0);
+        Assert.Equal("", AsOps.Call(rare, "talkGet"));
+        Assert.Equal(new object?[] { "cry", 122d }, GeneratorCorpus.Elements(Path3(rare, "head", "calls")));
+        // 文があればその文（(1080,288) のうしは talk_data[1]、ほかは [2]、1/500 は [3]）。うしの姿でないときは原作のまま空の文。
+        foreach (var (roll, x, y, index) in new[] { (1, 1080, 288, 1), (1, 1080, 312, 2), (0, 0, 0, 3) })
+        {
+            var talking = Cow("Nw0y2", roll, x, y);
+            AsOps.SetIndex(AsOps.Get(talking, "talk_data"), index, "もー");
+            Assert.Equal("もー", AsOps.Call(talking, "talkGet"));
+        }
+        var person = Cow("Nw0y", 1);
+        AsOps.SetIndex(AsOps.Get(person, "talk_data"), 2, "もー");
+        Assert.Equal("", AsOps.Call(person, "talkGet"));
     }
 
     // ---- マップの表示範囲の段のキー（intent Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3） ----

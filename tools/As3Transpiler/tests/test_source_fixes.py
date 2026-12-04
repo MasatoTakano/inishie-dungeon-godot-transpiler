@@ -4,9 +4,9 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 40 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 41 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
-  4 行へ印を足す〕）を持つこと。
+  4 行へ印を足す〕・うしの会話）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと40件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと41件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -217,7 +217,8 @@ class SourceFixTests(unittest.TestCase):
                           ("LocateItemSlot.as", 180, 180), ("LocateItemSlot.as", 188, 188), ("PlayScreen.as", 2106, 2106),
                           ("PoisonEffectBall.as", 72, 72), ("StunEffect.as", 47, 47), ("StunEffect.as", 63, 63),
                           ("ColdEffect.as", 74, 74), ("ColdEffect.as", 90, 90), ("FreezeEffect.as", 74, 74), ("FreezeEffect.as", 90, 90),
-                          ("StiffEffect.as", 74, 74), ("StiffEffect.as", 90, 90), ("StunSC.as", 112, 112), ("StunSC.as", 118, 118)],
+                          ("StiffEffect.as", 74, 74), ("StiffEffect.as", 90, 90), ("StunSC.as", 112, 112), ("StunSC.as", 118, 118),
+                          ("Cow.as", 305, 305)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -254,6 +255,11 @@ class SourceFixTests(unittest.TestCase):
         self.assertEqual("            this.loader.data.id = this.main.mso.data.acc_id;", line("AccessClass.as", 396))
         self.assertTrue(line("AccessClass.as", 1184).startswith("            var accSO:* = this.main.mso.data;"))
         self.assertTrue(line("AccessClass.as", 1185).startswith("            if(accWin != null) { accWin.errorSet(accMes);"))
+        # うしの会話の意図差分（plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）: talkGet の終わりで、会話データの無い null を空の文にする。
+        original = (ORIGINALS / "Cow.as").read_text(encoding="utf-8").split("\n")[304].rstrip("\r")
+        cow = next(f for f in fixes if f.source == "Cow.as" and f.line == 305)
+        self.assertEqual(original[:len(original) - len(original.lstrip())] + cow.after[0], line("Cow.as", 305).rstrip("\r"))
+        self.assertEqual('return _loc1_ == null ? "" : _loc1_;', cow.after[0])
         # マップの表示範囲の段の意図差分（plan 2026-12-03-wide-map-view の W4）: 宣言の行と KeyDownFunc の行へ、同じ行に文を足す
         # （原作の文は行の中に残る。期待値は置き場の原作の行と一覧の + の行から作る）。
         for number in (81, 458):
@@ -265,7 +271,7 @@ class SourceFixTests(unittest.TestCase):
         # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6）の意図差分: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
-        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as")]
+        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as")]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")

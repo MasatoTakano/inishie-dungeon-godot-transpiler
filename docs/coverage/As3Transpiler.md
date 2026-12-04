@@ -6,7 +6,7 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `7874ad6c37917095ca61245629694fd6592333721b0afbefef9720fc821a721e` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `bc35692e4c2e9d66d632086561c40d2b3d7938fd3b891fa2cd9a36054745430e` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `499533eee51fbc8dcbe673115549b6a7551bc1d2b2a18e309dff01590dfb9954` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `2f1681c0a5a74a511bf43cc382b9cbfab70d379ffdf1491099e8b3976a8c821b` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `5f9a38c43544cd86e395e580b3b539945fd7ef57c4abbd4adb95206246aeff37` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `9e0cb771b884d5fd1e7e7698529338f6c64b5661ee8ea59bacf975fdf7d6fd2e` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -208,6 +208,7 @@ Runtime の未実装の印は 14 個（10 型）。印の付いたメンバー�
 | `intent` | `StiffEffect.as` | 90 |
 | `intent` | `StunSC.as` | 112 |
 | `intent` | `StunSC.as` | 118 |
+| `intent` | `Cow.as` | 305 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 

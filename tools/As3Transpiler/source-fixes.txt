@@ -383,3 +383,11 @@ intent StunSC.as:118
 根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: スタンの技の枠の後（終わりの return の前）に世界の印
 - return true;
 + if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90000 + myparent.Main.view_level); } return true;
+
+# うしの会話の意図差分（plan docs/superpowers/plans/2026-12-03-as3-transpiler-play-b110.md §6 の Task 3）。うしの姿（アバターの 5 文字目が "2"）の
+# Cow.talkGet は会話データ talkData[100] を読むが、inishieFirst.xml の talkdata に 100 番の行が無く空の配列（Language.as:25-51）なので null を返し、
+# PlayScreen.talkSet（:4624-4633）が開いた TalkDialog の :103 の substr で TypeError #1009 になる（原作の Flash でも同じ）。
+intent Cow.as:305
+根拠: ユーザーの決定（2026-12-04「A で直す」）: うしの姿で話しかけたとき、会話データ talkData[100] が無く null になる（talk_data[1]・[2]・[3] が undefined）→ 空の文にする（talkSet は会話を開かず鳴き声だけ。うしの姿でないときと同じ結果。行の数は変えない）
+- return _loc1_;
++ return _loc1_ == null ? "" : _loc1_;
