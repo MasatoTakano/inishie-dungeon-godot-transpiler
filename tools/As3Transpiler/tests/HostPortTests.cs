@@ -102,7 +102,7 @@ public sealed class HostPortTests
     [Fact]
     public void タイムラインの画像は結び付いたクラスの構築で作る()
     {
-        var environment = new FlashEnvironment { Assets = new FileAssets(Path.Combine(Root.Value, "ffdec_export/assets"), Classes) };
+        var environment = new FlashEnvironment { Assets = new FileAssets(Path.Combine(Root.Value, "assets"), Classes) };
         var door = Assert.IsType<TimelineBitmapCharacter>(((TimelinePlace)SwfTimeline.Symbol("Main", Classes)!.Frames[0][0]).Character);
         var image = Assert.IsType<img_door>(door.CreateBitmapData(environment));
         Assert.Equal((160, 120, 0xFFB5B2A7u), (image.width, image.height, image.ReadStored(0, 0)));
@@ -112,11 +112,11 @@ public sealed class HostPortTests
         Assert.Throws<AsNotImplementedException>(() => loadingPicture.CreateBitmapData(environment));   // img_loading は Classes に無い
     }
 
-    // ---- 資産の口（ffdec_export/assets。PNG は非乗算で、格納値へは ceil(p×a/255)。Probe の StraightRgbaImage と同じ）
+    // ---- 資産の口（基準の場所の assets。抽出の道具が書く。PNG は非乗算で、格納値へは ceil(p×a/255)。Probe の StraightRgbaImage と同じ）
     [Fact]
     public void ファイルの資産の口はPNGを乗算済みの格納値で返しα無しの画像を区別する()
     {
-        var assets = new FileAssets(Path.Combine(Root.Value, "ffdec_export/assets"), Classes);
+        var assets = new FileAssets(Path.Combine(Root.Value, "assets"), Classes);
         var door = assets.Bitmap("img_door")!;
         Assert.Equal((160, 120, false, 0xFFB5B2A7u, 0xFF070707u), (door.Width, door.Height, door.SourceHasAlpha, door.PremultipliedArgb[0], door.PremultipliedArgb[60 * 160 + 80]));
         var loading = assets.Bitmap("img_loading")!;

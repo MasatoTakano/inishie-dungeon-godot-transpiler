@@ -2,10 +2,10 @@ using As3Transpiler.Runtime;
 
 namespace As3Transpiler.Host;
 
-// 資産の口（plan §3 の契約 2）。ffdec_export/assets の書き出し（`images/<id>_<クラス名>.png`・`sounds/<id>_<クラス名>.wav|.mp3`）と、
-// SWF のタイムラインの値（SwfTimeline）から供給する。画像は PNG（FFDec の書き出しは非乗算）を、格納値（乗算済み ARGB）へ ceil(p×a/255) で
-// 戻す（FFDec の非乗算値 p は格納値 s から floor(s×255/a) で作られている。Probe の StraightRgbaImage・設計 §6）。音は HostSound（クラス名・
-// SWF の DefineSound の長さ〔SwfSounds〕・FFDec の書き出しのファイル。設計 §4.5。音の口へそのまま渡す）。
+// 資産の口（plan §3 の契約 2）。抽出の道具（Extract）が基準の場所の assets/ へ書いた物（`images/<id>_<クラス名>.png`・`sounds/Snd<N>.wav|.mp3`）と、
+// SWF のタイムラインの値（SwfTimeline）から供給する。画像は PNG（非乗算）を、格納値（乗算済み ARGB）へ ceil(p×a/255) で戻す（非乗算値 p は
+// 格納値 s から floor(s×255/a) で作られている。FFDec の書き出しと同じ。Probe の StraightRgbaImage・設計 §6）。音は HostSound（クラス名・
+// SWF の DefineSound の長さ〔SwfSounds〕・書いたファイル。設計 §4.5。音の口へそのまま渡す）。
 public sealed class FileAssets : IFlashAssets
 {
     private readonly Dictionary<string, string> _images = new(StringComparer.Ordinal);
@@ -23,7 +23,7 @@ public sealed class FileAssets : IFlashAssets
                 _sounds[ClassName(file)] = file;
     }
 
-    // `<id>_<クラス名>.<拡張子>` のクラス名。
+    // `<id>_<クラス名>.<拡張子>`（画像）・`<クラス名>.<拡張子>`（音）のクラス名。
     private static string ClassName(string file)
     {
         string name = Path.GetFileNameWithoutExtension(file);
@@ -48,7 +48,7 @@ public sealed class FileAssets : IFlashAssets
 
     private static uint Premultiply(byte straight, uint alpha) => (straight * alpha + 254) / 255;
 
-    // SWF に DefineSound の無いクラスは null。ファイルは wav・mp3 だけ（BGM0 は FFDec が .flv に書き出すので null）。
+    // SWF に DefineSound の無いクラスは null。ファイルは wav・mp3 だけ（BGM0 は抽出の道具が書かないので null）。
     public object? Sound(string className) =>
         SwfSounds.LengthMilliseconds(className) is { } length ? new HostSound(className, length, _sounds.GetValueOrDefault(className)) : null;
 

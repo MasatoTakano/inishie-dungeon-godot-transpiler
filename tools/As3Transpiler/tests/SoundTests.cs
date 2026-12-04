@@ -548,13 +548,13 @@ public sealed class SoundTests
         Assert.Equal(1000d, SwfSounds.LengthMilliseconds("BGM0"));                      // ADPCM・5512 Hz・5512 標本
         Assert.Null(SwfSounds.LengthMilliseconds("img_door"));
 
-        var assets = new FileAssets(Path.Combine(Root.Value, "ffdec_export", "assets"), _ => null);
+        var assets = new FileAssets(Path.Combine(Root.Value, "assets"), _ => null);
         var snd = Assert.IsType<HostSound>(assets.Sound("Snd34"));
         Assert.Equal("Snd34", snd.Name);
-        Assert.EndsWith("_Snd34.wav", snd.File);
+        Assert.Equal(Path.Combine(Root.Value, "assets", "sounds", "Snd34.wav"), snd.File);
         Assert.Equal(20d, snd.LengthMilliseconds);
         var bgm0 = Assert.IsType<HostSound>(assets.Sound("BGM0"));
-        Assert.Equal((1000d, (string?)null), (bgm0.LengthMilliseconds, bgm0.File));   // FFDec は .flv に書き出す
+        Assert.Equal((1000d, (string?)null), (bgm0.LengthMilliseconds, bgm0.File));   // 抽出の道具は BGM0（ADPCM）を書かない
         Assert.Null(assets.Sound("無い"));
     }
 

@@ -5,8 +5,8 @@ namespace As3Transpiler.GodotHost;
 // 音の口の Godot の側（Godot での起動の設計 §4.5・§6）。段取り（いつ始める・止める・音量。終わりは Runtime と同じ時計と式）は AudioSchedule
 // （Godot に依らない）が決め、ここは毎 Tick の AudioSchedule.Update の結果（HostTick が返す）を Godot の再生（1 つの再生に 1 つの
 // AudioStreamPlayer）へ写すだけ。
-// - 音のファイルは import を通さずに読む（SE は資産の配置の道具が assets/sounds へ写した audio/se の直した WAV・MP3、BGM はリポジトリの
-//   bgm/ の MP3）。読んだ流れはファイルごとに覚える。
+// - 音のファイルは import を通さずに読む（SE は抽出の道具が基準の場所の assets/sounds へ書いた WAV・MP3、BGM は基準の場所の bgm/ の
+//   MP3）。読んだ流れはファイルごとに覚える。
 // - 繰り返し（回数が 2 以上。原作は BGM の play(50,99)）は、流れの写しを開始の位置から繰り返す形にして鳴らし、AudioSchedule が終わりの
 //   フレームで止める。
 // - 音量は直線の倍率（Flash の SoundTransform の volume。0 は無音）。左右（pan）は鳴らし分けない: Godot の AudioStreamPlayer に左右が無く、

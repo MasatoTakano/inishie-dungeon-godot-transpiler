@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<data>
+	<item id='1'>
+		<time>0</time>
+		<mode>first</mode>
+		<sever_time>0</sever_time>
+		<playcount>200</playcount>
+		<counttime>0</counttime>
+		<regularflag>1</regularflag>
+		<registflag></registflag>
+		<loginkey>testLK</loginkey>
+		<upresettime>0</upresettime>
+		<questData></questData>
+		<charaData></charaData>
+		<partyData></partyData>
+		<itemData></itemData>
+		<mydata></mydata>
+	</item>
+</data>

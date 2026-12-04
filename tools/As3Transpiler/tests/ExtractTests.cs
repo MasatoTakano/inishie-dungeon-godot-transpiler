@@ -136,7 +136,7 @@ public sealed class ExtractTests : IDisposable
         Sound(10, 1, 0, true, [0x00, 0x11, 0x22]),
         SymbolClass((3, "img_all"), (5, "img_rgb"), (7, "Snd1"), (8, "Snd0"), (9, "Snd12"), (10, "BGM0")));
 
-    // FixSoundAssetFormat.py の write_wav_16bit と同じ 44 バイトの見出し（PCM・モノラル・16 bit）。
+    // 44 バイトの見出し（RIFF・fmt〔PCM・モノラル・16 bit〕・data）。
     private static byte[] Wav(int rate, byte[] pcm16)
     {
         var file = new MemoryStream();
@@ -313,8 +313,8 @@ public sealed class ExtractTests : IDisposable
         Assert.Equal('\n', noWait.Peek());
     }
 
-    // ---- 本物の inishie.swf（2026-12-04 に、書いた物が今の素材〔ffdec_export/assets の画素・audio/se のバイト〕と一致することを 1 回確かめた。
-    // plan §5 の Task 1 の記録。今の素材は plan の Task 2 で消すので、ここは固定の指紋で比べる）。指紋は、画像が FileAssets で戻した幅・高さ・
+    // ---- 本物の inishie.swf（2026-12-04 に、書いた物が前の素材〔ffdec_export/assets の画素・audio/se のバイト〕と一致することを 1 回確かめた。
+    // plan §5 の Task 1 の記録。前の素材は plan の Task 2 で使わなくなったので、ここは固定の指紋で比べる）。指紋は、画像が FileAssets で戻した幅・高さ・
     // SourceHasAlpha・格納値（PNG の圧縮に依らない）、SE がバイトの SHA256 の、名前ごとの行を連ねた文字列の SHA256。
     [Fact]
     public void 原作のSWFから画像66枚とSE176個を書く()

@@ -3,7 +3,7 @@ using System.Text;
 using As3Transpiler.Host;
 using As3Transpiler.Runtime;
 
-// ヘッドレスの台本の実行（Godot での起動の plan §3 の契約 1）。全ファイルの生成物の Main を、原作の資産（ffdec_export/assets）・データ
+// ヘッドレスの台本の実行（Godot での起動の plan §3 の契約 1）。全ファイルの生成物の Main を、原作の資産（assets/。抽出の道具が書く）・データ
 // （data/）・メモリの保存（新規開始）の Host で回し、止まった所を書く。各フレームの後に GodotHost と同じく画面を合成する（合成の中の未実装も
 // 止まりにする: HeadlessRunner の compose）。
 //   dotnet run --project tools/As3Transpiler/Host/Run -- [--script <台本>] [--frames <N>] [--seed <種>] [--start-time <ミリ秒>] [--save-dir <dir>]
@@ -57,7 +57,7 @@ var host = new FlashHost(new FlashHostOptions
 {
     RandomSeed = seed,
     StartTime = startTime,
-    Assets = new FileAssets(Path.Combine(repository, "ffdec_export", "assets"), Classes),
+    Assets = new FileAssets(Path.Combine(repository, "assets"), Classes),
     Data = new FileData(repository),
     Save = save,
     Audio = new RecordingAudio(repository),

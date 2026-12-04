@@ -89,7 +89,7 @@ internal static class Swf
     // DefineSound（14）のうち、クラス名が Snd<N> の音（原作の SE。Snd0〜Snd175）を `Snd<N>.wav|.mp3` へ。ほかは BGM0（ADPCM。
     // 原作 Sounds.as の bgmLoad が BGM の代わりに作る無音。GodotHost は鳴らさない）だけなので書かない。
     // 無圧縮の PCM（形式 3 の 16 bit はそのまま・形式 0 の 8 bit は (v − 128) << 8）は 16 bit のモノラルの WAV、MP3（形式 2）は
-    // SoundData の先頭の SeekSamples（2 バイト）を除いた残り。tools/FixSoundAssetFormat.py の write_wav_16bit と同じ形。
+    // SoundData の先頭の SeekSamples（2 バイト）を除いた残り。
     public static List<(string Name, byte[] Bytes)> Sounds(List<Tag> tags, Dictionary<int, string> names)
     {
         var sounds = new List<(string, byte[])>();

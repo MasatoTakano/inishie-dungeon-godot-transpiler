@@ -18,8 +18,8 @@ namespace As3Transpiler.GodotHost;
 //    soundTransform を書く: Sounds.as:296-302。Ruffle も変換をフレームの終わりに口へ渡す: core/src/backend/audio.rs:784-795）。始める前に
 //    止めた・終わった再生は鳴らさない。
 //  - 左右（pan）は受け取るだけで鳴らし分けない（GodotAudio の注）。
-//  - BGM0（ファイルの無い HostSound。FFDec は .flv に書き出す）は鳴らさない（無音。決め方は plan §6 の Task 7 の記録）。ほかの音でファイルが
-//    無いのは資産の配置の誤りで、Play で止める（未実装を黙って通さない）。
+//  - BGM0（ファイルの無い HostSound。抽出の道具は書かない）は鳴らさない（無音。決め方は plan §6 の Task 7 の記録）。ほかの音でファイルが
+//    無いのは資産の誤りで、Play で止める（未実装を黙って通さない）。
 public sealed class AudioSchedule : IFlashAudio
 {
     public const string SilentBgm = "BGM0";
@@ -42,7 +42,7 @@ public sealed class AudioSchedule : IFlashAudio
     {
         var host = AsHostSound(sound);
         if (host.File is null && host.Name != SilentBgm)
-            throw new InvalidOperationException($"音のファイルがありません: {host.Name}（資産の配置の道具 prepare_assets.py を実行してください）");
+            throw new InvalidOperationException($"音のファイルがありません: {host.Name}（抽出の道具 tools/As3Transpiler/Extract を実行してください）");
         var playback = new Playback(++_next, host, startTime, loops, _clock() + loops * (host.LengthMilliseconds - startTime), volume);
         _playing.Add(playback);
         return playback.Channel;

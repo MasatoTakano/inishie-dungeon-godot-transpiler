@@ -94,7 +94,7 @@ public partial class HostMain : Control
         if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed, startTime);
         string project = ProjectSettings.GlobalizePath("res://");
         string repository = Path.GetFullPath(Path.Combine(project, "../../.."));
-        string assets = Path.Combine(project, "assets");
+        string assets = Path.Combine(repository, "assets");
         Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）リポジトリ {repository}");
 
         // 生成物（GeneratedAll。追跡しない。py tools/As3Transpiler/diagnose.py が作る）。Godot がこのアセンブリを読んだ読込みの文脈で引く。
@@ -103,9 +103,9 @@ public partial class HostMain : Control
         var main = generated.GetType("As3Transpiler.Generated.Main")
             ?? throw new InvalidOperationException("生成物（GeneratedAll）に Main がありません。py tools/As3Transpiler/diagnose.py の後に GodotHost をビルドしてください。");
 
-        // 資産（prepare_assets.py が配置する。.gdignore の下で Godot の import を通さずに Host の FileAssets が読む）。
+        // 資産（抽出の道具が基準の場所の assets/ へ書く。res:// の外なので Godot の import を通さず、Host の FileAssets が読む）。
         if (!Directory.Exists(Path.Combine(assets, "images")) || !Directory.Exists(Path.Combine(assets, "sounds")))
-            throw new InvalidOperationException($"資産がありません: {assets}。py tools/As3Transpiler/GodotHost/prepare_assets.py を実行してください。");
+            throw new InvalidOperationException($"資産がありません: {assets}。リポジトリのルートで抽出の道具（dotnet run --project tools/As3Transpiler/Extract -- --root .）を実行してください。");
         Log($"[起動] 資産 {assets}（画像 {Directory.GetFiles(Path.Combine(assets, "images"), "*.png").Length} 枚・音 {Directory.GetFiles(Path.Combine(assets, "sounds")).Length} 個）");
 
         string fontName = StageOutput.FontName(6);
