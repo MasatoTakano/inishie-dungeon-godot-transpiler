@@ -395,6 +395,65 @@ public sealed class SoundTests
         Assert.NotNull(later.play());
     }
 
+    // ---- 読めない URL（ファイルが無い。BGM を置いていない利用者: plan「配布物」§1.4）。Ruffle loader.rs:1517-1534 は ioError だけを配り
+    // （open・complete は配らない）、リスナーの無い配送は何もしない（events.rs:359-380。ActionScript 3.0 Reference の UncaughtErrorEvent は
+    // デバッガー版の窓だけを書く）。読込みの状態は読込み中のまま（sound.rs:260・loader.rs:1483-1486）で、play は読込みを待つ再生
+    // （sound_object.rs:150-162）を返し、それは始まらない: 口を呼ばず、再生中の 32 の数に入らず、SOUND_COMPLETE を配らず、position は 0
+    // （soundchannel_object.rs:96-107）、soundTransform は書いた値を持ち（止めた後も: :147-178）、stop は何もしない（:180-193 の should_stop は
+    // 始まらない再生に効かない）。1 つの Sound の待つ再生は 32 まで（sound_object.rs:152-156。33 個目は null）。
+    [Fact]
+    public void 読めないURLのSoundはioErrorだけを配りplayは始まらないSoundChannelを返す()
+    {
+        var (environment, audio, clock) = Make();
+        var bgm = new Sound(environment, new URLRequest("./bgm/無い.mp3"));   // Sounds.as:618-619（意図差分）。例外は無い（:628 の catch へ行かない）
+        var log = new List<string>();
+        bgm.addEventListener(Event.OPEN, Listener(e => log.Add(e.type)));
+        bgm.addEventListener(Event.COMPLETE, Listener(e => log.Add(e.type)));
+        var channel = Play(bgm, 50, 99);                                    // :365 bgmPlay
+        channel.addEventListener(Event.SOUND_COMPLETE, Listener(e => log.Add(e.type)));   // :378
+        Assert.Equal(1, environment.__as3_DeliverCompletions());
+        Assert.Empty(log);
+
+        // 変換（:368-377 の書込み・:539-541 のフェード）は書いた値を整数の百分率で持ち、口へは渡さない。
+        var transform = channel.soundTransform;
+        Assert.Equal((1d, 0d), (transform.volume, transform.__as3_pan));
+        transform.volume = 29 * 0.01;
+        transform.pan = 0;
+        channel.soundTransform = transform;
+        var fade = channel.soundTransform;
+        fade.volume *= 0.92;
+        channel.soundTransform = fade;
+        Assert.Equal(0.25, channel.soundTransform.volume);
+
+        clock.Now = 100_000;
+        SoundChannel.__as3_UpdateSounds(environment);
+        Assert.Empty(log);
+        Assert.Equal(0d, channel.position);                                 // :462 bgmPause
+        channel.stop();                                                     // :463
+        channel.stop();
+        Assert.Equal(0.25, channel.soundTransform.volume);
+        Assert.Equal(new[] { "load ./bgm/無い.mp3" }, audio.Calls);
+
+        // 再生中の 32 の数に入らない（32 の音が鳴っていても待つ再生を返す）。1 つの Sound の待つ再生は 32 まで。
+        var se = Snd1.__as3_new_Snd1(environment);
+        Assert.All(Enumerable.Range(0, 32).Select(_ => se.play()), Assert.NotNull);
+        Assert.Null(se.play());
+        Assert.All(Enumerable.Range(0, 31).Select(_ => bgm.play(0, 1)), Assert.NotNull);   // :427・:476
+        Assert.Null(bgm.play(50, 99));
+
+        // 2 回目の load は部分の印（Ruffle は読込み中のままなので #2037: sound.rs:233-235）。
+        Assert.Throws<AsNotImplementedException>(() => bgm.load(new URLRequest("./bgm/無い.mp3")));
+    }
+
+    [Fact]
+    public void 読めないURLのSoundのioErrorのリスナーは部分の印()
+    {
+        var (environment, _, _) = Make();
+        var bgm = new Sound(environment, new URLRequest("./bgm/無い.mp3"));
+        bgm.addEventListener(IOErrorEvent.IO_ERROR, Listener(_ => { }));
+        Assert.Throws<AsNotImplementedException>(() => environment.__as3_DeliverCompletions());
+    }
+
     [Fact]
     public void loadの原作に無い形は部分の印()
     {
@@ -406,7 +465,6 @@ public sealed class SoundTests
         // load(null) も、読込みの状態の判定（Ruffle sound.rs:233-235 の #2037）が null の判定（:237-241）より先なので、同じ形。
         Assert.Throws<AsNotImplementedException>(() => loaded.load(null!));
         Assert.Throws<AsNotImplementedException>(() => Snd1.__as3_new_Snd1(environment).load(null!));
-        Assert.Throws<AsNotImplementedException>(() => new Sound(environment, new URLRequest("./bgm/無い.mp3")));
         Assert.Throws<AsNotImplementedException>(() => new Sound(environment, new URLRequest()));
         Assert.Throws<AsNotImplementedException>(() => new Sound(environment, new URLRequest("./bgm/a.mp3") { data = new URLVariables() }));
         Assert.Throws<AsNotImplementedException>(() => new Sound(new FlashEnvironment(), new URLRequest("./bgm/a.mp3")));
@@ -442,10 +500,11 @@ public sealed class SoundTests
         Assert.Equal("./bgm/audiostock_57979.mp3", sound.Name);
         Assert.Equal(Path.Combine(Root.Value, "bgm", "audiostock_57979.mp3"), sound.File);
         Assert.Equal(4287 * 1152 * 1000d / 44100, sound.LengthMilliseconds);
+        // 形の合う URL のファイルが無ければ null（Runtime は読込みの失敗にする）。形の違う URL（原作は作らない）は未実装の印。
         Assert.Null(audio.Load("./bgm/無い.mp3"));
-        Assert.Null(audio.Load("bgm/audiostock_57979.mp3"));
-        Assert.Null(audio.Load("./bgm/../data/inishieFirst.xml"));
-        Assert.Null(audio.Load("http://inishie-dungeon.com/bgm/audiostock_57979.mp3"));
+        Assert.Throws<AsNotImplementedException>(() => audio.Load("bgm/audiostock_57979.mp3"));
+        Assert.Throws<AsNotImplementedException>(() => audio.Load("./bgm/../data/inishieFirst.xml"));
+        Assert.Throws<AsNotImplementedException>(() => audio.Load("http://inishie-dungeon.com/bgm/audiostock_57979.mp3"));
         Assert.Equal(new[]
         {
             "load ./bgm/audiostock_57979.mp3", "load ./bgm/無い.mp3", "load bgm/audiostock_57979.mp3", "load ./bgm/../data/inishieFirst.xml",
@@ -579,6 +638,7 @@ public sealed class SoundGenerationTests
                      this.Main = param1;
                      this.bgm_name[0] = "";
                      this.bgm_name[1] = "audiostock_57979";
+                     this.bgm_name[2] = "audiostock_none";
                   }
 
                   public function bgmLoad(param1:int) : void
@@ -647,7 +707,14 @@ public sealed class SoundGenerationTests
         Assert.IsType<SoundChannel>(AsOps.Call(bgm, "play", 50, 99));   // Sounds.as:365
         Assert.Equal(new[] { "load ./bgm/audiostock_57979.mp3", "play 1 ./bgm/audiostock_57979.mp3 50 99 1 0" }, audio.Requests);
 
-        // trial_flag が true の枝（原作で通らない: trial_flag は書かれない）の URL は口に無いので、部分の印（catch の Error に包まれない）。
+        // ファイルの無い番号（bgm/ を置いていない利用者）: 読込みの失敗は例外でない（catch へ行かない）。play は始まらない SoundChannel を返す。
+        AsOps.Call(probe, "bgmLoad", 2);
+        var missing = Assert.IsType<Sound>(AsOps.GetIndex(AsOps.Get(probe, "bgm"), 2));
+        Assert.Null(missing.__as3_asset);
+        Assert.IsType<SoundChannel>(AsOps.Call(missing, "play", 50, 99));
+        Assert.Equal("load ./bgm/audiostock_none.mp3", audio.Requests[^1]);
+
+        // trial_flag が true の枝（原作で通らない: trial_flag は書かれない）の URL は口が扱わない形なので、部分の印（catch の Error に包まれない）。
         Assert.Equal(0d, AsOps.Get(main, "errors"));
         AsOps.Set(main, "trial_flag", true);
         var trial = New(environment, "BgmProbe", main);

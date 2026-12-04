@@ -15,6 +15,7 @@ namespace As3Transpiler.Runtime;
 public class Sound : EventDispatcher, IAsEnvironmentOwner
 {
     private bool _loadCalled;
+    private int _queuedPlays;
 
     protected Sound(FlashEnvironment environment) => __as3_environment = environment;
 
@@ -39,12 +40,20 @@ public class Sound : EventDispatcher, IAsEnvironmentOwner
     // 口へは、開始（0 以下と NaN は 0）・再生の回数（max(繰返し, 1)）・音量と左右（変換が無ければ 1 と 0）を渡す（Ruffle sound.rs:140-190）。
     // 戻りは新しい SoundChannel。開始が音の長さを超えるとき（Ruffle core/src/avm2/object/sound_object.rs:270-300）と、再生中が 32 のとき
     // （ActionScript 3.0 Reference の Sound.play）は null。
-    [As3PartialStub("読み込んでいない音（資産の口に無い派生のクラス・URL を読んでいない Sound）の play（Ruffle は読込みまで待つ）")]
+    // 読めなかった URL の音（load の注）は、読込みを待つ再生（Ruffle sound_object.rs:150-162 の queued_plays。読込みに失敗しても始まらない）を
+    // 返す。口を呼ばず、再生中の一覧に入らない（SoundChannel.Queued）。1 つの Sound の待つ再生は 32 までで、33 個目からは null（:152-156）。
+    [As3PartialStub("load を呼んでいない音（資産の口に無い派生のクラス・URL を渡していない Sound）の play（Ruffle は読込みまで待つ）")]
     [As3PartialStub("繰返しが 65535 を超える（Ruffle は u16 へ切り詰める）")]
     [As3PartialStub("音の口（FlashEnvironment.Audio）か時計の口（FlashEnvironment.Timer）が未設定")]
     public SoundChannel? play(double startTime = 0, int loops = 0, SoundTransform? sndTransform = null)
     {
-        object asset = __as3_asset ?? throw new AsNotImplementedException("読み込んでいない音の Sound.play");
+        if (__as3_asset is null && _loadCalled)
+        {
+            if (_queuedPlays >= SoundChannel.MaxChannels) return null;
+            _queuedPlays++;
+            return SoundChannel.Queued(__as3_environment);
+        }
+        object asset = __as3_asset ?? throw new AsNotImplementedException("load を呼んでいない音の Sound.play");
         if (loops > ushort.MaxValue) throw new AsNotImplementedException("Sound.play の 65535 を超える繰返し");
         var audio = __as3_environment.Audio ?? throw new AsNotImplementedException("音の口（FlashEnvironment.Audio）が未設定");
         return SoundChannel.Start(__as3_environment, audio, asset, startTime, Math.Max(loops, 1), sndTransform);
@@ -52,21 +61,34 @@ public class Sound : EventDispatcher, IAsEnvironmentOwner
 
     // URL の音を、音の口の Load で同期に読む（R2: 原作は読込みの完了を待たずに play する）。事象は、要求の次の RunFrame の Idle の段で
     // open → complete（Ruffle core/src/loader.rs:1467-1537 load_sound_avm2 の順。時機は URLLoader と同じく Host が決めた）。
+    // 口が null を返した（ファイルが無い。plan「配布物」§1.4）ときは読込みの失敗: 同じ時機に ioError だけを配り、open・complete は配らない
+    // （loader.rs:1517-1534）。リスナーが無ければ配っても何も起きない（Ruffle core/src/avm2/events.rs:359-422 は、リスナーの無い誤りの事象を
+    // 報告しない。ActionScript 3.0 Reference の UncaughtErrorEvent は、リスナーの無い ErrorEvent をデバッガー版の窓に出すとだけ書く）。
+    // 読込みの状態は読込み中のまま（Ruffle sound.rs:260 で Loading にし、失敗の枝は変えない）なので、2 回目の load は下の印。
+    // ActionScript 3.0 Reference の load の Throws の IOError（ネットワークの誤り）は投げる時機を書かず、Ruffle は投げない。
     // 読込みの状態の判定（2 回目・埋込みの音は Ruffle sound.rs:233-235 の Error #2037）が先で、読み込んでいない Sound への load(null) は
     // 何もしない（:237-241「FP ignores calls of load(null)」）。読み込み済み・埋込みの音への load(null) は 2 回目の load と同じ形。context は
     // 使わない（Ruffle sound.rs:247-251 も使わない。SoundLoaderContext は AS3 から作れないので、いつも null）。
     [As3PartialStub("2 回目の load・埋込みの音の load（load(null) を含む。Ruffle は Error #2037）")]
     [As3PartialStub("url が null・data を持つ要求")]
-    [As3PartialStub("音の口（FlashEnvironment.Audio）が未設定か、口に無い URL（Flash は ioError）")]
-    [As3PartialStub("progress・id3・ioError のリスナー（Runtime に型が無い）")]
+    [As3PartialStub("音の口（FlashEnvironment.Audio）が未設定")]
+    [As3PartialStub("progress・id3 のリスナー（Runtime に型が無い）・ioError のリスナー（IOErrorEvent が text・errorID を持たない）")]
     public void load(URLRequest stream, SoundLoaderContext? context = null)
     {
         if (_loadCalled || __as3_asset is not null) throw new AsNotImplementedException("Sound の 2 回目の load・埋込みの音の load");
         if (stream is null) return;
         if (stream.url is null || stream.data is not null) throw new AsNotImplementedException("Sound.load の要求の形（url が null・data あり）");
         var audio = __as3_environment.Audio ?? throw new AsNotImplementedException("音の口（FlashEnvironment.Audio）が未設定");
-        __as3_asset = audio.Load(stream.url) ?? throw new AsNotImplementedException($"音の口に無い URL: {stream.url}");
+        __as3_asset = audio.Load(stream.url);
         _loadCalled = true;
+        if (__as3_asset is null)
+        {
+            __as3_environment.QueueCompletion(() =>
+            {
+                if (HasListener(IOErrorEvent.IO_ERROR)) throw new AsNotImplementedException("Sound の ioError のリスナー（IOErrorEvent が text・errorID を持たない）");
+            });
+            return;
+        }
         __as3_environment.QueueCompletion(() =>
         {
             dispatchEvent(new Event(Event.OPEN));
@@ -85,10 +107,12 @@ public class Sound : EventDispatcher, IAsEnvironmentOwner
 [As3Package("flash.media")]
 public class SoundChannel : EventDispatcher, IAsEnvironmentOwner
 {
-    // 同時に鳴らせる数（ActionScript 3.0 Reference の Sound.play。Ruffle audio.rs:367 MAX_SOUNDS も 32）。
-    private const int MaxChannels = 32;
+    // 同時に鳴らせる数（ActionScript 3.0 Reference の Sound.play。Ruffle audio.rs:367 MAX_SOUNDS も 32）。Ruffle は 1 つの Sound の読込みを
+    // 待つ再生の数の上限にも使う（sound_object.rs:152-156）。
+    internal const int MaxChannels = 32;
 
-    private readonly IFlashAudio _audio;
+    // null は始まらない再生（Queued）。
+    private readonly IFlashAudio? _audio;
     private readonly int _number;
     private readonly int _startedAt;
     private readonly double _offset;
@@ -98,6 +122,20 @@ public class SoundChannel : EventDispatcher, IAsEnvironmentOwner
     private double _pan;
     private double _position;
     private bool _playing = true;
+
+    // 読めなかった URL の音の play が返す、読込みを待ったまま始まらない再生（Ruffle soundchannel_object.rs:16-34・:66-74 の NotLoaded のまま）。
+    // 口を呼ばず、再生中の一覧に入らない（32 の数に入らず、SOUND_COMPLETE を配らない）。position は 0（:96-107: 鳴っていなければ覚えた値）。
+    // soundTransform は書いた値を持ち（止めた後も: :147-178）、stop は何もしない（:180-193 の should_stop は始まらない再生に効かない）。
+    private SoundChannel(FlashEnvironment environment)
+    {
+        __as3_environment = environment;
+        _volume = 100;
+        _playing = false;
+    }
+
+    internal static SoundChannel Queued(FlashEnvironment environment) => new(environment);
+
+    private bool IsQueued => _audio is null;
 
     private SoundChannel(FlashEnvironment environment, IFlashAudio audio, int number, int startedAt, double offset, double span, int plays, int volume, double pan)
     {
@@ -164,14 +202,14 @@ public class SoundChannel : EventDispatcher, IAsEnvironmentOwner
     // `args.get_object(activation, 0, "soundChannel")` の引数の名前のまま。文言は Flash Player の文面と照合していない: 番号と種類だけ）。
     public SoundTransform soundTransform
     {
-        get => _playing ? new SoundTransform(_volume / 100d, _pan) : new SoundTransform();
+        get => _playing || IsQueued ? new SoundTransform(_volume / 100d, _pan) : new SoundTransform();
         set
         {
             if (value is null) throw new AsTypeError("Error #2007: Parameter soundChannel must be non-null.", 2007);
-            if (!_playing) return;
+            if (!_playing && !IsQueued) return;
             _volume = Percent(value.volume);
             _pan = value.__as3_pan;
-            _audio.SetTransform(_number, _volume / 100d, _pan);
+            if (_playing) _audio!.SetTransform(_number, _volume / 100d, _pan);
         }
     }
 
@@ -181,7 +219,7 @@ public class SoundChannel : EventDispatcher, IAsEnvironmentOwner
     {
         if (!_playing) return;
         _playing = false;
-        _audio.Stop(_number);
+        _audio!.Stop(_number);
         var playing = __as3_environment.Sounds;
         int index = playing.IndexOf(this);
         playing[index] = playing[^1];

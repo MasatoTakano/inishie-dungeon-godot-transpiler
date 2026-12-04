@@ -248,7 +248,8 @@ public interface IFlashData
 //  - Stop・SetTransform: 番号の再生を止める・音量と左右を変える。
 //  - Length: 音の長さ（ミリ秒。標本の数 × 1000 / 周波数。Ruffle f442d833 core/src/backend/audio/mixer.rs:674-684）。ホストが違っても同じ値を
 //    返す（Host は HostSound の長さ: SWF の DefineSound・MP3 の Xing/Info）。
-//  - Load: URL（`./bgm/xxx.mp3`）の音を読む（同期。ホストが `bgm/` のファイルへ解決する）。無ければ null。
+//  - Load: URL（`./bgm/xxx.mp3`）の音を読む（同期。ホストが `bgm/` のファイルへ解決する）。ファイルが無ければ null（Runtime は読込みの
+//    失敗にし、その音の Play を口へ渡さない）。ホストが扱わない形の URL は未実装の印（AsNotImplementedException）。
 public interface IFlashAudio
 {
     int Play(object sound, double startTime, int loops, double volume, double pan);

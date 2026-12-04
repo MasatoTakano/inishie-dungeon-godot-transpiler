@@ -16,19 +16,19 @@ public static class SoundFiles
     private const string BgmPrefix = "./bgm/";
 
     // 原作の bgmLoad（Sounds.as:618）の URL `./bgm/<名前>.mp3` を、リポジトリの `bgm/<名前>.mp3` へ解決する（設計 §4.5）。形の違う URL・
-    // 名前に区切りを含む URL・無いファイルは null。
-    public static string? ResolveBgm(string repositoryRoot, string url)
+    // 名前に区切りを含む URL は Host が扱わない（原作は作らない: trial_flag の枝の :623 は通らない）ので未実装の印。
+    public static string ResolveBgm(string repositoryRoot, string url)
     {
-        if (!url.StartsWith(BgmPrefix, StringComparison.Ordinal) || !url.EndsWith(".mp3", StringComparison.Ordinal)) return null;
-        string name = url[BgmPrefix.Length..];
-        if (name.IndexOfAny(['/', '\\', ':']) >= 0 || name.StartsWith('.')) return null;
-        string path = Path.Combine(repositoryRoot, "bgm", name);
-        return File.Exists(path) ? path : null;
+        string name = url.StartsWith(BgmPrefix, StringComparison.Ordinal) && url.EndsWith(".mp3", StringComparison.Ordinal) ? url[BgmPrefix.Length..] : "";
+        if (name.Length == 0 || name.IndexOfAny(['/', '\\', ':']) >= 0 || name.StartsWith('.'))
+            throw new AsNotImplementedException($"音の口が扱わない URL: {url}");
+        return Path.Combine(repositoryRoot, "bgm", name);
     }
 
-    // URL の BGM（音の値）。長さは MP3 の最初のフレームの Xing/Info から。
+    // URL の BGM（音の値）。長さは MP3 の最初のフレームの Xing/Info から。ファイルが無ければ null（BGM を置いていない利用者。Runtime は
+    // 読込みの失敗にする: 設計 §4.5）。
     public static HostSound? LoadBgm(string repositoryRoot, string url) =>
-        ResolveBgm(repositoryRoot, url) is { } path ? new HostSound(url, Mp3LengthMilliseconds(File.ReadAllBytes(path)), path) : null;
+        ResolveBgm(repositoryRoot, url) is var path && File.Exists(path) ? new HostSound(url, Mp3LengthMilliseconds(File.ReadAllBytes(path)), path) : null;
 
     // MP3 の長さ（Ruffle f442d833 core/src/backend/audio/decoders/mp3.rs:187-201 mp3_metadata → symphonia 0.5.5
     // symphonia-bundle-mp3/src/demuxer.rs:95-155）: 最初のフレームの Xing/Info のフレームの数 × 1 フレームの標本の数（Layer III は
@@ -64,7 +64,8 @@ public static class SoundFiles
 
 // 音の口（ヘッドレス。鳴らさずに要求を記録する）。終わりと位置は Runtime が、音の長さ（Length）と時計の口から決める（設計 §4.5）。
 // 音は HostSound（資産の口・Load の戻り）で、長さはその値（SWF の DefineSound・MP3 の Xing/Info）。Godot のホストの口も同じ長さを返す
-// （ホストが違っても SOUND_COMPLETE を配るフレームが同じになる）。Load は `./bgm/` の URL をリポジトリの mp3 へ解決する（SoundFiles）。
+// （ホストが違っても SOUND_COMPLETE を配るフレームが同じになる）。Load は `./bgm/` の URL をリポジトリの mp3 へ解決する（SoundFiles。
+// ファイルが無ければ null）。
 public sealed class RecordingAudio : IFlashAudio
 {
     private readonly string _repositoryRoot;

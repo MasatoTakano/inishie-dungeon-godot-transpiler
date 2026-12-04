@@ -445,6 +445,36 @@ public sealed class GodotHostLogicTests
         Assert.Equal(expected, stopped);
     }
 
+    // bgm/ の無い基準の場所（BGM を置いていない利用者: plan「配布物」§1.4）: Load は null で、Runtime は読込みの失敗として口の Play を呼ばない
+    // （更新に始める再生が出ず、GodotAudio は再生を作らない）。
+    [Fact]
+    public void bgmの無い基準の場所ではLoadはnullで更新に再生が出ない()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "opencode", "as3-missing-bgm-tests", Guid.NewGuid().ToString("N"));   // 作らない
+        FlashHost? host = null;
+        var schedule = new AudioSchedule(() => host!.Environment.Timer!(), root);
+        Assert.Null(schedule.Load("./bgm/audiostock_57979.mp3"));
+        host = new FlashHost(new FlashHostOptions { Audio = schedule });
+        host.Environment.Stage.quality = StageQuality.LOW;
+        var tick = new HostTick(host, schedule, _ => { }, new DisplayInterpolation(null));
+        SoundChannel? channel = null;
+        host.Environment.Stage.addEventListener(Event.ENTER_FRAME, Listener(_ =>
+        {
+            if (host!.Frame == 1) channel = new Sound(host.Environment, new URLRequest("./bgm/audiostock_57979.mp3")).play(50, 99);
+            if (host.Frame == 2) channel!.soundTransform = new SoundTransform(0.5);
+            if (host.Frame == 3) channel!.stop();
+        }));
+        for (int frame = 1; frame <= 4; frame++)
+        {
+            var update = tick.Run([]).Sound;
+            Assert.Empty(update.Stops);
+            Assert.Empty(update.Volumes);
+            Assert.Empty(update.Starts);
+        }
+        Assert.NotNull(channel);
+        Assert.Empty(host.UncaughtErrors);
+    }
+
     // ---- 毎 Tick（HostTick）
 
     [Fact]

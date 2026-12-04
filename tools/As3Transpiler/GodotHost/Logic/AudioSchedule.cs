@@ -7,7 +7,8 @@ namespace As3Transpiler.GodotHost;
 // plan §3 の契約 1・2 と Godot での起動の設計 §4.5:
 //  - Length は HostSound.LengthMilliseconds（SWF の DefineSound の表・MP3 の Xing/Info）を返す。Godot の流れの長さは使わない（使うと、
 //    ヘッドレスの口 RecordingAudio と SOUND_COMPLETE を配るフレームが変わり、決定性が壊れる）。
-//  - Load は `./bgm/<名前>.mp3` を、リポジトリの bgm/ へ解決する（RecordingAudio と同じ SoundFiles）。
+//  - Load は `./bgm/<名前>.mp3` を、リポジトリの bgm/ へ解決する（RecordingAudio と同じ SoundFiles）。ファイルが無ければ null で、Runtime は
+//    読込みの失敗にし、その音の Play を口へ渡さない（BGM を置いていない利用者は、BGM が鳴らないだけ: 配布物の plan §1.4）。
 //  - 再生の終わり（Task 5 の M7。Runtime は自分の時計で終わったと決めた再生を口へ知らせない）: 口は、Play を受けたときの時計の値（Runtime の
 //    SoundChannel が始めた時刻と同じ値）から、Runtime と同じ式 `始めた時刻 + 回数 × (長さ − 開始)` で終わりの時刻を持ち、毎フレームの
 //    RunFrame の後の Update で、時計がそこに達した再生を止める。Runtime が SOUND_COMPLETE を配るのと同じフレームで止まるので、Tick が
