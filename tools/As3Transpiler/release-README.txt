@@ -4,10 +4,11 @@
 Flash ゲーム「イニシエダンジョン」の原作のプログラム（AS3）を C# へ機械変換し、Godot で動かす版です。
 
 
-■ 原作の素材は入っていません
+■ 原作の素材と BGM は入っていません
 
-この配布物には、原作の SWF・画像・効果音・BGM は入っていません。遊ぶ人が自分の持つ原作の SWF（inishie.swf）と、
-別に手に入れる BGM の zip（Inishie-Dungeon OST.zip）から、同梱の extract.exe で取り出します。
+この配布物には、原作の SWF とその中の画像・効果音、BGM は入っていません。画像・効果音は遊ぶ人が自分の持つ原作の
+SWF（inishie.swf）から、BGM は別に手に入れる zip（Inishie-Dungeon OST.zip。原作の SWF には BGM は入っていません）から、
+同梱の extract.exe で取り出します。
 
 
 ■ 動く環境

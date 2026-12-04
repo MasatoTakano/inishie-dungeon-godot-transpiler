@@ -11,7 +11,7 @@ obj/
 # Python
 __pycache__/
 
-# 原作の素材（著作物。リポジトリに入れない。利用者が自分の持つ原作から置く: README の「原作の素材」）。assets/・bgm/ は抽出の道具が書く
+# 原作の素材（著作物）と BGM（原作の SWF に入っていない。別に手に入れる OST.zip）。リポジトリに入れない: README の「素材の扱い」。assets/・bgm/ は抽出の道具が書く
 inishie.swf
 Inishie-Dungeon OST.zip
 ffdec_export/
