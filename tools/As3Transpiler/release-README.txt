@@ -28,6 +28,14 @@ Flash ゲーム「イニシエダンジョン」の原作のプログラム（AS
 extract.exe は 1 回動かせば足ります（もう一度動かすと、取り出し直します）。
 このフォルダの data フォルダと data_As3Transpiler.GodotHost_windows_x86_64 フォルダは、動かすのに要ります（消さないでください）。
 
+署名の無い exe なので、初めて開くときに Windows の SmartScreen の確認が出ることがあります（「詳細情報」→「実行」で開きます）。
+
+
+■ InishieDungeon.exe がすぐ閉じるとき
+
+起動できないときは、理由を窓で出してから閉じます。多いのは、先に extract.exe を動かしていない（assets フォルダが無い）ときです。
+理由は %APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\logs\godot.log にも出ます。
+
 
 ■ extract.exe が止まるとき
 
@@ -50,7 +58,8 @@ Inishie-Dungeon OST.zip を置かずに extract.exe を動かすと、「BGM な
 
 %APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\save
 
-同じ場所に、ウィンドウの大きさなどの設定（host-settings.json）とログ（logs フォルダ）があります。
+save の 1 つ上（%APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost）に、ウィンドウの大きさなどの設定（host-settings.json）と
+ログ（logs フォルダ）があります。
 
 
 ■ 文字のフォント
@@ -73,4 +82,4 @@ Inishie-Dungeon OST.zip を置かずに extract.exe を動かすと、「BGM な
 licenses フォルダに、同梱している物のライセンスの表記があります。
 
 - Godot-LICENSE.txt・Godot-COPYRIGHT.txt   Godot Engine と、Godot が含む物
-- dotnet-LICENSE.txt・dotnet-ThirdPartyNotices.txt   .NET のランタイム（InishieDungeon.exe・extract.exe が使う）
+- dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 8 のランタイム（InishieDungeon.exe と extract.exe が同梱）

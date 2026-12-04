@@ -78,6 +78,8 @@ public partial class HostMain : Control
         catch (Exception exception)
         {
             LogError("[起動失敗] " + exception.Message);
+            // 書き出した exe は GUI の exe で、ログが見えない（user://logs には残る）。窓のあるときは同じ案内を窓で出してから終える。
+            if (DisplayServer.GetName() != "headless") OS.Alert(exception.Message, "起動できません");
             _state = RunState.Quit;
             GetTree().Quit(2);
         }

@@ -1,7 +1,8 @@
-"""配布の zip を作る（plan「配布物」§1.1・§1.5。開発の側の道具）。順に、Godot の export テンプレートを確かめ（無ければ入れ方を出して止まる）→
-生成（diagnose.py）→ 抽出の道具の publish（extract.exe。自己完結の単一ファイル）→ GodotHost の書き出し（InishieDungeon.exe と
-data_As3Transpiler.GodotHost_windows_x86_64/。export_presets.cfg）→ data/*.xml・README.txt（原本は release-README.txt）・licenses/
-（Godot は release_licenses.gd、.NET は dotnet の LICENSE.txt・ThirdPartyNotices.txt）を足して zip にする。どこかで失敗したら止まる（終了 1）。
+"""配布の zip を作る（plan「配布物」§1.1・§1.5。開発の側の道具）。順に、Godot の export テンプレート（無ければ入れ方を出して止まる）・Godot の版・
+GodotHost の下に原作の素材が無いこと（godot_project_material。pck に入るので）を確かめ → 生成（diagnose.py）→ 抽出の道具の publish
+（extract.exe。自己完結の単一ファイル）→ GodotHost の書き出し（InishieDungeon.exe と data_As3Transpiler.GodotHost_windows_x86_64/。
+export_presets.cfg）→ data/*.xml・README.txt（原本は release-README.txt）・licenses/（Godot は release_licenses.gd、.NET は同梱した版の
+ランタイムパックの LICENSE.TXT・THIRD-PARTY-NOTICES.TXT）を足して zip にする。どこかで失敗したら止まる（終了 1）。
 
 出力はリポジトリのルートの release/（追跡しない）: inishie-dungeon-<日付>.zip（中はフォルダ inishie-dungeon-<日付>/）と、zip の中身の一覧
 inishie-dungeon-<日付>.txt（大きさと名前）。作業の場所は release/build/ と release/inishie-dungeon-<日付>/（実行のたびに作り直す）。zip の
@@ -12,6 +13,7 @@ inishie-dungeon-<日付>.txt（大きさと名前）。作業の場所は releas
 
 import argparse
 import datetime
+import json
 import os
 import re
 import shutil
@@ -23,16 +25,19 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OUTPUT = ROOT / "release"
-GODOT_TEMPLATES = Path(os.environ.get("APPDATA", "")) / "Godot/export_templates/4.6.3.stable.mono"
+GODOT_VERSION = "4.6.3.stable.mono"
+GODOT_TEMPLATES = Path(os.environ.get("APPDATA", "")) / "Godot/export_templates" / GODOT_VERSION
 PRESET = "Windows Desktop"
 EXE = "InishieDungeon.exe"
 DATA = "data_As3Transpiler.GodotHost_windows_x86_64"   # C# の publish の出力（project.godot の dotnet/project/assembly_name）
 
 # 原作の素材（配布物に入れない。plan §1.5・AGENTS.md「原作の素材」）: 拡張子、置き場（項目のパスのどこかの名前）、ファイルの名前の頭（BGM の
 # audiostock_・SE の Snd<数字>）。大文字と小文字は区別しない。
-ORIGINAL_SUFFIXES = {".swf", ".as", ".png", ".wav", ".mp3", ".flv"}
+ORIGINAL_SUFFIXES = {".swf", ".as", ".png", ".wav", ".mp3", ".flv", ".zip"}
 ORIGINAL_DIRECTORIES = {"assets", "bgm", "ffdec_export", "audio"}
 ORIGINAL_NAME = re.compile(r"audiostock_|snd\d", re.IGNORECASE)
+# GodotHost の下で pck に入らない物: Godot の作業物と C# のビルドの出力。
+GODOT_OUTPUTS = {".godot", "bin", "obj"}
 
 
 def original_material(names):
@@ -43,6 +48,14 @@ def original_material(names):
         if Path(parts[-1]).suffix in ORIGINAL_SUFFIXES or ORIGINAL_DIRECTORIES & set(parts) or ORIGINAL_NAME.match(parts[-1]):
             found.append(name)
     return found
+
+
+def godot_project_material(directory):
+    """Godot のプロジェクト（書き出すと exe の pck に入る res://）の下のファイルのうち、原作の素材に当たる物の相対パス（/ 区切り。名前の順）を
+    返す。.godot・bin・obj の下は見ない。zip の項目の名前だけでは pck の中を見られないので、書き出しの前に確かめる。"""
+    names = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*")
+                   if path.is_file() and path.relative_to(directory).parts[0] not in GODOT_OUTPUTS)
+    return original_material(names)
 
 
 def fail(message):
@@ -71,6 +84,14 @@ def main():
     godot = args.godot or shutil.which("godot")
     if godot is None:
         fail("Godot が見つかりません。--godot で Godot 4.6.3 .NET 版のエディターの実行ファイルを指定してください。")
+    # エンジン（export テンプレート）と GodotSharp（エディターの版の NuGet）の版を揃える。
+    version = subprocess.run([godot, "--version"], capture_output=True, text=True).stdout.strip()
+    if not version.startswith(GODOT_VERSION):
+        fail(f"Godot の版が {GODOT_VERSION} でありません（{version or '版を読めない'}）: {godot}")
+    found = godot_project_material(HERE / "GodotHost")
+    if found:
+        fail("tools/As3Transpiler/GodotHost の下に原作の素材があります（書き出すと exe の pck に入ります。消してから実行してください）:\n"
+             + "\n".join(found))
     dotnet = shutil.which("dotnet")
     if dotnet is None:
         fail("dotnet が見つかりません（.NET SDK を入れてください）。")
@@ -106,11 +127,15 @@ def main():
     licenses = stage / "licenses"
     licenses.mkdir()
     run("Godot のライセンスの表記", [godot, "--headless", "--script", HERE / "release_licenses.gd", "--", licenses], cwd=build, env=env)
-    for file in ("Godot-LICENSE.txt", "Godot-COPYRIGHT.txt"):
-        if not (licenses / file).is_file():
-            fail(f"Godot のライセンスの表記を書けませんでした: {licenses / file}")
-    for file in ("LICENSE.txt", "ThirdPartyNotices.txt"):
-        shutil.copy2(Path(dotnet).resolve().parent / file, licenses / f"dotnet-{file}")
+    # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract.exe も同じ net8.0 の自己完結）のランタイムパックの物。
+    runtime = json.loads((stage / DATA / "As3Transpiler.GodotHost.runtimeconfig.json").read_text(encoding="utf-8"))
+    runtime_version = next(framework["version"] for framework in runtime["runtimeOptions"]["includedFrameworks"]
+                           if framework["name"] == "Microsoft.NETCore.App")
+    pack = Path(os.environ.get("NUGET_PACKAGES") or Path.home() / ".nuget/packages") / "microsoft.netcore.app.runtime.win-x64" / runtime_version
+    for file, copy in (("LICENSE.TXT", "dotnet-LICENSE.txt"), ("THIRD-PARTY-NOTICES.TXT", "dotnet-THIRD-PARTY-NOTICES.txt")):
+        if not (pack / file).is_file():
+            fail(f"同梱した .NET のランタイムパックのライセンスの表記がありません: {pack / file}")
+        shutil.copy2(pack / file, licenses / copy)
 
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as package:
         for path in sorted(stage.rglob("*")):
