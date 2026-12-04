@@ -63,6 +63,7 @@ Windows で使う。版は、クローンしたばかりの作業ツリーで下
 | FFDec（JPEXS Free Flash Decompiler） | 21.0.5 | 生成: 原作の AS3 の書き出し |
 | .NET SDK 10 | 10.0.100 以上 | 全プロジェクトの対象は net10.0（ルートの `global.json` が SDK 10 を選ぶ）。テストと Godot は SDK 10 に含まれる 10.x のランタイムで動く |
 | Godot 4.7.2 の .NET 版 | 4.7.2-stable mono | GodotHost。`godot` の名前で呼べるようにする（例: console 版の exe を呼ぶ `godot.cmd` を PATH に置く。`run.cmd` も `godot` を呼ぶ） |
+| rcodesign（apple-codesign） | 0.29.0 | 配布の zip を作るときだけ: macOS の `.app` の署名し直し（Godot 4.7.2 の署名の不具合の回避。Godot が直るまで）。GitHub の indygreg/apple-platform-rs のリリースの `apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip` を展開して置き（例 `C:\tools\rcodesign\rcodesign.exe`）、`release.py` の `--rcodesign` で指定する（PATH に置けば要らない） |
 
 - 初回はネットに繋ぐ。frontend が Maven Central から JAR を 7 個取って SHA256 で確かめ（`tools/As3Transpiler/frontend/dependencies.json`。キャッシュは `%TEMP%\opencode\as3-transpiler-poc`）、NuGet が nuget.org から Godot.NET.Sdk ほかを取る。
 - 文字は原作のフォント（ＭＳ ゴシック）を Windows の `MS Gothic` で描く。無ければ Godot の既定のフォントで描く。
@@ -125,11 +126,11 @@ godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 
 利用者向けの配布物（`release/inishie-dungeon-<日付>-windows.zip`・`-linux.zip`・`-macos.zip`）を、リポジトリのルートで 1 回で作る（開発は Windows だけ）。
 
 ```bat
-py tools/As3Transpiler/release.py
+py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 ```
 
-- 要る物: 上の「道具」と「素材を置く」（生成に使う）と、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。.NET SDK は 10（macOS の `extract` の ad-hoc の署名を Windows で付ける）。
-- 生成 → OS ごとに `extract` の publish → GodotHost の書き出し（.NET のランタイムごと。macOS は `.app`）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし（Linux・macOS の実行ファイルは Unix の権限 755）、中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
+- 要る物: 上の「道具」（rcodesign を含む。無ければ道具が案内して止まる）と「素材を置く」（生成に使う）と、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。.NET SDK は 10（macOS の `extract` の ad-hoc の署名を Windows で付ける）。
+- 生成 → OS ごとに `extract` の publish → GodotHost の書き出し（.NET のランタイムごと。macOS は `.app` を rcodesign で署名し直す）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし（Linux・macOS の実行ファイルは Unix の権限 755）、中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
 
 ## 来歴
 
