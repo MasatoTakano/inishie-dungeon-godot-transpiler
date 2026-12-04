@@ -32,3 +32,5 @@ common/physics_ticks_per_second=30
 ; 画面の画素は補間しない（最近傍）。余白は黒。
 textures/canvas_textures/default_texture_filter=0
 environment/defaults/default_clear_color=Color(0, 0, 0, 1)
+; macOS の arm64 の書き出しに要る（無いと Godot が書き出しを止める）。res:// に画像は無い（資産は res:// の外から読む）ので、import する物は変わらない。
+textures/vram_compression/import_etc2_astc=true
