@@ -1,6 +1,6 @@
 # inishie-dungeon-godot-transpiler
 
-Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械変換するトランスコンパイラと、その生成物を動かすホスト。生成物は Godot 4.6.3 .NET のホスト（GodotHost）で動き、B40F のエンディング 0 まで実機で遊べた（2026-12-03）。今は真エンディング（B110）までを進めている（[`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md)）。
+Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械変換するトランスコンパイラと、その生成物を動かすホスト。生成物は Godot 4.7.2 .NET のホスト（GodotHost）で動き、B40F のエンディング 0 まで実機で遊べた（2026-12-03）。今は真エンディング（B110）までを進めている（[`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md)）。
 
 - 道具の構成・コマンド・規則: [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)
 - 作業の規則: [`AGENTS.md`](AGENTS.md)
@@ -47,7 +47,7 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 
 ### 道具
 
-Windows で使う。版は、クローンしたばかりの作業ツリーで下の「始め方」を最後まで通したときの物（2026-12-04）。
+Windows で使う。版は、クローンしたばかりの作業ツリーで下の「始め方」を最後まで通したときの物（2026-12-04。Godot と .NET は、その後に 4.7.2 と 10 へ上げた）。
 
 | 道具 | 版 | 使う所 |
 |---|---|---|
@@ -55,8 +55,8 @@ Windows で使う。版は、クローンしたばかりの作業ツリーで下
 | Python（`py`） | 3.13 | 道具とテスト。追加のパッケージは要らない |
 | JDK（`java`・`javac` を PATH に置く） | 25 | 生成: 原作の AS3 の構文解析（frontend。Royale の構文解析器のブリッジをコンパイルして動かす） |
 | FFDec（JPEXS Free Flash Decompiler） | 21.0.5 | 生成: 原作の AS3 の書き出し |
-| .NET SDK 9 と .NET 8 のランタイム | SDK 9.0・ランタイム 8.0 | 全プロジェクトの対象は net8.0。テストと Godot は 8.x のランタイムで動くので、SDK 9 だけでは動かない |
-| Godot 4.6.3 の .NET 版 | 4.6.3-stable mono | GodotHost。`godot` の名前で呼べるようにする（例: console 版の exe を呼ぶ `godot.cmd` を PATH に置く。`run.cmd` も `godot` を呼ぶ） |
+| .NET SDK 10 | 10.0.100 以上 | 全プロジェクトの対象は net10.0（ルートの `global.json` が SDK 10 を選ぶ）。テストと Godot は SDK 10 に含まれる 10.x のランタイムで動く |
+| Godot 4.7.2 の .NET 版 | 4.7.2-stable mono | GodotHost。`godot` の名前で呼べるようにする（例: console 版の exe を呼ぶ `godot.cmd` を PATH に置く。`run.cmd` も `godot` を呼ぶ） |
 
 - 初回はネットに繋ぐ。frontend が Maven Central から JAR を 7 個取って SHA256 で確かめ（`tools/As3Transpiler/frontend/dependencies.json`。キャッシュは `%TEMP%\opencode\as3-transpiler-poc`）、NuGet が nuget.org から Godot.NET.Sdk ほかを取る。
 - 文字は原作のフォント（ＭＳ ゴシック）を Windows の `MS Gothic` で描く。無ければ Godot の既定のフォントで描く。
@@ -122,7 +122,7 @@ godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 
 py tools/As3Transpiler/release.py
 ```
 
-- 要る物: 上の「道具」と「素材を置く」（生成に使う）と、Godot 4.6.3 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.6.3.stable.mono`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。
+- 要る物: 上の「道具」と「素材を置く」（生成に使う）と、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。無ければ道具が案内して止まる）。
 - 生成 → `extract.exe` の publish → GodotHost の書き出し（`InishieDungeon.exe`。.NET のランタイムごと）→ `data/*.xml`・`README.txt`・`licenses/` を足して zip にし、中身の一覧（`release/inishie-dungeon-<日付>.txt`）を書いて原作の素材が無いことを確かめる。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)「配布の zip」。
 
 ## 来歴

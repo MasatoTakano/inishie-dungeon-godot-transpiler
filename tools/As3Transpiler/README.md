@@ -28,14 +28,14 @@
 | `usage_survey.py` | 原作の使用の集計（Flash・組込みの型とメンバー、NodeID ほか）。出力は `docs/superpowers/references/2026-11-30-as3-usage-survey.md`・`.json` |
 | `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）・表示の補間（`DisplayInterpolation.cs`。描画の記録の口で中間の絵を描き直す。前と今の手順の突き合わせは `InterpolationMatching.cs`）・マップの表示範囲の段の式（`ViewRange.cs`。段ごとの見える大きさ・窓の倍率で選べる段・表示の左上・マップ用のマウス・段のキーの番号。[plan「マップの表示範囲を広げる（F9）」](../../docs/superpowers/plans/2026-12-03-wide-map-view.md) §1.2）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約）。Runtime と同じく構成によらず最適化してビルドする（最適化なしだと、表示の補間の突き合わせがエフェクトの多い場面で 1 Tick 100 ms を超える。B30 plan Task 1） |
 | `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
-| `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.6.3 .NET で動かすホスト（「GodotHost（Godot）」） |
+| `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.7.2 .NET で動かすホスト（「GodotHost（Godot）」） |
 | `Extract/` | 抽出の道具（`As3Transpiler.Extract.csproj`。出力の exe は `extract`。純粋 .NET で、Runtime・Host に依らず反射を使わない）: `inishie.swf` から画像・SE を、OST.zip から BGM を取り出す。SWF の読込みは `Swf.cs`、PNG の書き出しは `PngWriter.cs`（「抽出の道具」） |
 | `release.py`・`release_licenses.gd`・`release-README.txt` | 配布の zip を作る道具（「配布の zip」）・Godot のライセンスの表記を書くスクリプト・利用者向けの `README.txt` の原本 |
 | `tests/` | xUnit（`As3Transpiler.Tests.csproj`）と Python のテスト（`test_diagnose.py`・`test_regenerate.py`・`test_source_fixes.py`・`test_release.py`）。`tests/diagnose/` は `diagnose.py` の小コーパスと期待ファイル |
 
 ## 環境
 
-Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 9 と .NET 8 のランタイム（対象 net8.0）。Python の追加パッケージ・Maven は不要。Godot（4.6.3 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発する」の「道具」・「素材を置く」）。コマンドはリポジトリ（worktree）のルートで実行する。
+Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 10（対象 net10.0。リポジトリのルートの `global.json` が SDK 10 を選ぶ）。Python の追加パッケージ・Maven は不要。Godot（4.7.2 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発する」の「道具」・「素材を置く」）。コマンドはリポジトリ（worktree）のルートで実行する。
 
 ```powershell
 $env:PYTHONIOENCODING = 'utf-8'
@@ -156,10 +156,10 @@ dotnet run --project tools/As3Transpiler/Extract -- --root <基準の場所> [--
 ### 配布の zip（`release.py`）
 
 ```bat
-py tools/As3Transpiler/release.py [--godot <Godot 4.6.3 .NET 版のエディターの実行ファイル>]
+py tools/As3Transpiler/release.py [--godot <Godot 4.7.2 .NET 版のエディターの実行ファイル>]
 ```
 
-利用者向けの配布物（[plan「配布物」](../../docs/superpowers/plans/2026-12-04-release-package.md) §1.1・§1.5）を、リポジトリのルートの `release/`（追跡しない）に作る。順に、Godot 4.6.3 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.6.3.stable.mono`。無ければ入れ方を出して止まる）・Godot の版（`godot --version` が `4.6.3.stable.mono` で始まる）・`GodotHost/` の下（`.godot`・`bin`・`obj` を除く。書き出すと pck に入る）に原作の素材が無いこと（`godot_project_material`。`export_presets.cfg` の `exclude_filter` も同じ拡張子と置き場を除く）を確かめ → 生成（`diagnose.py`）→ 抽出の道具の publish（`extract.exe`）→ GodotHost の書き出し（`godot --headless --path tools/As3Transpiler/GodotHost --export-release "Windows Desktop" …/InishieDungeon.exe`。「GodotHost（Godot）」の「書き出し」）→ `data/*.xml`・`README.txt`（原本 `release-README.txt`）・`licenses/`（Godot は `release_licenses.gd` を `godot --headless --script` で動かしてエディターの持つ文を書き、.NET は書き出しの `runtimeconfig.json` の `includedFrameworks` の版のランタイムパック〔`%NUGET_PACKAGES%` か `%USERPROFILE%\.nuget\packages` の `microsoft.netcore.app.runtime.win-x64\<版>\`〕の `LICENSE.TXT`・`THIRD-PARTY-NOTICES.TXT`。無ければ止まる）を足して `inishie-dungeon-<日付>.zip`（中はフォルダ `inishie-dungeon-<日付>/`）にする。どこかで失敗したら止まる（終了 1）。Godot は `--godot` か PATH の `godot`（`godot.cmd` は `shutil.which` で探す）。zip の中身の一覧（大きさと名前）を `inishie-dungeon-<日付>.txt` に書き、原作の素材（`.swf`・`.as`・`.png`・`.wav`・`.mp3`・`.flv`・`.zip`、`assets/`・`bgm/`・`ffdec_export/`・`audio/` の下、`audiostock_`・`Snd<数字>` で始まる名前）があれば zip を消して止まる（`original_material`。テストは `tests/test_release.py`）。MSBuild のノードは使い回させない（`MSBUILDDISABLENODEREUSE=1`。残ったノードが出力の管を持ち、Godot の console 版が終わらなかった）。作業の場所 `release/build/`・`release/inishie-dungeon-<日付>/` は実行のたびに作り直す。
+利用者向けの配布物（[plan「配布物」](../../docs/superpowers/plans/2026-12-04-release-package.md) §1.1・§1.5）を、リポジトリのルートの `release/`（追跡しない）に作る。順に、Godot 4.7.2 .NET 版の export テンプレート（`%APPDATA%\Godot\export_templates\4.7.2.stable.mono`。無ければ入れ方を出して止まる）・Godot の版（`godot --version` が `4.7.2.stable.mono` で始まる）・`GodotHost/` の下（`.godot`・`bin`・`obj` を除く。書き出すと pck に入る）に原作の素材が無いこと（`godot_project_material`。`export_presets.cfg` の `exclude_filter` も同じ拡張子と置き場を除く）を確かめ → 生成（`diagnose.py`）→ 抽出の道具の publish（`extract.exe`）→ GodotHost の書き出し（`godot --headless --path tools/As3Transpiler/GodotHost --export-release "Windows Desktop" …/InishieDungeon.exe`。「GodotHost（Godot）」の「書き出し」）→ `data/*.xml`・`README.txt`（原本 `release-README.txt`）・`licenses/`（Godot は `release_licenses.gd` を `godot --headless --script` で動かしてエディターの持つ文を書き、.NET は書き出しの `runtimeconfig.json` の `includedFrameworks` の版のランタイムパック〔`%NUGET_PACKAGES%` か `%USERPROFILE%\.nuget\packages` の `microsoft.netcore.app.runtime.win-x64\<版>\`〕の `LICENSE.TXT`・`THIRD-PARTY-NOTICES.TXT`。無ければ止まる）を足して `inishie-dungeon-<日付>.zip`（中はフォルダ `inishie-dungeon-<日付>/`）にする。どこかで失敗したら止まる（終了 1）。Godot は `--godot` か PATH の `godot`（`godot.cmd` は `shutil.which` で探す）。zip の中身の一覧（大きさと名前）を `inishie-dungeon-<日付>.txt` に書き、原作の素材（`.swf`・`.as`・`.png`・`.wav`・`.mp3`・`.flv`・`.zip`、`assets/`・`bgm/`・`ffdec_export/`・`audio/` の下、`audiostock_`・`Snd<数字>` で始まる名前）があれば zip を消して止まる（`original_material`。テストは `tests/test_release.py`）。MSBuild のノードは使い回させない（`MSBUILDDISABLENODEREUSE=1`。残ったノードが出力の管を持ち、Godot の console 版が終わらなかった）。作業の場所 `release/build/`・`release/inishie-dungeon-<日付>/` は実行のたびに作り直す。
 
 ## AST JSON 契約（`schemaVersion = 1`）
 
@@ -411,7 +411,7 @@ git で追跡する生成物は `Generated/MTrandom.g.cs` だけ（設計 §4.1�
 
 ## GodotHost（Godot）
 
-`GodotHost/` は、全ファイルの生成物（`GeneratedAll/`）の `Main` を、Host（Flash Player の役。純粋 .NET）で Godot 4.6.3 .NET の上に動かすプロジェクト（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6・[plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) の Task 7）。
+`GodotHost/` は、全ファイルの生成物（`GeneratedAll/`）の `Main` を、Host（Flash Player の役。純粋 .NET）で Godot 4.7.2 .NET の上に動かすプロジェクト（[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6・[plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) の Task 7）。
 
 | 場所 | 内容 |
 |---|---|
@@ -433,7 +433,7 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 ```
 
 - **基準の場所（`BaseLocation`。plan「配布物」§1.1）:** 資産・BGM・データを読む所。書き出した exe（`OS.HasFeature("template")`）では exe のフォルダ（配布物を展開したフォルダ）、`godot --path` で動かすときは `res://` から 3 つ上（リポジトリのルート）。起動のログの `[起動] … 基準の場所 <場所>` に出る。
-- **書き出し（`export_presets.cfg`。plan「配布物」§1.5）:** `release.py`（「配布の zip」）が `godot --headless --path tools/As3Transpiler/GodotHost --export-release "Windows Desktop" <出力>/InishieDungeon.exe` で書き出す（Godot 4.6.3 .NET 版の export テンプレートが要る）。出力は `InishieDungeon.exe`（pck を埋め込む）と `data_As3Transpiler.GodotHost_windows_x86_64/`（C# の自己完結の publish: .NET のランタイム・GodotSharp・Host・Runtime・生成物の DLL と pdb）。書き出した exe も同じ引数（`--headless`・`-- --quit-at=N` ほか）で動く。書き出した exe は GUI の exe でログが見えないので、起動の誤り（終了コード 2）は、窓のあるとき（ヘッドレスでないとき）同じ案内を `OS.Alert` でも出してから終える。`user://` は `%APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\`（`godot --path` と同じ）。
+- **書き出し（`export_presets.cfg`。plan「配布物」§1.5）:** `release.py`（「配布の zip」）が `godot --headless --path tools/As3Transpiler/GodotHost --export-release "Windows Desktop" <出力>/InishieDungeon.exe` で書き出す（Godot 4.7.2 .NET 版の export テンプレートが要る）。出力は `InishieDungeon.exe`（pck を埋め込む）と `data_As3Transpiler.GodotHost_windows_x86_64/`（C# の自己完結の publish: .NET のランタイム・GodotSharp・Host・Runtime・生成物の DLL と pdb）。書き出した exe も同じ引数（`--headless`・`-- --quit-at=N` ほか）で動く。書き出した exe は GUI の exe でログが見えないので、起動の誤り（終了コード 2）は、窓のあるとき（ヘッドレスでないとき）同じ案内を `OS.Alert` でも出してから終える。`user://` は `%APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\`（`godot --path` と同じ）。
 - **資産:** 基準の場所の `assets/images/`・`assets/sounds/`（抽出の道具が書く。追跡しない）を Host の `FileAssets` が読む。`res://` の外なので Godot の import を通らない（import の手順は要らない）。無ければ起動で抽出の道具を案内して止まる（終了コード 2）。BGM は基準の場所の `bgm/audiostock_*.mp3`（抽出の道具が OST.zip から書く。追跡しない）を読む（無くても動く。BGM が鳴らないだけ）。データは基準の場所の `data/`（追跡する）。
 - **毎 Tick（物理 30Hz の 1 回。`HostTick`）:** 溜めた入力の列で `RunFrame` → そのフレームの Error・trace をログへ → 音の口の更新 → カーソル（`Mouse.cursor` の auto は矢印、button は手）→ 表示リストの変化をログへ → `DisplayComposition.ComposeStageWithTexts`（今の絵）→ 中間の絵（補間なしは無い）と広い絵。HostMain が音の再生・カーソル・文字を写し、画素の `ImageTexture` は描画で今の絵か中間の絵を選んで写す（「表示の補間」）。Runtime の合成は `stage.quality` が low のときだけ実装してあるので、low になる前（`Main` の構築が `Main.as:212` より前で AS3 の Error で抜けたとき）は、その部分の印で止まる（ホストで飛ばさない）。AS3 の delta を掛けない。
 - **窓:** 窓に収まる最大の整数倍で中央に置き、余白は黒。窓の大きさは手で変えられない（遊びの最中に誤って変わらないように）。**F10** で窓を次の整数倍にして画面の中央へ置き（1 倍 → 2 倍 → … → 画面の使える範囲に枠ごと収まる最大 → 1 倍）、**Alt+Enter** で全画面と窓を切り替える（全画面も最大の整数倍で中央。全画面の間の F10 は何もしない）。広い絵（F9）は、マップの絵（世界の層）だけを同じ置き場へ引き伸ばし（マップの絵の倍率 = 窓の倍率 ÷ 範囲の倍率。整数ならくっきり、整数でなければなめらか）、UI（画面の層）と文字は窓の倍率のまま上に重ねる。（設計 §6「窓の拡大」）
@@ -474,7 +474,7 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 - **原作に無い形は規則を置いていない**（診断）。入力を原作のほかの AS3 へ広げると診断になる形がある（「生成の規則」の末尾・設計 §4.8 の表）。
 - **avmplus の手順を移していない所**（Number の文字列化〔1e21 以上は 15 桁までで切り捨て、末尾の 0 を残す・ちょうど中間の最後の桁は切り上げ〕・16 桁以上か 10 の 23 乗以上の指数の文字列の数値化・整数の指数の `Math.pow`〔`powInt`〕・2^32 以上の deleteCount の `splice`〔部分の印〕・RegExp の split・replace の結果の対にならないサロゲート〔avmplus は U+FFFD〕）は、印の無い所も含めて、Runtime の結果が Flash Player と違いうる。読んだ avmplus の行と違いうる形は plan §6 の「Task 5 修正ラウンド1」の記録（「観測でなく、読めば決まるもの」）。移すのは段2。
 - **根拠が Flash Player の観測に依る所**（`Math.sin`・`cos` と整数でない指数の `Math.pow` の最下位の桁・エラーの文言・`deflate` のバイト列・イベントのリスナーの中の例外ほか）は、仕様か avmplus・Ruffle の実装で決めていて、観測していない。一覧は plan §6 の「Task 5」の記録の観測の表。
-- `ByteArray.deflate` のバイト列は、実行する .NET の `System.IO.Compression` が使う zlib の実装に依る（Runtime の対象は net8.0。手元の .NET 8.0.34〔Windows〕の `DeflateStream`〔`SmallestSize`〕は、3 つの入力で zlib 1.3.1 の `compressobj(9, DEFLATED, -15, 8)` と同じバイト列だった。.NET 9.0.23 の `System.IO.Compression.Native.dll` は zlib-ng 2.2.1 を持つ）。原作は結果を inflate するだけで、ゲームの挙動はバイト列に依らない。
+- `ByteArray.deflate` のバイト列は、実行する .NET の `System.IO.Compression` が使う zlib の実装に依る（Runtime の対象は net10.0。手元の .NET 8.0.34 と 10.0.15〔Windows〕の `DeflateStream`〔`SmallestSize`〕は、3 つの入力で zlib 1.3.1 の `compressobj(9, DEFLATED, -15, 8)` と同じバイト列だった。10.0.15 の `System.IO.Compression.Native.dll` は zlib-ng 2.2.5 を持つ）。原作は結果を inflate するだけで、ゲームの挙動はバイト列に依らない。
 - 入力は FFDec の逆コンパイルの文で、原作 SWF の命令と違う文がある。見つけた 15 か所（値を使う複合代入を 2 回出す 13 か所と `EndingImage.sepiaTone` の宣言の型〔段1 plan §6 の「Task 5 修正ラウンド1」・段2 の入口の未決 6〕と、`PlayScreen.mainFunc` の `while(true)` の本体の終わりの `return` の落ち〔Godot での起動の設計 §5。原作のほかの `while(true)` 3 つは同じ落ちでない〕）は、入力の差分の一覧で原作の命令の意味に直して解析する。値を使わない代入・増減ほか、ほかの形に FFDec の文が命令と違う所があるかは調べていない（調べるには、FFDec の文と p-code を全クラスで突き合わせる道具が要る）。生成器は入力の文を AS3 として訳すので、そういう所の生成物は原作と違う結果になる。
 - 反射の経路では `Object` と `*` を区別できない（設計 §4.2）。関数の値の追加の名前（`Function` の dynamic）、受け手なしで呼んだ匿名関数の `this`（グローバルオブジェクト）は未対応（原作の露出は 0。設計 §4.4・§4.5）。
 - 生成物のヘッダは Runtime の公開面の指紋を持たない（同じ AST でも Runtime が変わると生成物が変わりうる。進捗表の指紋は Runtime のソースの指紋を持つ）。

@@ -249,7 +249,7 @@ public sealed class GodotHostLogicTests
     [InlineData(@"C:\Game\x\.worktrees\feat\y\tools\As3Transpiler\GodotHost\", @"C:\Game\x\.worktrees\feat\y")]
     public void godotのpathで動かすときの基準の場所はresから3つ上(string project, string root)
     {
-        Assert.Equal(root, BaseLocation.Resolve(exported: false, "C:/tools/Godot_v4.6.3-stable_mono_win64_console.exe", project));
+        Assert.Equal(root, BaseLocation.Resolve(exported: false, "C:/tools/Godot_v4.7.2-stable_mono_win64_console.exe", project));
     }
 
     // ---- 音の口の段取り
