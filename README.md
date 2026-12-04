@@ -16,13 +16,13 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 
 ## 遊ぶ（配布の zip）
 
-遊ぶだけなら、道具は要らない（.NET・Godot・Java・Python・FFDec を入れない）。配布の zip は OS ごとに 3 つ（作り方は下の「配布の zip を作る」）。
+遊ぶだけなら、道具は要らない（.NET・Godot・Java・Python・FFDec を入れない）。配布の zip は OS ごとに 3 つ（作り方は下の「配布の zip を作る」）。macOS の版は非公式（動作は保証しない。Apple の有料の署名と公証が無いので、利用者に初めの許可の手順が要る）。
 
 | OS | zip | extract | 起動 |
 |---|---|---|---|
 | Windows 10・11（x64） | `inishie-dungeon-<日付>-windows.zip` | `extract.exe` をダブルクリック | `InishieDungeon.exe` |
 | Linux（x86_64。日本語のフォントが要る） | `inishie-dungeon-<日付>-linux.zip`（`unzip` ほか権限を保つ道具で展開） | 端末で `./extract` | `./InishieDungeon.x86_64` |
-| macOS 15 以上（Apple Silicon） | `inishie-dungeon-<日付>-macos.zip`（Safari が展開したフォルダのままでよい） | `extract` をダブルクリック（初めは macOS が止めるので、システム設定のプライバシーとセキュリティで「このまま開く」。ターミナルは打たない） | `InishieDungeon.app`（初めは `extract` と同じに許可する。写されて動いても展開したフォルダを読む） |
+| macOS 15 以上（Apple Silicon。非公式） | `inishie-dungeon-<日付>-macos.zip`（Safari が展開したフォルダのままでよい） | `extract` をダブルクリック（初めは macOS が止めるので、システム設定のプライバシーとセキュリティで「このまま開く」。ターミナルは打たない） | `InishieDungeon.app`（初めは `extract` と同じに許可する。写されて動いても展開したフォルダを読む） |
 
 1. 配布の zip を展開する。
 2. 自分の持つ原作の `inishie.swf` を、展開したフォルダに置く。

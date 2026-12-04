@@ -23,7 +23,8 @@ Windows: Windows 10・Windows 11 の 64 bit 版（x64）
 Linux:   x86_64 の Linux（デスクトップのある物）。ICU（libicu）が要ります（無いと起動の時点で止まります。Ubuntu 24.04 は libicu74）。
          日本語のフォントが要ります。無いと日本語の文字が出ません（例: Noto CJK。Ubuntu は fonts-noto-cjk）。
 
-macOS:   macOS 15 以上の Apple Silicon（M1 ほか）の Mac。Intel の Mac は対象外です（動かしていません）。
+macOS:   非公式です（動作は保証しません）。Apple の有料の署名と公証を受けていないので、初めて開くときに許可の手順が
+         要ります。macOS 15 以上の Apple Silicon（M1 ほか）の Mac 向けです。Intel の Mac は対象外です（動かしていません）。
 
 
 ■ 遊び方
@@ -50,7 +51,7 @@ Linux:
   見えないことがあります）。
 - 5. は ./InishieDungeon.x86_64 を打ちます。
 
-macOS:
+macOS（非公式）:
 - 1. は、Safari で落とすと zip が自動で展開されることがあります（Safari の設定「ダウンロード後、"安全な"ファイルを開く」）。
   この配布物は、展開されたフォルダのままで使えます。
 - 3. の Inishie-Dungeon OST.zip は zip のまま要ります。Safari が展開してしまったときは、ゴミ箱に入った zip を戻すか、
