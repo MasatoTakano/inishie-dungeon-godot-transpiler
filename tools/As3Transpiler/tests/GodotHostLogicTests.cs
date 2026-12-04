@@ -232,6 +232,26 @@ public sealed class GodotHostLogicTests
         Assert.Equal(seed, HostArgs.SeedFromClock(ticks));
     }
 
+    // ---- 基準の場所（assets/・bgm/・data/ を読む所。plan「配布物」§1.1・§1.5）
+
+    // 書き出した exe（Godot の機能 template）は exe のフォルダ（配布物を展開したフォルダ）。Godot の返すパスは / 区切り。
+    [Theory]
+    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.exe", @"C:\Games\inishie-dungeon")]
+    [InlineData(@"D:\遊び\イニシエ\InishieDungeon.exe", @"D:\遊び\イニシエ")]
+    public void 書き出したexeの基準の場所はexeのフォルダ(string executable, string root)
+    {
+        Assert.Equal(root, BaseLocation.Resolve(exported: true, executable, "res://"));
+    }
+
+    // godot --path で動かすとき（エディターの実行ファイル）は res://（tools/As3Transpiler/GodotHost）から 3 つ上のリポジトリのルート。
+    [Theory]
+    [InlineData("C:/repo/tools/As3Transpiler/GodotHost/", @"C:\repo")]
+    [InlineData(@"C:\Game\x\.worktrees\feat\y\tools\As3Transpiler\GodotHost\", @"C:\Game\x\.worktrees\feat\y")]
+    public void godotのpathで動かすときの基準の場所はresから3つ上(string project, string root)
+    {
+        Assert.Equal(root, BaseLocation.Resolve(exported: false, "C:/tools/Godot_v4.6.3-stable_mono_win64_console.exe", project));
+    }
+
     // ---- 音の口の段取り
 
     private sealed class Clock
