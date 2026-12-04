@@ -22,7 +22,7 @@ Flash ゲーム「イニシエダンジョン」の原作 AS3 を C# へ機械�
 |---|---|---|---|
 | Windows 10・11（x64） | `inishie-dungeon-<日付>-windows.zip` | `extract.exe` をダブルクリック | `InishieDungeon.exe` |
 | Linux（x86_64。日本語のフォントが要る） | `inishie-dungeon-<日付>-linux.zip`（`unzip` ほか権限を保つ道具で展開） | 端末で `./extract` | `./InishieDungeon.x86_64` |
-| macOS 13 以上（Apple Silicon） | `inishie-dungeon-<日付>-macos.zip` | 先にターミナルで `xattr -dr com.apple.quarantine <展開したフォルダ>`。`extract` をダブルクリック | `InishieDungeon.app` |
+| macOS 15 以上（Apple Silicon） | `inishie-dungeon-<日付>-macos.zip` | 先にターミナルで `xattr -dr com.apple.quarantine <展開したフォルダ>`。`extract` をダブルクリック | `InishieDungeon.app` |
 
 1. 配布の zip を展開する。
 2. 自分の持つ原作の `inishie.swf` を、展開したフォルダに置く。

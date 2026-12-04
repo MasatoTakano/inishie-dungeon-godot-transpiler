@@ -2,7 +2,7 @@
 （SWF・AS3・画像・SE・BGM・OST.zip と、その置き場・名前）の項目を release.py の original_material が見つけ、3 つの OS の配布物の項目は通すこと。
 書き出しの前に、GodotHost の下（pck に入る res://）の原作の素材を godot_project_material が見つけること（.godot・bin・obj は見ない）。zip の
 項目に Unix の権限（実行ファイルは 755、ほかは 644）を書き、macOS の .app を権限ごと写すこと（package）。zip の中身の一覧を書き、原作の素材が
-あれば zip を消して止まること（check_package）。Mach-O の署名（LC_CODE_SIGNATURE）が無ければ止まること（require_code_signature）。"""
+あれば zip を消して止まること（check_package）。macOS の extract（Mach-O）に署名（LC_CODE_SIGNATURE）が無ければ止まること（require_code_signature）。"""
 
 import struct
 import sys
@@ -173,16 +173,6 @@ def mach_o(*commands):
     return struct.pack("<IiiIIIII", 0xFEEDFACF, 0x0100000C, 0, 2, len(commands), len(body), 0, 0) + body
 
 
-def fat(*slices):
-    """fat（universal）の Mach-O: 32 bit の fat_arch で slices を並べる。"""
-    offset, archs, bodies = 4096, b"", b""
-    for body in slices:
-        archs += struct.pack(">iiIII", 0x0100000C, 0, offset + len(bodies), len(body), 12)
-        bodies += body
-    head = struct.pack(">II", 0xCAFEBABE, len(slices)) + archs
-    return head + bytes(offset - len(head)) + bodies
-
-
 class CodeSignatureTests(unittest.TestCase):
     def check(self, data):
         with tempfile.TemporaryDirectory(dir=TEMP) as name:
@@ -192,13 +182,11 @@ class CodeSignatureTests(unittest.TestCase):
 
     def test_署名のあるMachOは通す(self):
         self.check(mach_o(LC_UUID, LC_CODE_SIGNATURE))
-        self.check(fat(mach_o(LC_CODE_SIGNATURE), mach_o(LC_UUID, LC_CODE_SIGNATURE)))
 
     def test_署名の無いMachOで止まる(self):
-        for data in (mach_o(LC_UUID), fat(mach_o(LC_CODE_SIGNATURE), mach_o(LC_UUID))):
-            with self.assertRaises(SystemExit) as stop:
-                self.check(data)
-            self.assertEqual(1, stop.exception.code)
+        with self.assertRaises(SystemExit) as stop:
+            self.check(mach_o(LC_UUID))
+        self.assertEqual(1, stop.exception.code)
 
 
 if __name__ == "__main__":

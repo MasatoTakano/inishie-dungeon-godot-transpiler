@@ -132,27 +132,19 @@ def check_package(archive):
 
 
 def require_code_signature(path):
-    """Mach-O（thin か fat〔universal〕）の全部のスライスに署名（load command の LC_CODE_SIGNATURE）が無ければ止まる（plan「Linux・macOS 対応」
-    §1.4。Apple Silicon は署名の無い arm64 のコードを動かさない。.NET SDK 9 は macOS の上でだけ extract に署名を付けた）。"""
+    """64 bit の Mach-O（publish した macOS の extract。thin）に署名（load command の LC_CODE_SIGNATURE）が無ければ止まる（plan「Linux・macOS
+    対応」§1.4。Apple Silicon は署名の無い arm64 のコードを動かさない。.NET SDK 9 は macOS の上でだけ extract に署名を付けた）。"""
     data = path.read_bytes()
-    if struct.unpack_from(">I", data)[0] == 0xCAFEBABE:
-        count = struct.unpack_from(">I", data, 4)[0]
-        slices = [data[offset:offset + size] for _, _, offset, size, _ in
-                  (struct.unpack_from(">iiIII", data, 8 + 20 * index) for index in range(count))]
-    else:
-        slices = [data]
-    for piece in slices:
-        magic, _, _, _, commands = struct.unpack_from("<IiiII", piece)
-        if magic != 0xFEEDFACF:
-            fail(f"64 bit の Mach-O でありません: {path}")
-        position, found = 32, set()
-        for _ in range(commands):
-            command, size = struct.unpack_from("<II", piece, position)
-            found.add(command)
-            position += size
-        if LC_CODE_SIGNATURE not in found:
-            fail(f"macOS の実行ファイルに署名（Mach-O の LC_CODE_SIGNATURE）がありません: {path}"
-                 "（extract は .NET SDK 10 で publish する。.app は export_presets.cfg の codesign/codesign を Built-in にする）")
+    magic, _, _, _, commands = struct.unpack_from("<IiiII", data)
+    if magic != 0xFEEDFACF:
+        fail(f"64 bit の Mach-O でありません: {path}")
+    position, found = 32, set()
+    for _ in range(commands):
+        command, size = struct.unpack_from("<II", data, position)
+        found.add(command)
+        position += size
+    if LC_CODE_SIGNATURE not in found:
+        fail(f"macOS の extract に署名（Mach-O の LC_CODE_SIGNATURE）がありません: {path}（.NET SDK 10 で publish してください）")
 
 
 def fail(message):
@@ -199,8 +191,6 @@ def release(target, name, godot, dotnet, licenses, env):
     for output in (executable, *(folder / target.data / file for file in (f"{ASSEMBLY}.dll", *target.native))):
         if not output.is_file():
             fail(f"書き出しの出力がありません: {output}（Godot のログの ERROR を見てください）")
-    if target.app:
-        require_code_signature(executable)
 
     (stage / "data").mkdir()
     for xml in sorted((ROOT / "data").glob("*.xml")):

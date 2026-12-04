@@ -20,10 +20,10 @@ SWF（inishie.swf）から、BGM は別に手に入れる zip（Inishie-Dungeon 
 
 Windows: Windows 10・Windows 11 の 64 bit 版（x64）
 
-Linux:   x86_64 の Linux（デスクトップのある物）。日本語のフォントが要ります。無いと日本語の文字が出ません
-         （例: Noto CJK。Ubuntu は fonts-noto-cjk）。
+Linux:   x86_64 の Linux（デスクトップのある物）。ICU（libicu）が要ります（無いと起動の時点で止まります。Ubuntu 24.04 は libicu74）。
+         日本語のフォントが要ります。無いと日本語の文字が出ません（例: Noto CJK。Ubuntu は fonts-noto-cjk）。
 
-macOS:   macOS 13 以上の Apple Silicon（M1 ほか）の Mac。Intel の Mac では動かしていません。
+macOS:   macOS 15 以上の Apple Silicon（M1 ほか）の Mac。Intel の Mac は対象外です（動かしていません）。
 
 
 ■ 遊び方
