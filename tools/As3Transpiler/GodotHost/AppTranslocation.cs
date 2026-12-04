@@ -7,7 +7,9 @@ namespace As3Transpiler.GodotHost;
 // の元の .app のパスを取る（plan「Linux・macOS 対応」§1.10）。書き出した macOS でだけ HostMain が呼ぶ（Windows・Linux と tests からは届かない。
 // Logic/ の外）。関数は Security.framework の SecTranslocateIsTranslocatedURL・SecTranslocateCreateOriginalPathForURL（macOS 10.12 から。公開の
 // 文書と SDK のヘッダーには無い。宣言は Apple の公開のソース apple-oss-distributions/Security の OSX/libsecurity_translocate/lib/SecTranslocate.h）。
-// CFURL は CoreFoundation（CFURL.h・CFError.h）。ライブラリのパスは dotnet/runtime の Interop.Libraries.cs の CoreFoundation と同じ書き方。
+// CFURL は CoreFoundation（CFURL.h・CFError.h）。呼び方（CFURL の作り方・PATH_MAX の buffer・CFErrorGetCode・CFRelease）は同じソースの
+// SecurityTool/macOS/translocate.c（security の translocate-check・translocate-original-path）と同じ。ライブラリのパスは dotnet/runtime の
+// Interop.Libraries.cs の CoreFoundation と同じ書き方。
 internal static class AppTranslocation
 {
     private const string Security = "/System/Library/Frameworks/Security.framework/Security";
