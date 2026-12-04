@@ -10,7 +10,7 @@
 | frontend: RoyaleAstBridge.java | `<sha256>` |
 | frontend: dependencies.json | `<sha256>` |
 | frontend: frontend.py | `<sha256>` |
-| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・bin・obj と `.` で始まるディレクトリの下を除く） | `<sha256>` |
+| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `<sha256>` |
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `<sha256>` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `<sha256>` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `<sha256>` |

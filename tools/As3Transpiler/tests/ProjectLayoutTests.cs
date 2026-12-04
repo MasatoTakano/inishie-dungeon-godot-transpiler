@@ -69,6 +69,17 @@ public sealed class ProjectLayoutTests
         Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.GodotHost.HostMain"));
     }
 
+    // 抽出の道具（plan 2026-12-04-release-package §1.2）は Runtime・Host に依らない（切り詰めた自己完結の単一ファイルで配る）。
+    // 生成器のアセンブリは Extract の下を取り込まない（As3Transpiler.csproj の DefaultItemExcludes）。
+    [Fact]
+    public void 抽出の道具はほかのアセンブリに依らず生成器に入らない()
+    {
+        var extract = typeof(As3Transpiler.Extract.Extractor).Assembly;
+        Assert.Equal("extract", extract.GetName().Name);
+        Assert.DoesNotContain(extract.GetReferencedAssemblies(), assembly => assembly.Name!.StartsWith("As3Transpiler", StringComparison.Ordinal));
+        Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.Extract.Extractor"));
+    }
+
     // Runtime は構成によらず最適化してビルドする（B20 plan Task 3）。Godot は Debug の構成の DLL を読み、最適化なしの Runtime は
     // 画素の合成と動的な解決が約 10 倍遅く、30Hz の予算（33 ms）を超える。
     [Fact]

@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- 抽出の道具（plan 2026-12-04-release-package §1.2。配布物の extract.exe）。利用者の inishie.swf から画像・SE を、
+       Inishie-Dungeon OST.zip から BGM を取り出す。Runtime・Host に依らない。切り詰めた自己完結の単一ファイルで配るので、反射を使わない。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>As3Transpiler.Extract</RootNamespace>
+    <AssemblyName>extract</AssemblyName>
+  </PropertyGroup>
+</Project>

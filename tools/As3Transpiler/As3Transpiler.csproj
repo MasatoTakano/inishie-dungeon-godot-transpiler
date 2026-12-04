@@ -5,7 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <!-- 入れ子プロジェクト（ソース・obj・生成物）を既定globから外し、二重に取り込まない。 -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Runtime/**;Generated/**;GeneratedAll/**;tests/**;Probe/**;GodotHost/**;Host/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Runtime/**;Generated/**;GeneratedAll/**;tests/**;Probe/**;GodotHost/**;Host/**;Extract/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="Runtime/As3Transpiler.Runtime.csproj" />

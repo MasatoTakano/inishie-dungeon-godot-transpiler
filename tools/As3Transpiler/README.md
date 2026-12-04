@@ -29,6 +29,7 @@
 | `Host/` | Flash Player の役（純粋 .NET。`As3Transpiler.Host.csproj`。Runtime だけを参照する）: 文書クラスの割当て・フレームの進行・入力・非同期の完了・SWF のタイムラインの値（`SwfTimeline.cs`）・ファイルの口（資産・データ・保存・音〔`Audio.cs`: 音の値 `HostSound`・`./bgm/` の mp3 の解決と長さ・ヘッドレスの `RecordingAudio`。埋込みの音の長さは SWF の DefineSound の表 `SwfSounds.cs`〕）・ヘッドレスの台本（`Headless.cs`）・表示の補間（`DisplayInterpolation.cs`。描画の記録の口で中間の絵を描き直す。前と今の手順の突き合わせは `InterpolationMatching.cs`）・マップの表示範囲の段の式（`ViewRange.cs`。段ごとの見える大きさ・窓の倍率で選べる段・表示の左上・マップ用のマウス・段のキーの番号。[plan「マップの表示範囲を広げる（F9）」](../../docs/superpowers/plans/2026-12-03-wide-map-view.md) §1.2）。`Host/Run/` は全ファイルの生成物の `Main` を回すコマンド（[Godot での起動の plan](../../docs/superpowers/plans/2026-12-01-as3-transpiler-godot-launch.md) §3 の契約）。Runtime と同じく構成によらず最適化してビルドする（最適化なしだと、表示の補間の突き合わせがエフェクトの多い場面で 1 Tick 100 ms を超える。B30 plan Task 1） |
 | `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
 | `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.6.3 .NET で動かすホスト（「GodotHost（Godot）」） |
+| `Extract/` | 抽出の道具（`As3Transpiler.Extract.csproj`。出力の exe は `extract`。純粋 .NET で、Runtime・Host に依らず反射を使わない）: `inishie.swf` から画像・SE を、OST.zip から BGM を取り出す。SWF の読込みは `Swf.cs`、PNG の書き出しは `PngWriter.cs`（「抽出の道具」） |
 | `tests/` | xUnit（`As3Transpiler.Tests.csproj`）と Python のテスト（`test_diagnose.py`・`test_regenerate.py`・`test_source_fixes.py`・`test_godot_host_assets.py`）。`tests/diagnose/` は `diagnose.py` の小コーパスと期待ファイル |
 
 ## 環境
@@ -48,7 +49,7 @@ frontend のキャッシュ（取得した JAR・コンパイルしたブリッ�
 ### 検証の一式（各 1 回。反復しない）
 
 ```powershell
-dotnet test tools/As3Transpiler/tests/As3Transpiler.Tests.csproj   # 生成器・Runtime・Host・Probe・GodotHost の Godot に依らない部分
+dotnet test tools/As3Transpiler/tests/As3Transpiler.Tests.csproj   # 生成器・Runtime・Host・Probe・抽出の道具・GodotHost の Godot に依らない部分
 py tools/As3Transpiler/frontend/test_frontend.py                   # frontend
 py tools/As3Transpiler/tests/test_diagnose.py                      # diagnose.py（小コーパス）
 py tools/As3Transpiler/tests/test_regenerate.py                    # regenerate.py
@@ -141,6 +142,14 @@ dotnet run --project tools/As3Transpiler/Host/Run -- --script D\inputs.txt --see
 `--interpolate` は表示の補間（`Host/DisplayInterpolation.cs`。[Godot での起動の設計](../../docs/superpowers/specs/2026-12-01-as3-transpiler-godot-launch-design.md) §6「表示の補間」）を付け、各フレームの合成の後に中間の絵も作り、検算が合う・合わないの変わったフレーム（`[補間] F<N> 検算が合わない`・`検算が合う`）と、終わりに数え（補った Tick・今の絵で代えた Tick の数〔手順なし・原点の跳び・検算〕と補間の 1 Tick の平均の時間）を書く。マップの表示範囲の段が 0 でない Tick（台本の `key 241`〜`243` の後のダンジョンと街）は、同じ記録から広い絵（世界の層と画面の層。設計 §6「広い絵（Host の分）」）も作る。
 
 台本は `Host/Run/scripts/` に置く。`g3-town.txt`（種 1・メモリの保存）は G3 の経路（タイトル → 新規開始 → B1F → 上り階段 → 街 → NPC と話す）で、最後まで回り（終了 0）、捕まえられなかった AS3 の Error が 0 件、F704 に B1F・F906 に街の `mapload` の trace が出る。会話の窓は PlayScreen の画像に描かれ、表示リストと記録には出ない。
+
+### 抽出の道具（`Extract/`）
+
+```bat
+dotnet run --project tools/As3Transpiler/Extract -- --root <基準の場所> [--no-wait]
+```
+
+基準の場所（既定は exe のフォルダ）の `inishie.swf` から画像（`assets/images/<文字の ID>_<クラス名>.png`。非乗算の PNG で、`FileAssets` が格納値へ戻す）と SE（`assets/sounds/Snd<N>.wav|.mp3`）を、`Inishie-Dungeon OST.zip` があれば BGM（ルートの `audiostock_*.mp3` の 31 曲。個数と名前の指紋で確かめ、名前の一覧は持たない）を `bgm/` へ取り出す（[plan「配布物」](../../docs/superpowers/plans/2026-12-04-release-package.md) §1.2）。SWF の SHA256 が開発に使った物と違う・扱わない形・zip の名前が揃わない・zip を読めないときは、何も書かずに終了 1（引数の誤りは 2）。入力を全部確かめてから `assets/images/`・`assets/sounds/` の中を消して書く。`--no-wait` が無ければ終わりに Enter を待つ。配布物の `extract.exe` は `dotnet publish tools/As3Transpiler/Extract -c Release -r win-x64 --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o <出力>`（約 12 MB）。Host・GodotHost が `assets/` を読むようにするのは plan の Task 2（今は `ffdec_export/assets` と `GodotHost/assets`）。
 
 ## AST JSON 契約（`schemaVersion = 1`）
 
@@ -443,6 +452,7 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 - 音（同 §4.5）: `SoundTests`（再生・停止・音量・SOUND_COMPLETE の時機・URL からの読込みと読込みの失敗・Host の音の口）・`SoundGenerationTests`（BGM の意図差分を当てた `bgmLoad` を生成・実行）。
 - Probe: `WindowProbeTests`・`WindowProbeDrawingTests`。
 - GodotHost の Godot に依らない部分: `GodotHostLogicTests`（窓の拡大と座標の戻し・ホストのキー〔F9・F10・F11・Alt+Enter〕と次の整数倍・ホストの設定の読み書き・キーの表・入力の列〔段のキーを含む〕・毎 Tick の順〔low でない合成は部分の印で止まる・補間ありは今の絵と中間の絵を返し、なしは記録の口を付けたまま中間の絵を作らない・広い絵は補間なしでも今を返す〕・表示の選び方〔Tick の後の描画の最初の ⌊R ÷ 60⌋ 回は中間の絵〕・引数・音の口の段取り〔Runtime が SOUND_COMPLETE を配るフレームで止める・終わった再生の音量は渡さない・BGM0 は止める再生に入れない・`bgm/` の無い基準の場所では再生を出さない〕・画面への出し方〔広い絵の画面の層は乗算済みの値のまま並べる〕・判定ログ）と `test_godot_host_assets.py`（資産の配置の道具）。
+- 抽出の道具: `ExtractTests`（テストの中で組み立てた小さい SWF〔FWS・CWS、Lossless・Lossless2・DefineSound の 3 形式〕から書いた PNG を `FileAssets` で格納値へ戻して比べる〔α と色の全部の組〕・WAV と MP3 のバイト・OST.zip の任意の 31 曲〔名前の指紋を渡す〕・入力の誤り〔壊れた zip を含む〕では何も書かないこと・引数と終了コード。本物の `inishie.swf` から 66 枚・176 個を書き、画像は `FileAssets` で戻した値、SE はバイトの指紋を固定の値と比べる。原作の置き場の `bgm/` の名前が道具の BGM の個数と指紋に合う）。
 - frontend を起動するテストクラスは、同じコレクション（`FrontendCollection`）で直列に実行する。
 
 ## 限界
