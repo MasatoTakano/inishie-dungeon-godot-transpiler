@@ -62,9 +62,10 @@ for %d in (ffdec_export assets bgm) do mklink /J %d ..\..\%d
 mklink /H inishie.swf ..\..\inishie.swf
 ```
 
-ブランチ名に `/` があるときは、`..\..\` を深さに合わせる（例 `chore/x` は `..\..\..\%d`・`..\..\..\inishie.swf`）。worktree を消す前に、worktree のルートで次を実行して外す（ジャンクションは `rmdir` に `/s` を付けない。中身は main の作業ツリーの物。ハードリンクの `del` は main の `inishie.swf` を消さない）。
+ブランチ名に `/` があるときは、`..\..\` を深さに合わせる（例 `chore/x` は `..\..\..\%d`・`..\..\..\inishie.swf`）。worktree を消す前に、作るときと同じく main の作業ツリーのルートから worktree へ入って、次で外す（ジャンクションは `rmdir` に `/s` を付けない。中身は main の作業ツリーの物。ハードリンクの `del` は worktree のリンクだけを消す。main の作業ツリーで実行すると main の `inishie.swf` を消すので、先頭の `cd` を飛ばさない）。
 
 ```bat
+cd .worktrees\<ブランチ名>
 for %d in (ffdec_export assets bgm) do rmdir %d
 del inishie.swf
 ```
