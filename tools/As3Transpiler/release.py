@@ -31,7 +31,7 @@ PRESET = "Windows Desktop"
 EXE = "InishieDungeon.exe"
 DATA = "data_As3Transpiler.GodotHost_windows_x86_64"   # C# の publish の出力（project.godot の dotnet/project/assembly_name）
 
-# 原作の素材（配布物に入れない。plan §1.5・AGENTS.md「原作の素材」）: 拡張子、置き場（項目のパスのどこかの名前）、ファイルの名前の頭（BGM の
+# 原作の素材（配布物に入れない。plan §1.5・AGENTS.md「原作の素材と BGM」）: 拡張子、置き場（項目のパスのどこかの名前）、ファイルの名前の頭（BGM の
 # audiostock_・SE の Snd<数字>）。大文字と小文字は区別しない。
 ORIGINAL_SUFFIXES = {".swf", ".as", ".png", ".wav", ".mp3", ".flv", ".zip"}
 ORIGINAL_DIRECTORIES = {"assets", "bgm", "ffdec_export", "audio"}
