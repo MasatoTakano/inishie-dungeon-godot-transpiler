@@ -281,6 +281,24 @@ public sealed class GodotHostLogicTests
         Assert.Equal(@"C:\private\var\folders\xy\abc\T\AppTranslocation\0A1B2C3D\d", BaseLocation.Resolve(exported: true, executable, "res://"));
     }
 
+    // 基準の場所に資産があるか（assets/images と assets/sounds の両方）。書き出した macOS は、見かけの基準の場所に資産が無いときだけ、.app が写されて
+    // 動いているかを公開でない関数で調べる（plan「Linux・macOS 対応」§1.10。写した先の …/AppTranslocation/<UUID>/d/ には .app しか無い）。
+    [Fact]
+    public void 資産があるのはassetsのimagesとsoundsの両方があるときだけ()
+    {
+        string root = TempDirectory();
+        Assert.False(BaseLocation.HasAssets(root));                       // 基準の場所が無い
+        Directory.CreateDirectory(Path.Combine(root, "InishieDungeon.app"));
+        Assert.False(BaseLocation.HasAssets(root));                       // 写した先の形（.app だけ）
+        Directory.CreateDirectory(Path.Combine(root, "assets", "images"));
+        Assert.False(BaseLocation.HasAssets(root));                       // sounds が無い
+        Directory.CreateDirectory(Path.Combine(root, "assets", "sounds"));
+        Assert.True(BaseLocation.HasAssets(root));
+        Directory.Delete(Path.Combine(root, "assets", "images"));
+        Assert.False(BaseLocation.HasAssets(root));                       // images が無い
+        Directory.Delete(root, recursive: true);
+    }
+
     // godot --path で動かすとき（エディターの実行ファイル）は res://（tools/As3Transpiler/GodotHost）から 3 つ上のリポジトリのルート。
     [Theory]
     [InlineData("C:/repo/tools/As3Transpiler/GodotHost/", @"C:\repo")]

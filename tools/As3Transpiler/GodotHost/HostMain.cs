@@ -95,17 +95,19 @@ public partial class HostMain : Control
         // 記録は保存の場所を読む前（最初の RunFrame の前）に始め、起動のログから書く。
         if (_args.Record is { } record) _record = PlayRecord.Start(record, saveDir, seed, startTime);
         // 基準の場所（BaseLocation）: 書き出した実行ファイルはそのフォルダ（macOS は .app のあるフォルダ）、godot --path は res:// から 3 つ上（リポジトリのルート）。
-        // 書き出した macOS で、macOS が .app を写して動かしているとき（App Translocation）は、元の .app の中の実行ファイルのパスで決める（plan「Linux・macOS 対応」§1.10）。
+        // 書き出した macOS で、見かけの基準の場所に資産が無いときだけ、macOS が .app を写して動かしているか（App Translocation）を調べ、写されていれば
+        // 元の .app の中の実行ファイルのパスで決める（公開でない関数は要るときだけ呼ぶ。plan「Linux・macOS 対応」§1.10）。
         bool exported = OS.HasFeature("template");
         string executable = OS.GetExecutablePath();
+        string project = ProjectSettings.GlobalizePath("res://");
+        string root = BaseLocation.Resolve(exported, executable, project);
         string translocation = "";
-        if (exported && OS.HasFeature("macos") && BaseLocation.AppBundle(executable) is { } app)
+        if (exported && OS.HasFeature("macos") && !BaseLocation.HasAssets(root) && BaseLocation.AppBundle(executable) is { } app)
         {
             string? originalApp = AppTranslocation.OriginalPath(app);
             translocation = originalApp is null ? "（.app は写されていない）" : $"（.app は macOS が写して動かしている。写した先 {app}・元 {originalApp}）";
-            if (originalApp is not null) executable = BaseLocation.InApp(executable, originalApp);
+            if (originalApp is not null) root = BaseLocation.Resolve(exported, BaseLocation.InApp(executable, originalApp), project);
         }
-        string root = BaseLocation.Resolve(exported, executable, ProjectSettings.GlobalizePath("res://"));
         string assets = Path.Combine(root, "assets");
         Log($"[起動] GodotHost（Godot {Engine.GetVersionInfo()["string"].AsString()}・表示 {DisplayServer.GetName()}）基準の場所 {root}{translocation}");
 
@@ -116,7 +118,7 @@ public partial class HostMain : Control
             ?? throw new InvalidOperationException("生成物（GeneratedAll）に Main がありません。py tools/As3Transpiler/diagnose.py の後に GodotHost をビルドしてください。");
 
         // 資産（抽出の道具が基準の場所の assets/ へ書く。res:// の外なので Godot の import を通さず、Host の FileAssets が読む）。
-        if (!Directory.Exists(Path.Combine(assets, "images")) || !Directory.Exists(Path.Combine(assets, "sounds")))
+        if (!BaseLocation.HasAssets(root))
             throw new InvalidOperationException($"資産がありません: {assets}。抽出の道具を実行してください（配布物は同じフォルダの extract〔Windows は extract.exe〕。macOS で extract の後もこの案内が出るときは、README.txt の macOS の所〔フォルダへのアクセスの許可・うまくいかないときの手順〕を見てください。開発はリポジトリのルートで dotnet run --project tools/As3Transpiler/Extract -- --root .）。");
         Log($"[起動] 資産 {assets}（画像 {Directory.GetFiles(Path.Combine(assets, "images"), "*.png").Length} 枚・音 {Directory.GetFiles(Path.Combine(assets, "sounds")).Length} 個）");
 

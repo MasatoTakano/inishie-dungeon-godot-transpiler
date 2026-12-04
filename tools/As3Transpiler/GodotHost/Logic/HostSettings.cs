@@ -4,7 +4,7 @@ using As3Transpiler.Host;
 namespace As3Transpiler.GodotHost;
 
 // ホストの設定（Godot に依らない。tests でも同じソースをコンパイルする。設計 §6「ホストの設定」）: 窓の倍率（F10）・全画面か（Alt+Enter）・
-// マップの表示範囲の好みの段（F9）・fps の表示（F11）。HostMain が、変えるたびに書き、起動のときに読む（ゲームの保存とは別のファイル。原作の
+// マップの表示範囲の好みの段（F9）・fps の表示（F11・F12）。HostMain が、変えるたびに書き、起動のときに読む（ゲームの保存とは別のファイル。原作の
 // 保存の形は変えない）。
 public sealed record HostSettings
 {

@@ -4,9 +4,14 @@ namespace As3Transpiler.GodotHost;
 // 実行ファイル（Godot の機能 template）では実行ファイルのフォルダ（配布物を展開したフォルダ）。ただし macOS の .app の中
 // （<名前>.app/Contents/MacOS/<実行ファイル>）なら、その .app のあるフォルダ。godot --path で動かすときは res://（tools/As3Transpiler/GodotHost）
 // から 3 つ上（リポジトリのルート）。HostMain が OS.HasFeature("template")・OS.GetExecutablePath()・res:// の絶対パスを渡す。macOS が .app を
-// 写して動かしているとき（App Translocation）は、HostMain が実行ファイルのパスを元の .app の中の物（InApp）へ戻してから渡す。
+// 写して動かしているとき（App Translocation）は、HostMain が実行ファイルのパスを元の .app の中の物（InApp）へ戻してから渡す。写されているかは
+// 公開でない関数で調べるので、見かけの基準の場所に資産が無いとき（HasAssets が偽）だけ調べる。
 public static class BaseLocation
 {
+    // 基準の場所に資産（抽出の道具が書く assets/images と assets/sounds）があるか。
+    public static bool HasAssets(string root) =>
+        Directory.Exists(Path.Combine(root, "assets", "images")) && Directory.Exists(Path.Combine(root, "assets", "sounds"));
+
     public static string Resolve(bool exported, string executablePath, string projectPath)
     {
         if (!exported) return Path.GetFullPath(Path.Combine(projectPath, "../../.."));
