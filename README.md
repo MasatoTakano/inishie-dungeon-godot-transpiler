@@ -32,16 +32,17 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 原作の AS3 をトランスコンパイラで C# へ機械変換し、その生成コードを Godot の上で動かします。Godot に依存するのは GodotHost だけで、生成コード・Host・Runtime は Godot に依存しない .NET のライブラリです。
 
 ```mermaid
-flowchart LR
-  AS3["原作の AS3"] --> TP["トランス<br>コンパイラ"]
-  GODOT["Godot"] <--> GH["GodotHost"]
+flowchart TB
+  AS3["原作の AS3"]
+  TP["トランスコンパイラ<br>（C# へ機械変換）"]
+  GODOT["Godot"]
+  GH["GodotHost"]
+  HOST["Host"]
+  GC["生成コード（C#）"]
+  RT["Runtime"]
 
-  subgraph net ["Godot に依存しない .NET"]
-    HOST["Host"] --> GC["生成コード<br>（C#）"] --> RT["Runtime"]
-  end
-
-  GH --> HOST
-  TP -->|"C# へ機械変換"| GC
+  AS3 --> TP --> GC
+  GODOT <--> GH --> HOST --> GC --> RT
 ```
 
 | 部品 | 役割 |
