@@ -1,11 +1,10 @@
 # inishie-dungeon-godot-transpiler
 
-Flash ゲーム「イニシエダンジョン」の原作のプログラム（AS3）を C# へ機械変換するトランスコンパイラと、その生成物を Godot 4.7.2 .NET で動かすホスト（GodotHost）。
+Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Windows・Linux・macOS で遊べるようにする物。原作のプログラム（AS3）を C# へ機械変換し、Godot で動かす。遊ぶための配布物は、Inishie Dungeon Godot の名前の zip。
 
-- **今の状態:** B40F のエンディング 0 まで、実機で遊べることを確かめた（2026-12-03。Godot 4.6.3・.NET 8 のとき）。今は真エンディング（B110）までを進めている。
-- **配布物:** 名前は Inishie Dungeon Godot（窓の題・製品名）。Windows・Linux・macOS の 3 つの zip（macOS は非公式）。原作の素材は入っていない（「素材の扱い」）。
-- **ライセンス:** このリポジトリの作者が書いた物は PolyForm Noncommercial License 1.0.0（「ライセンス」）。
-- **文書:** 遊ぶ人は「遊ぶ」、開発する人は「開発する」から読む。リポジトリの中身と文書の場所は「構成と文書」。
+配布物には、原作の画像・効果音と BGM は入っていない。遊ぶには、原作の SWF（`inishie.swf`）を自分で用意する。BGM を鳴らすときは、`Inishie-Dungeon OST.zip` も自分で用意する（無くても遊べる）。
+
+このリポジトリの作者が書いた物のライセンスは PolyForm Noncommercial License 1.0.0（非商用に限る。「ライセンス」）。
 
 ## 遊ぶ
 
