@@ -4,11 +4,11 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 72 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 77 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
   milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
-  チャレンジの savelog の 1 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  チャレンジの savelog の 1 件・街のログの 5 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと72件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと77件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -232,7 +232,9 @@ class SourceFixTests(unittest.TestCase):
                           ("TitleScreen.as", 2740, 2740),
                           ("AccessClass.as", 1706, 1706), ("AccessClass.as", 1158, 1164), ("AccessClass.as", 1168, 1168),
                           ("AccessClass.as", 1174, 1175), ("AccessClass.as", 796, 796), ("GiftLog.as", 66, 66),
-                          ("AccessClass.as", 449, 449)],
+                          ("AccessClass.as", 449, 449),
+                          ("AccessClass.as", 779, 779), ("PlayScreen.as", 8, 8), ("PlayScreen.as", 616, 616), ("PlayScreen.as", 677, 677),
+                          ("PlayScreen.as", 704, 704)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -378,6 +380,41 @@ class SourceFixTests(unittest.TestCase):
                           'this.loader.data.partyData = this.main.mso.data.party; this.loader.data.questData = this.main.mso.data.quest; '
                           'this.loader.data.itemData = this.main.mso.data.item; this.main.accessEnd(this.loader.data.mode,this.loader.data); } '
                           + access[448].strip(),), practice[449].after)
+        # 街のログ（plan 2026-12-05-server-release-wide-fixes の D1・§1.3）: 写しに zitem（ザイーガが売った品の列）を足し、mapload の写し（:1440）は ""、
+        # zaeega の枝の終わり（:779。原作の閉じ括弧は行の終わりに残る）が応答の品を今の階の写しの列の後ろへ足し、graveload（:1089）・loadlog
+        # （:1182）はログの写しの列を返す。PlayScreen は import の行（:8）の頭に SharedObject を足し、mapLoad の宣言の行（:616）の頭に写しを書く関数
+        # replayFloorSet を足し、mapload を送らずに作り直す 2 か所（:677・:704。原作の sndPlay は行の終わりに残る）で呼ぶ。
+        town = {(f.source, f.line): f for f in fixes if f.basis.startswith("ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D1・§1.3）")}
+        self.assertEqual({("AccessClass.as", 779), ("PlayScreen.as", 8), ("PlayScreen.as", 616), ("PlayScreen.as", 677), ("PlayScreen.as", 704)},
+                         set(town))
+        screen = (ORIGINALS / "PlayScreen.as").read_text(encoding="utf-8").split("\n")
+        for (name, number), fix in town.items():
+            original = (access if name == "AccessClass.as" else screen)[number - 1].rstrip("\r")
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + fix.after[0], line(name, number).rstrip("\r"))
+            self.assertTrue(fix.after[0].endswith(original.strip()), (name, number))
+        self.assertEqual(('var zaeegaSO:* = SharedObject.getLocal("InishieReplayLog","/"); zaeegaSO.data.floor.zitem = zaeegaSO.data.floor.zitem == "" ? '
+                          'this.loader.data.item : zaeegaSO.data.floor.zitem + "/" + this.loader.data.item; }',), town[("AccessClass.as", 779)].after)
+        self.assertEqual(("import flash.net.SharedObject; import flash.utils.*;",), town[("PlayScreen.as", 8)].after)
+        floor = town[("PlayScreen.as", 616)].after[0]
+        self.assertTrue(floor.startswith('private function replayFloorSet() : void { var floorSO:* = SharedObject.getLocal("InishieReplayLog","/"); '
+                                         'var floorSave:Array = this.Main.playData.getSaveData();'), floor)
+        for name in ("chara", "party", "quest", "item"):
+            self.assertIn(f"floorNew.{name} = floorSave[{('chara', 'party', 'quest', 'item').index(name) + 2}];", floor)
+        self.assertIn('floorNew.mainchara = floorSave[2].split("/")[this.myPC.slotNo];', floor)
+        for name in ("mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount"):
+            self.assertIn(f"floorNew.{name} = floorSO.data.floor.{name};", floor)
+        self.assertIn('floorNew.map_name = this.map_name; floorNew.zitem = ""; floorSO.data.floor = floorNew; }', floor)
+        self.assertNotIn("flush", floor)
+        for number in (677, 704):
+            self.assertEqual(("this.replayFloorSet(); this.snds.sndPlay(36);",), town[("PlayScreen.as", number)].after)
+        replays = {number: next(f for f in fixes if f.source == "AccessClass.as" and f.line == number) for number in (1089, 1182, 1440)}
+        for number, fix in replays.items():
+            self.assertIn("plan 2026-12-05-server-release-wide-fixes の D1・§1.3", fix.basis, number)
+        replays = {number: fix.after[0] for number, fix in replays.items()}
+        self.assertIn("this.loader.data.zitem = graveLog.floor.zitem;", replays[1089])
+        self.assertIn("this.loader.data.zitem = playLog.floor.zitem;", replays[1182])
+        self.assertIn('mapFloor.map_name = this.main.myPlayScreen.map_name; mapFloor.zitem = ""; mapSO.data.floor = mapFloor;', replays[1440])
+        self.assertNotIn('zitem = ""', replays[1089] + replays[1182])
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):
@@ -409,7 +446,8 @@ class SourceFixTests(unittest.TestCase):
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
         mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as",
-                                                                             "GraveWindow.as", "MesDialog.as", "TitleScreen.as", "GiftLog.as")]
+                                                                             "GraveWindow.as", "MesDialog.as", "TitleScreen.as", "GiftLog.as")
+                 and "plan 2026-12-05-server-release-wide-fixes" not in f.basis]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")

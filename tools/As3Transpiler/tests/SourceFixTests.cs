@@ -29,7 +29,8 @@ namespace As3Transpiler.Tests;
 // （AccessClass.as:796・:1158-1164・:1168・:1174-1175・:1706 と GiftLog.as:66。plan 2026-12-05-server-release-wide-fixes §1.1。要求ごとの mso・応答・
 // コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）と、練習とチャレンジの
 // ログ（AccessClass.as:393・:449。同 plan §1.2。要求ごとの mso・応答・InishieReplayLog と、loadlog の応答を置き場の原作の PlayData の読み方で
-// 読んだ値）をここで確かめる。
+// 読んだ値）と、街のログ（AccessClass.as:779・:1089・:1182・:1440 と PlayScreen.as:8・:616・:677・:704。同 plan §1.3。ザイーガの品の列と
+// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -1568,6 +1569,112 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- 街の地図の作り直しの後の写し（PlayScreen.as:8・:616・:677・:704 の intent。plan 2026-12-05-server-release-wide-fixes §1.3） ----
+        // PlayScreen の代わり: 当てた mapLoad（:616-720。:616 の行に足した replayFloorSet を含む）と、それが読むフィールド。Main・snds・myMap は
+        // 記録係（TownCallSpy）、town_data と myPC は Object。accessFrameSet は呼ばれた種類を記録する。
+        ["TownMapProbe.as"] = $$"""
+            package
+            {
+               import flash.net.*;
+
+               public class TownMapProbe
+               {
+                  public var Main:*;
+                  public var snds:*;
+                  public var myMap:*;
+                  public var language_no:int = 0;
+                  public var rescue_flag:Boolean = false;
+                  public var area:int = 0;
+                  public var myPC:*;
+                  public var map_name:String = "";
+                  public var bgm_no:int = 2;
+                  public var town_data:*;
+                  public var replay_flag:Boolean = false;
+                  public var EnterFrame:Function;
+                  public var frames:Array;
+
+                  public function TownMapProbe()
+                  {
+                     this.Main = new TownCallSpy();
+                     this.snds = new TownCallSpy();
+                     this.myMap = new TownCallSpy();
+                     this.myPC = new Object();
+                     this.myPC.slotNo = 0;
+                     this.town_data = new Object();
+                     this.town_data.data_flag = true;
+                     this.town_data.town_map1 = "T1";
+                     this.frames = [];
+                  }
+
+                  public function accessFrameSet(param1:String, param2:String) : *
+                  {
+                     this.frames.push(param2);
+                  }
+
+            {{Lines("PlayScreen.as", 616, 720)}}
+               }
+            }
+            """,
+        // Main・Sounds・Maps の代わり: 呼ばれた関数と引数を calls に記録する。playData は getSaveData を返す（buy_items は mapLoad が入れる）。
+        ["TownCallSpy.as"] = """
+            package
+            {
+               public class TownCallSpy
+               {
+                  public var calls:Array;
+                  public var playing_bgm:int = 2;
+                  public var loaded_log:String = "";
+                  public var playData:TownDataSpy;
+
+                  public function TownCallSpy()
+                  {
+                     this.calls = [];
+                     this.playData = new TownDataSpy();
+                  }
+
+                  public function sndPlay(param1:int) : void
+                  {
+                     this.calls.push("sndPlay " + param1);
+                  }
+
+                  public function bgmEnd(param1:int) : void
+                  {
+                     this.calls.push("bgmEnd " + param1);
+                  }
+
+                  public function town_mapCreate(param1:String) : void
+                  {
+                     this.calls.push("town_mapCreate " + param1);
+                  }
+
+                  public function accessSet(param1:Array) : void
+                  {
+                     this.calls.push("accessSet " + param1.join("|"));
+                  }
+
+                  public function accessCheck() : Boolean
+                  {
+                     this.calls.push("accessCheck");
+                     return true;
+                  }
+               }
+            }
+            """,
+        ["TownDataSpy.as"] = """
+            package
+            {
+               public class TownDataSpy
+               {
+                  public var saveData:Array;
+                  public var buy_items:*;
+
+                  public function getSaveData() : Array
+                  {
+                     return this.saveData.concat();
+                  }
+               }
+            }
+            """,
         ["MTrandom.as"] = string.Join("\n", Patched.Value["MTrandom.as"]),
         // ---- 練習とチャレンジのログ（AccessClass.as:393・:449 の intent。plan 2026-12-05-server-release-wide-fixes §1.2） ----
         // PlayData の代わり: 原作の PlayData の読み方（DataLoad・練習の隊 practiceDataSet・getSaveData・ログの logPartySet）をそのまま入れ、
@@ -2120,6 +2227,18 @@ public sealed class SourceFixTests
 
     private static readonly int[] ZaeegaBounds = [70, 80, 92, 95, 100];
 
+    // 今の回数 count の zaeega の枝を種 seed で回す。枝の終わり（AccessClass.as:779 の intent）が今の階の写しへ品を足すので、写し（zitem が ""）の
+    // ある置き場を持たせる。
+    private static object? ZaeegaRun(int count, double seed)
+    {
+        var environment = new FlashEnvironment { Save = new MemorySave() };
+        var floor = new AsObject();
+        AsOps.Set(floor, "zitem", "");
+        AsOps.Set(SharedObject.getLocal(environment, "InishieReplayLog", "/").data, "floor", floor);
+        var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.ZaeegaProbe", throwOnError: true)!), environment, count)!;
+        return AsOps.Call(probe, "run", seed);
+    }
+
     [Fact]
     public void ザイーガの品は種ごとに手書き版のプールと割合から選び装備と契約書にOPを4か5個付け回数を1足す()
     {
@@ -2137,7 +2256,7 @@ public sealed class SourceFixTests
             int[] pool = ZaeegaPools[category];
             int no = pool[random.NextInt(pool.Length)];
             string expected = category <= 1 ? $"{no},,{no}:{random.NextInt(2) + 4}:{random.NextInt(1000)}" : $"{no},,";
-            var data = AsOps.Call(New("ZaeegaProbe", 3), "run", (double)seed);
+            var data = ZaeegaRun(3, seed);
             Assert.Equal(expected, AsOps.Get(data, "item"));
             Assert.Equal("zaeega", AsOps.Get(data, "mode"));
             counts[category]++;
@@ -2145,8 +2264,8 @@ public sealed class SourceFixTests
         // 1000 の種で 5 つの区分を全部通る。
         Assert.All(counts, count => Assert.True(count > 0));
         // zcnt は今の zaeega_cnt + 1（Main.accessEnd :776 が zaeega_cnt へ入れ、Zaeega.talkGet :44 の 10 回の上限が効く）。
-        Assert.Equal(4d, AsOps.ToNumber(AsOps.Get(AsOps.Call(New("ZaeegaProbe", 3), "run", 7d), "zcnt")));
-        Assert.Equal(10d, AsOps.ToNumber(AsOps.Get(AsOps.Call(New("ZaeegaProbe", 9), "run", 7d), "zcnt")));
+        Assert.Equal(4d, AsOps.ToNumber(AsOps.Get(ZaeegaRun(3, 7d), "zcnt")));
+        Assert.Equal(10d, AsOps.ToNumber(AsOps.Get(ZaeegaRun(9, 7d), "zcnt")));
     }
 
     // ---- マップの表示範囲の段のキー（intent Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3） ----
@@ -2818,12 +2937,14 @@ public sealed class SourceFixTests
     private const string DungeonXml =
         "<data><mapdata map_no=\"1\">M1</mapdata><mapdata map_no=\"2\">M2</mapdata><emerge>1,2,3,4,5,10</emerge><no_variation>1</no_variation></data>";
 
+    // zitem は階の中でザイーガが売った品の列（plan 2026-12-05-server-release-wide-fixes §1.3）。写しを書いたときは ""。
     private static readonly string[] FloorNames =
-        { "chara", "party", "quest", "item", "mainchara", "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount", "map_name" };
+        { "chara", "party", "quest", "item", "mainchara", "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount", "map_name",
+          "zitem" };
 
     // エリア 1 の地図 1_2 の写し（応答の emerge は emergeConv の結果。no_variation が map_name を 1_1001 にする: AccessClass.as:1417-1420）。
     private static readonly object?[] DungeonFloor =
-        { FloorChara, FloorParty, Quest40, FloorItem, FloorMain, "M2", null, null, null, null, "1,2,3,4,5,10", 0d, "", "1_1001" };
+        { FloorChara, FloorParty, Quest40, FloorItem, FloorMain, "M2", null, null, null, null, "1,2,3,4,5,10", 0d, "", "1_1001", "" };
 
     private sealed record ReplaySetup(object Probe, FlashEnvironment Environment, MemorySave Save);
 
@@ -3056,7 +3177,7 @@ public sealed class SourceFixTests
         Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
         var log = ReplayLog(setup);
         object?[] practiceFloor =
-            { FloorChara, "998,5,20<>" + PracticeMembers, Quest40, FloorItem, FloorMain, "P1", null, null, null, null, "", 0d, "", "501_1" };
+            { FloorChara, "998,5,20<>" + PracticeMembers, Quest40, FloorItem, FloorMain, "P1", null, null, null, null, "", 0d, "", "501_1", "" };
         Assert.Equal(new object?[] { "LP", 900d, 3d, ReplayVersion, "", "" }, Fields(Path3(log, "logs", "2"), LogNamesOfLog));
         Assert.Equal(practiceFloor, Fields(Path3(log, "logs", "2", "floor"), FloorNames));
         Assert.Equal(new object?[] { "2", 3d, "2", AsUndefined.Value },
@@ -3399,6 +3520,131 @@ public sealed class SourceFixTests
                 new[] { ReplayResponse(setup, "mapdata"), ReplayResponse(setup, "emerge"), Path3(setup.Probe, "main", "myPlayScreen", "map_name") });
             Assert.Equal("mapload", GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
         }
+    }
+
+    // ---- 街のログ（intent AccessClass.as:779・:1089・:1182・:1440 と PlayScreen.as:8・:616・:677・:704。plan 2026-12-05-server-release-wide-fixes の D1・§1.3） ----
+
+    // 街の地図の mapload の応答の XML（地図は mapdata1〜3・soukomap: AccessClass.as:1228-1235）。
+    private const string TownXml =
+        "<data><mapdata1>T1</mapdata1><mapdata2>T2</mapdata2><mapdata3>T3</mapdata3><soukomap>S</soukomap><emerge>1,2,3,4,5,10</emerge></data>";
+
+    // ザイーガの要求（PlayScreen.eventAccess :6008-6018 の ["eventsave", account, PC のキャラ, "zaeega"]: AccessClass.access :291-299）。応答の品。
+    private static object? ZaeegaSale(ReplaySetup setup)
+    {
+        SendReplay(setup, "eventsave", "<data></data>", ("account", "acc"), ("mydata", "cID1,1,い,1,kNo1,4,90,28,-1,-1,-1"), ("eventtype", "zaeega"));
+        Assert.Equal("zaeega", ReplayResponse(setup, "mode"));
+        return ReplayResponse(setup, "item");
+    }
+
+    [Fact]
+    public void ザイーガの品は今の階の写しの列へ売った順に足しloadlogとgraveloadのzitemで返し次の階の写しは空の列から始まる()
+    {
+        // 再生の街のザイーガは、loadlog・graveload の応答の zitem（Main.accessEnd が etcDataGet で控え、再生の mapload の後に "/" で分けて
+        // zaeega_item_list へ入れる: Main.as:622・:686-689）を、売るたびに頭から落とす（Zaeega.as:95-101）。zaeega の枝の終わり（:779）は、応答の品
+        // （Main.accessEnd の zaeega が itemDropSet で落とす文字列: Main.as:769-777）を今の階の写しの列の後ろへ足す（flush しない）。枝が読む
+        // PlayScreen の zaeega_cnt と myItemOption は、PlayScreen の代わりの Object と記録係。
+        var setup = Replay();
+        var screen = Path3(setup.Probe, "main", "myPlayScreen")!;
+        var town = new AsObject();
+        AsOps.Set(town, "zaeega_cnt", 0d);
+        AsOps.Set(screen, "town_data", town);
+        AsOps.Set(screen, "myItemOption", New("ZaeegaOptionSpy"));
+        MapLoad(setup, "0_-1", 0d, TownXml);
+        var floor = AsOps.Get(ReplayLog(setup), "floor");
+        Assert.Equal("", AsOps.Get(floor, "zitem"));
+        string first = AsOps.ToString(ZaeegaSale(setup));
+        Assert.Equal(first, AsOps.Get(floor, "zitem"));
+        string second = AsOps.ToString(ZaeegaSale(setup));
+        Assert.NotEqual(first, second);
+        string sold = first + "/" + second;
+        Assert.Equal(sold, AsOps.Get(floor, "zitem"));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        // 日誌（logtype 3）でログを置く。loadlog と graveload（番号の項目）の応答の zitem は、ログの写しの列（置いた保存の中身も同じ）。
+        SaveLog(setup, "LZ", 3d, 700d, "", "");
+        foreach (var mode in new[] { "loadlog", "graveload" })
+        {
+            SendReplay(setup, mode, "<data></data>", ("mydata", "1"), ("logtype", 0d));
+            Assert.Equal((mode, sold, "LZ"), (ReplayResponse(setup, "mode"), ReplayResponse(setup, "zitem"), ReplayResponse(setup, "logdata")));
+        }
+        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+        Assert.Equal(sold, Path3(stored, "logs", "1", "floor", "zitem"));
+        // 次の階の写し（mapload）は空の列から始まり、置いたログの列は変わらない。
+        MapLoad(setup, "0_0", 0d, TownXml);
+        Assert.Equal(("", sold), (Path3(ReplayLog(setup), "floor", "zitem"), Path3(ReplayLog(setup), "logs", "1", "floor", "zitem")));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+    }
+
+    // PlayScreen の代わり（当てた mapLoad）。置き場は疑似サーバの代わりと同じ環境の物。
+    private static object TownMap(ReplaySetup setup) =>
+        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.TownMapProbe", throwOnError: true)!), setup.Environment)!;
+
+    private static object?[] Calls(object town, string spy) => GeneratorCorpus.Elements(Path3(town, spy, "calls"));
+
+    [Fact]
+    public void maploadを送らずに街の地図を作り直すと今の値の写しを書き地図の欄は前の写しの物でログはその写しから始まる()
+    {
+        // 街の地図をもう読んだ後（town_data.data_flag が真）の街の階の移動（PlayScreen.as:655-679）と倉庫へ下りる道（:681-706）は、mapload を
+        // 送らずに town_mapCreate("") で作り直す。作り直す前（:677・:704）に、mapload の写し（AccessClass.as:1440）と同じ形で、getSaveData の
+        // chara・party・quest・item（移動の datasave の応答を DataLoad した値: Main.as:973-995）・PC のキャラ（myPC.slotNo 番目）・map_name を書き、
+        // 地図の欄（作り直しが使う、前の mapload の街の地図と emerge_backup: Main.as:698-702・Maps.as:4843-4851）は前の写しの物、zitem は ""
+        // にする（flush しない）。
+        var setup = Replay();
+        MapLoad(setup, "0_0", 0d, TownXml);
+        var before = AsOps.Get(ReplayLog(setup), "floor");
+        var emerge = AsOps.Get(before, "emerge");
+        Assert.NotEqual("", emerge);
+        // 1F → 2F（up1。datasave の応答の party は 2F の位置と疑似サーバの新しい種・時刻: AccessClass.as:689-692）。PC は slotNo 1。
+        const string Party2 = "0,-1,42,39,999,0000000000<>cID1,,0/cID0,,1";
+        const string Item2 = "300,c,,cID1,0,0";
+        var town = TownMap(setup);
+        AsOps.Set(Path3(town, "Main", "playData"), "saveData", SaveArray(FloorChara, Party2, Quest40, Item2));
+        Put(Path3(town, "myPC")!, ("slotNo", 1d));
+        Put(town, ("map_name", "0_-1"));
+        AsOps.Call(town, "mapLoad", "0_-1");
+        var floor = AsOps.Get(ReplayLog(setup), "floor");
+        Assert.NotSame(before, floor);
+        Assert.Equal(new object?[] { FloorChara, Party2, Quest40, Item2, FloorMain, null, "T1", "T2", "T3", "S", emerge, 0d, "", "0_-1", "" },
+            Fields(floor, FloorNames));
+        Assert.Equal(new object?[] { "sndPlay 36" }, Calls(town, "snds"));
+        Assert.Equal(new object?[] { "town_mapCreate " }, Calls(town, "myMap"));
+        Assert.Empty(Calls(town, "Main"));
+        Assert.Empty(GeneratorCorpus.Elements(AsOps.Get(town, "frames")));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        // 日誌（logtype 3）のログは作り直しの写しから始まる: loadlog の応答は 2F の party・持ち物。
+        SaveLog(setup, "LT", 3d, 600d, "", "");
+        Assert.Same(floor, Path3(ReplayLog(setup), "logs", "1", "floor"));
+        SendReplay(setup, "loadlog", "<data></data>", ("mydata", "1"), ("logtype", 0d));
+        Assert.Equal(new object?[] { FloorMain, FloorChara, Party2, Quest40, Item2, "" },
+            Fields(ReplayEnd(setup), new[] { "mainchara", "charadata", "partydata", "questdata", "itemdata", "zitem" }));
+        // 1F の (37,27) から倉庫へ下りる道（down3。map_name は kaidanDown が "-1_1" にする: :5021。倉庫の datasave の応答の AREA は −1: AccessClass.as:564-567）
+        // も同じ。地図の欄は前の写し（作り直しの写し）の物。
+        const string Party3 = "-1,1,37,27,888,0000000000<>cID1,,0/cID0,,1";
+        AsOps.Set(Path3(town, "Main", "playData"), "saveData", SaveArray(FloorChara, Party3, Quest40, Item2));
+        Put(town, ("area", -1d), ("map_name", "-1_1"));
+        AsOps.Call(town, "mapLoad", "-1_1");
+        var souko = AsOps.Get(ReplayLog(setup), "floor");
+        Assert.NotSame(floor, souko);
+        Assert.Equal(new object?[] { FloorChara, Party3, Quest40, Item2, FloorMain, null, "T1", "T2", "T3", "S", emerge, 0d, "", "-1_1", "" },
+            Fields(souko, FloorNames));
+        Assert.Equal(new object?[] { "sndPlay 36", "sndPlay 36" }, Calls(town, "snds"));
+        Assert.Equal(new object?[] { "town_mapCreate ", "town_mapCreate " }, Calls(town, "myMap"));
+        Assert.Empty(Calls(town, "Main"));
+        // 旗が偽（遊びの始まり・ダンジョンと宿の後）は今のまま mapload を送り（街の地図を持つので mapload2）、写しは疑似サーバの応答の前（:1440）
+        // まで替えない。
+        Put(Path3(town, "town_data")!, ("data_flag", false));
+        Put(town, ("area", 0d), ("map_name", "0_0"));
+        AsOps.Call(town, "mapLoad", "0_0");
+        Assert.Equal(new object?[] { "accessSet " + string.Join("|", "mapload2", "acc", "0_0", "0", Quest40, Item2), "accessCheck" }, Calls(town, "Main"));
+        Assert.Equal(new object?[] { "mapload" }, GeneratorCorpus.Elements(AsOps.Get(town, "frames")));
+        Assert.Same(souko, AsOps.Get(ReplayLog(setup), "floor"));
+        // 再生（replay_flag）は旗によらず mapload（replay は Main.loaded_log）を送り、写しを書かない（:637-653）。
+        Put(Path3(town, "town_data")!, ("data_flag", true));
+        Put(Path3(town, "Main")!, ("loaded_log", "1"));
+        Put(town, ("replay_flag", true), ("map_name", "0_-1"));
+        AsOps.Call(town, "mapLoad", "0_-1");
+        Assert.Equal("accessSet " + string.Join("|", "mapload2", "acc", "0_-1", "1", Quest40, Item2), Calls(town, "Main")[^2]);
+        Assert.Same(souko, AsOps.Get(ReplayLog(setup), "floor"));
+        Assert.Equal(new object?[] { "town_mapCreate ", "town_mapCreate " }, Calls(town, "myMap"));
     }
 
     // ---- milkyway の種と時刻（intent AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5） ----
