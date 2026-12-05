@@ -10,7 +10,7 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 
 遊ぶだけなら、開発の道具（.NET・Godot・Java・Python・FFDec）は要らない。
 
-1. OS に合う配布の zip を展開する。
+1. OS に合う配布の zip を、このリポジトリの [Releases](https://github.com/MasatoTakano/inishie-dungeon-godot-transpiler/releases) から落として展開する。
 2. 自分の持つ原作の `inishie.swf` を、展開したフォルダに置く。
 3. 任意で、別に手に入れた `Inishie-Dungeon OST.zip` を、zip のまま同じフォルダに置く（無ければ BGM が鳴らないだけ）。
 4. `extract` を 1 回動かす。`inishie.swf` から画像・SE を、OST.zip から BGM を取り出す。
