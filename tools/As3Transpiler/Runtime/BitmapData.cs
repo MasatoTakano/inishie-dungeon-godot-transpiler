@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -398,14 +399,17 @@ public class BitmapData : IBitmapDrawable
         return Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint Channel(uint argb, int shift) => (argb >> shift) & 0xFF;
 
     // Ruffle bitmap_data.rs:98-110 to_premultiplied_alpha: 透過なら α はそのまま、各成分 (c × α + 127) ÷ 255（整数の割り算）。不透明なら
     // α = 255 で色はそのまま（(c × 255 + 127) ÷ 255 = c）。Ruffle 自身が「This has some accuracy issues with some alpha values」と注記する
     // 式で、Flash Player の観測では確かめていない（観測の一覧 #11）。
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint Store(uint argb, bool transparent)
     {
         uint alpha = transparent ? argb >> 24 : 255;
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         uint Premultiply(int shift) => (Channel(argb, shift) * alpha + 127) / 255;
         return alpha << 24 | Premultiply(16) << 16 | Premultiply(8) << 8 | Premultiply(0);
     }
@@ -481,9 +485,11 @@ public class BitmapData : IBitmapDrawable
     ];
 
     // bitmap_data.rs:164-175 blend_over（先 = target、元 = source。どちらも乗算済み）。opaque なら α を 255 にする（copy_on_cpu.rs:72-75）。
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static uint BlendOver(uint target, uint source, bool opaque)
     {
         uint inverse = 256 - (source >> 24);
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         uint Blend(int shift) => Channel(source, shift) + ((Channel(target, shift) * inverse) >> 8);
         return (opaque ? 255 : Blend(24)) << 24 | Blend(16) << 16 | Blend(8) << 8 | Blend(0);
     }
@@ -516,6 +522,9 @@ public readonly record struct PixelRegion(int XMin, int YMin, int XMax, int YMax
 // copyPixels・fillRect の画素の手順（設計 §4.4）。引数は解決した値で、描画の記録の口（IFlashDrawRecorder）が受ける値と同じ。BitmapData はこれを
 // 通し、Host の補間は写した画素で同じ関数を呼んで描き直す（plan「GodotHost の 60fps 表示」§2 の 5。置き場所を変えなければ同じ画素）。検査
 // （同じ画像・別の環境・負の幅の fillRect・非有限の値）は呼び手（BitmapData）がする。元・alpha の面は先の面と別の列であること。
+// JIT への指示（plan「画素の関数の温まりの遅れ」§1）: 起動の直後の JIT の山で段階的なコンパイルの最適化し直しが遅れ、最適化なしのコードで
+// 画素を描いて 1 Tick が重くなっていた。1 画素ごとのループ（FillRect・CopyWithAlphaSource・CopyOnCpu・BlendRow）は最初から最適化し、
+// 1 画素ごとに呼ぶ小さい関数（BitmapData.Channel・Store・BlendOver と中のローカル関数、Unmultiply）は呼び元へ入れる。
 public static class BitmapPixels
 {
     // copyPixels（Ruffle operations.rs:1044-1081）。alpha が null なら通常の形: 先の全体と元の全体と元の矩形の大きさを交わらせて、copy_on_cpu の
@@ -536,6 +545,7 @@ public static class BitmapPixels
     }
 
     // fillRect（operations.rs:32-69 fill_rect）: 色を先の透過で格納値にして（設計 §4.4 の中間αの格納）、先の範囲の中を塗る。
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     public static void FillRect(PixelSurface target, PixelRegion rect, uint color)
     {
         uint value = BitmapData.Store(color, target.Transparent);
@@ -548,6 +558,7 @@ public static class BitmapPixels
     // 範囲外は飛ばして、alpha の画像の α で乗算し直してから、mergeAlpha か不透明な先なら blend_over で合成する（α を 255 にしない）。
     // 求め方: 飛ばさない画素は、矩形の中の列と行の範囲（先・元と、透過の alpha の画像の範囲の交わり。不透明な alpha の画像は読まないので入れない）
     // なので、ループの前に 1 回で決める。非乗算へ戻す値は表（Unmultiplied）から引く。
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private static void CopyWithAlphaSource(PixelSurface target, PixelSurface source, int sx, int sy, long sourceWidth, long sourceHeight, int dx, int dy,
         PixelSurface alpha, int ax, int ay, bool mergeAlpha)
     {
@@ -578,6 +589,7 @@ public static class BitmapPixels
                     finalAlpha = !source.Transparent ? a : a == 255 ? sourceAlpha : (a * sourceAlpha) >> 8;
                 }
                 else finalAlpha = source.Transparent ? sourceAlpha : 255;
+                [MethodImpl(MethodImplOptions.AggressiveInlining)]
                 uint Unmultiply(int shift) => Unmultiplied[sourceAlpha << 8 | BitmapData.Channel(sourceColor, shift)];
                 uint intermediate = BitmapData.Store(finalAlpha << 24 | Unmultiply(16) << 16 | Unmultiply(8) << 8 | Unmultiply(0), transparent: true);
                 targetRow[i] = blend ? BitmapData.BlendOver(targetRow[i], intermediate, opaque: false) : intermediate;
@@ -607,6 +619,7 @@ public static class BitmapPixels
     // 不透明な元は合成しない（α = 255 で結果が複写と同じ。:15-18）。透過の元を合成せずに不透明な先へ写す枝（:54-63）は、呼び手
     // （copyPixels・draw）の条件では通らない。範囲は ClampWithIntersection の結果（両方の面の中。空なら幅も高さも 0）。
     // 求め方: 行ごとに、複写か行の合成（BlendRow）。元は先と別の列（頭のコメント）なので、重なりの順は関わらない。
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void CopyOnCpu(PixelSurface target, PixelSurface source, PixelRegion sourceRegion, PixelRegion destRegion, bool blend)
     {
         blend &= source.Transparent;
@@ -623,6 +636,7 @@ public static class BitmapPixels
     // 行の合成: 先の行へ、同じ長さの元の行を blend_over で重ねる（opaque なら α を 255）。元の画素で分ける（結果は BlendOver と同じ）: 格納値が 0 なら
     // inverse = 256 で各成分は (先 × 256) >> 8 = 先なので、先のまま（opaque なら α だけ 255）。α が 255 なら inverse = 1 で (先 × 1) >> 8 = 0 なので、
     // 元の格納値。
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     internal static void BlendRow(Span<uint> target, ReadOnlySpan<uint> source, bool opaque)
     {
         for (int x = 0; x < source.Length; x++)
