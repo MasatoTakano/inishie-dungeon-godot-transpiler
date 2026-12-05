@@ -225,6 +225,43 @@ public sealed class TextInputTests
         Assert.Equal(("Yab", (1, 1)), (field.text, field.__as3_selection));
     }
 
+    // 文字の外に残った選択の語の境と範囲の文字（Copy・Cut）。Ruffle は文字の外の位置をそのまま添字にして panic し（edit_text.rs:1950-1998
+    // find_prev_word_boundary・find_next_word_boundary・:1764・:1780）、Flash Player は観測していない。ユーザーの決定（2026-12-05。plan B110
+    // §6 の Task 6）で、文字の外の位置を文字の終わりとして求める。呼び手の set_selection（:1493-1505 の clamp）と replace_text は今のとおり。
+    // 文字 before の後ろ（x 200）を押してキャレットを置き、keys で選び、text を after へ書いてから control を押す。クリップボードは前に "z"。
+    private static (string Text, (int From, int To) Selection, string Clipboard) AfterShortText(string before, HostInput[] keys, string after, HostInput control)
+    {
+        var (host, _, field, _) = Start();
+        field.text = before;
+        host.RunFrame([new ClipboardInput("z"), .. Press(200, 60), .. keys]);
+        field.text = after;
+        host.RunFrame([control]);
+        return (field.text, field.__as3_selection, host.Environment.Clipboard);
+    }
+
+    [Fact]
+    public void 文字の外に残った選択の語の境は文字の終わりから求める()
+    {
+        Assert.Equal(("", (0, 0), "z"), AfterShortText("ab", [], "", Key(37, ctrl: true)));
+        Assert.Equal(("", (0, 0), "z"), AfterShortText("ab", [], "", Key(37, ctrl: true, shift: true)));
+        Assert.Equal(("", (0, 0), "z"), AfterShortText("ab", [], "", Key(8, ctrl: true)));
+        Assert.Equal(("ab cd", (3, 3), "z"), AfterShortText("abcdefgh", [], "ab cd", Key(37, ctrl: true)));
+        Assert.Equal(("ab ", (3, 3), "z"), AfterShortText("abcdefgh", [], "ab cd", Key(8, ctrl: true)));
+        Assert.Equal(("ab ", (3, 3), "z"), AfterShortText("ab cd", [], "ab cd", Key(8, ctrl: true)));   // 文字の終わりからと同じ
+        // 語の境を求めない形（変わらない）: Ctrl+→ は後ろの端へ畳んで収め、Ctrl+Delete は何もしない。
+        Assert.Equal(("ab cd", (5, 5), "z"), AfterShortText("abcdefgh", [], "ab cd", Key(39, ctrl: true)));
+        Assert.Equal(("ab cd", (8, 8), "z"), AfterShortText("abcdefgh", [], "ab cd", Key(46, ctrl: true)));
+    }
+
+    [Fact]
+    public void 文字の外に残った範囲のCopyとCutは文字の中の部分だけ()
+    {
+        HostInput[] range = [Key(37, shift: true), Key(37, shift: true)];   // 6 から 4
+        Assert.Equal(("abcde", (6, 4), "e"), AfterShortText("abcdef", range, "abcde", Key(67, ctrl: true)));
+        Assert.Equal(("abcd", (4, 4), "e"), AfterShortText("abcdef", range, "abcde", Key(88, ctrl: true)));
+        Assert.Equal(("ab", (6, 4), ""), AfterShortText("abcdef", range, "ab", Key(67, ctrl: true)));
+    }
+
     // ---- 範囲の選択と語の単位とクリップボード（plan の Task 6。Ruffle f442d833 の edit_text.rs:1670-1833 text_control_input・:1920-2000
     // find_new_position と語の境・:2029-2095 text_input・html/text_format.rs:1541-1585 replace_text・desktop/src/util.rs:19-61・
     // backend/ui.rs:114-123・desktop/src/backends/ui.rs:239-245）

@@ -23,7 +23,9 @@ public class TextField : InteractiveObject
 
     // 選択（from は選び始めの端、to はキャレットの端。文字の位置。AS3 の TextField は必ず選択を持ち、作ったときは文字の終わり:
     // edit_text.rs:309-313）。text の書込みでは変えず（set_text は選択に触れない: :443-462）、選択を置くときだけ文字の長さへ収める
-    // （SetSelection）。文字の外に残った選択への操作も Ruffle のとおり（ReplaceText。plan §6 の Task 6 で Task 4 のレビューの (1) を閉じた）。
+    // （SetSelection）。文字の外に残った選択への置き換えは Ruffle のとおり（ReplaceText。plan「実機プレイで B10 まで」§6 の Task 6 で Task 4 の
+    // レビューの (1) を閉じた）。語の境と範囲の文字は、Ruffle は panic し Flash Player は観測していないので、ユーザーの決定（2026-12-05。
+    // plan B110 §6 の Task 6）で文字の外の位置を文字の終わりとして求める（InText）。
     private int _selectionFrom, _selectionTo;
 
     // 最後の押下（edit_text.rs:2514-2529 の last_click: 押した位置とクリックの数）。押したままの移動が読む。
@@ -358,13 +360,12 @@ public class TextField : InteractiveObject
     private static bool IsBlank(string text, int from, int to) => text[from..to].All(c => c is '\t' or '\n' or '\v' or '\f' or '\r' or ' ');
 
     // 範囲の文字（Copy・Cut: edit_text.rs:1764・:1780）。
-    private string Slice(int start, int end) => _text[start..InText(end)];
+    private string Slice(int start, int end) => _text[InText(start)..InText(end)];
 
-    // 文字の中の位置（文字の外に残った選択から語の境・範囲の文字を切り出すと、Ruffle は止まる〔WStr の添字の panic〕。Flash の振る舞いは
-    // 観測していない）。
-    [As3PartialStub("文字の外に残った選択からの語の境・範囲の文字（text の書込みで文字が短くなった後の、Ctrl と移動・消去のキー・ダブルクリック・Copy・Cut）")]
-    private int InText(int position) =>
-        position <= _text.Length ? position : throw new AsNotImplementedException($"文字の外の位置 {position}（文字の長さ {_text.Length}）の語の境か範囲の文字");
+    // 語の境と範囲の文字を求める位置。文字の外の位置（text の書込みで文字が短くなった後に残った選択）は文字の終わりとして扱う。Ruffle は
+    // 文字の外の位置をそのまま添字にして panic し（WStr の添字）、Flash Player は観測していないので、ユーザーの決定（2026-12-05。plan B110
+    // §6 の Task 6）で決めた。
+    private int InText(int position) => Math.Min(position, _text.Length);
 
     // UAX #29 の語の区切り（unicode-segmentation の split_word_bound_indices。edit_text.rs は文字を UTF-8 へ直して分ける）の、語の頭の位置。
     // ASCII の字の Word_Break の値（WordBreakOf）と、ASCII で働く規則（WB3・WB3a・WB3b・WB3d・WB5〜WB13b。WB4 の Extend・Format・ZWJ、
