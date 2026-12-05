@@ -16,7 +16,8 @@ namespace As3Transpiler.Tests;
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
-// うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）を
+// うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
+// リプレイのログ（AccessClass.as:393・:1089・:1440。plan 2026-12-05-original-replay §1.2 の 1〜4。要求ごとの InishieReplayLog・mso・応答を表の値と比べる）を
 // ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
@@ -1338,6 +1339,140 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- リプレイのログ（intent AccessClass.as:393・:1089・:1440。plan 2026-12-05-original-replay §1.2 の 1〜4） ----
+        // AccessClass の代わり。complete は newloaderCompleteFunc の本体（:382-1187）、mapload は loaderComp_mapload の本体（:1190-1441）で、
+        // 呼ぶ関数（mergeChar・mergeItems・setZukanData・emergeConv・setCode）も当てた原作のまま入れる。宣言のない裸の名前は原作の一覧と同じ 6 つ。
+        ["ReplayLogProbe.as"] = $$"""
+            package
+            {
+               import flash.net.*;
+
+               public class ReplayLogProbe
+               {
+                  public var loader:URLLoader;
+                  public var main:*;
+
+                  public function ReplayLogProbe()
+                  {
+                     this.main = new ReplayMainProbe();
+                  }
+
+                  public function request(param1:String) : void
+                  {
+                     this.loader = new URLLoader();
+                     this.loader.data = new URLVariables();
+                     this.loader.data.mode = param1;
+                  }
+
+                  public function run(param1:String) : void
+                  {
+                     var _loc2_:Object = new Object();
+                     _loc2_.target = new Object();
+                     _loc2_.target.data = param1;
+                     if(this.loader.data.mode == "mapload" || this.loader.data.mode == "mapload2")
+                     {
+                        this.mapload(_loc2_);
+                     }
+                     else
+                     {
+                        this.complete(_loc2_);
+                     }
+                  }
+
+                  public function avatarSetNL(param1:*, param2:*) : String
+                  {
+                     return "kNo0";
+                  }
+
+                  public function getEquip(param1:*, param2:*, param3:*, param4:*, param5:Boolean) : String
+                  {
+                     return "100,eq,," + param3 + ",0,0";
+                  }
+
+                  public function complete(param1:*) : *
+            {{Lines("AccessClass.as", 382, 1187)}}
+
+                  public function mapload(param1:*) : *
+            {{Lines("AccessClass.as", 1190, 1441)}}
+
+            {{Function("AccessClass.as", "private function mergeItems")}}
+
+            {{Function("AccessClass.as", "private function setZukanData")}}
+
+            {{Function("AccessClass.as", "private function mergeChar")}}
+
+            {{Function("AccessClass.as", "private function emergeConv")}}
+
+            {{Function("AccessClass.as", "private function setCode")}}
+               }
+            }
+            """,
+        // Main の代わり: 保存（mso）・版・log_id・PlayData（getSaveData）・PlayScreen（map_name・myPC）・タイトルの墓の窓と職業の名前・
+        // compressData（印を付けるだけ）・accessEnd と accessError の記録。
+        ["ReplayMainProbe.as"] = """
+            package
+            {
+               public class ReplayMainProbe
+               {
+                  public var mso:AccountSaveProbe;
+                  public var version:String = "9.99999";
+                  public var log_id:String = "";
+                  public var playData:ReplayDataProbe;
+                  public var myPlayScreen:Object;
+                  public var myTitleScreen:Object;
+                  public var modes:Array;
+                  public var ends:Array;
+                  public var errors:Array;
+
+                  public function ReplayMainProbe()
+                  {
+                     this.mso = new AccountSaveProbe();
+                     this.playData = new ReplayDataProbe();
+                     this.myPlayScreen = new Object();
+                     this.myPlayScreen.map_name = "";
+                     this.myPlayScreen.myPC = new Object();
+                     this.myPlayScreen.myPC.slotNo = 0;
+                     this.myTitleScreen = new Object();
+                     this.myTitleScreen.graveWindow = new Object();
+                     this.myTitleScreen.graveWindow.myslot = 0;
+                     this.myTitleScreen.JOBnames = ["J0","J1"];
+                     this.modes = [];
+                     this.ends = [];
+                     this.errors = [];
+                  }
+
+                  public function accessEnd(param1:String, param2:*) : void
+                  {
+                     this.modes.push(param1);
+                     this.ends.push(param2);
+                  }
+
+                  public function accessError(param1:String, param2:String) : void
+                  {
+                     this.errors.push(param1);
+                  }
+
+                  public function compressData(param1:String) : String
+                  {
+                     return "Z" + param1;
+                  }
+               }
+            }
+            """,
+        ["ReplayDataProbe.as"] = """
+            package
+            {
+               public class ReplayDataProbe
+               {
+                  public var saveData:Array;
+
+                  public function getSaveData() : Array
+                  {
+                     return this.saveData.concat();
+                  }
+               }
+            }
+            """,
         ["MTrandom.as"] = string.Join("\n", Patched.Value["MTrandom.as"]),
     };
 
@@ -1345,7 +1480,10 @@ public sealed class SourceFixTests
     {
         var sources = Sources();
         var asts = GenerationTests.Survey(sources);
-        var results = new Translator(typeof(AsOps).Assembly).TranslateSet(sources.Keys.Select(key => asts[key]).ToArray());
+        // ReplayLogProbe は当てた AccessClass の関数を入れるので、原作の一覧（script-globals.txt の AccessClass.as の 6 つ）と同じ名前を渡す。
+        var globals = ScriptGlobalList.Parse("globals.txt", string.Join("\n",
+            new[] { "temp0", "temp1", "temp2", "temp3", "areaNL", "flag" }.Select(name => "ReplayLogProbe.as " + name)));
+        var results = new Translator(typeof(AsOps).Assembly).TranslateSet(sources.Keys.Select(key => asts[key]).ToArray(), globals);
         var failed = results.Where(r => !r.Success).SelectMany(r => r.Diagnostics).ToArray();
         if (failed.Length > 0) throw new InvalidOperationException("生成に失敗しました:\n" + string.Join("\n", failed.Select(d => d.ToString())));
         return GenerationTests.CompileSet(results.Select(r => r.Code!));
@@ -2121,5 +2259,232 @@ public sealed class SourceFixTests
         Send(other, "first2");
         Assert.Equal(new object?[] { "first2" }, GeneratorCorpus.Elements(Path3(other, "main", "errors")));
         Assert.Empty(Modes(other));
+    }
+
+    // ---- リプレイのログ（intent AccessClass.as:393・:1089・:1440。plan 2026-12-05-original-replay §1.2 の 1〜4） ----
+
+    private static readonly string Quest40 = string.Join("/", Enumerable.Repeat("0,0", 40));
+    private static readonly string Empty10 = string.Concat(Enumerable.Repeat("/", 10));
+
+    // 保存（mso）のキャラ（欄 11 が LOG_NAME: PlayData.as:441）と、クライアントが送るキャラ（欄 0〜10）。どれも 12 枠。
+    private static readonly string MsoChara = "cID0,0,あ,0,kNo0,5,100,40,-1,-1,-1,,0,0,3/cID1,1,い,1,kNo1,4,80,30,-1,-1,-1,,0,0,2" + Empty10;
+    private static readonly string SentChara = "cID0,0,あ,0,kNo0,5,120,35,-1,-1,-1/cID1,1,い,1,kNo1,4,90,28,-1,-1,-1" + Empty10;
+    // mapload の時の getSaveData（PlayData.as:131-160）の chara・party・quest・item。PC は slotNo 1 なので mainchara は 2 つ目。
+    private const string FloorMain = "cID1,1,い,1,kNo1,4,85,30,-1,-1,-1,,0,0,2";
+    private static readonly string FloorChara = "cID0,0,あ,0,kNo0,5,110,40,-1,-1,-1,,0,0,3/" + FloorMain + Empty10;
+    private const string FloorParty = "1,2,10,12,777,0000012345,0,0,0,3<>cID1,,0/cID0,,1";
+    private const string FloorItem = "100,a,,cID0,0,0/200,b,,cID1,0,0";
+    private const string DungeonXml =
+        "<data><mapdata map_no=\"1\">M1</mapdata><mapdata map_no=\"2\">M2</mapdata><emerge>1,2,3,4,5,10</emerge><no_variation>1</no_variation></data>";
+
+    private static readonly string[] FloorNames =
+        { "chara", "party", "quest", "item", "mainchara", "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount", "map_name" };
+
+    // エリア 1 の地図 1_2 の写し（応答の emerge は emergeConv の結果。no_variation が map_name を 1_1001 にする: AccessClass.as:1417-1420）。
+    private static readonly object?[] DungeonFloor =
+        { FloorChara, FloorParty, Quest40, FloorItem, FloorMain, "M2", null, null, null, null, "1,2,3,4,5,10", 0d, "", "1_1001" };
+
+    private sealed record ReplaySetup(object Probe, FlashEnvironment Environment, MemorySave Save);
+
+    private static ReplaySetup Replay()
+    {
+        var save = new MemorySave();
+        var environment = new FlashEnvironment { RandomSeed = 1, Save = save };
+        var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.ReplayLogProbe", throwOnError: true)!), environment)!;
+        var data = Path3(probe, "main", "mso", "data");
+        foreach (var (name, value) in new (string, object?)[]
+                 {
+                     ("chara", MsoChara), ("party", "1,1,0,0,555,0000054321<>cID0,,0/cID1,,1"), ("quest", Quest40), ("item", FloorItem), ("dropRandIndex", 0d),
+                 })
+            AsOps.Set(data, name, value);
+        var saved = new AsArray();
+        saved.push("datasave", "acc", FloorChara, FloorParty, Quest40, FloorItem);
+        AsOps.Set(Path3(probe, "main", "playData"), "saveData", saved);
+        AsOps.Set(Path3(probe, "main", "myPlayScreen", "myPC"), "slotNo", 1d);
+        return new ReplaySetup(probe, environment, save);
+    }
+
+    private static void SendReplay(ReplaySetup setup, string mode, string xml, params (string Name, object? Value)[] request)
+    {
+        AsOps.Call(setup.Probe, "request", mode);
+        var data = Path3(setup.Probe, "loader", "data");
+        foreach (var (name, value) in request) AsOps.Set(data, name, value);
+        AsOps.Call(setup.Probe, "run", xml);
+    }
+
+    // mapload の要求（AccessClass.access :44-50）。map_name は PlayScreen.mapNameSet が先に入れた値。
+    private static void MapLoad(ReplaySetup setup, string mapName, object replay, string xml)
+    {
+        AsOps.Set(Path3(setup.Probe, "main", "myPlayScreen"), "map_name", mapName);
+        SendReplay(setup, "mapload", xml, ("mapname", mapName), ("replay", replay));
+    }
+
+    // savelog の要求（AccessClass.access :66-90）。
+    private static void SaveLog(ReplaySetup setup, string logData, double logType, double logFrame, string delItem, string delMap) =>
+        SendReplay(setup, "savelog", "<data></data>", ("charadata", SentChara), ("partydata", "1,3,5,6<>cID0,,0/cID1,,1"), ("questdata", Quest40),
+            ("itemdata", FloorItem), ("mydata", "cID0,0,あ,0,kNo0,5,120,35,-1,-1,-1"), ("logtype", logType), ("logdata", logData), ("logframe", logFrame),
+            ("delitem", delItem), ("delmap", delMap), ("selldata", ""), ("killdata", ""), ("pickupdata", ""));
+
+    // deadsave の要求（疑似サーバのモードは milkyway: AccessClass.access :91-115）。gameover は PC が死んだとき 1。
+    private static void MilkyWay(ReplaySetup setup, string dieId, double gameOver, string logData, double logFrame) =>
+        SendReplay(setup, "milkyway", "<data></data>", ("charadata", SentChara), ("partydata", "1,2,8,9<>cID0,,0"), ("questdata", Quest40),
+            ("itemdata", FloorItem), ("mydata", dieId + ",1,い,1,kNo1,4,90,0,-1,-1,-1<>200,b,,cID1,0,0"), ("logtype", 1d), ("logdata", logData),
+            ("logframe", logFrame), ("dieinfo", ",-1"), ("dieid", dieId), ("gameover", gameOver), ("delitem", ""), ("delmap", ""), ("selldata", ""),
+            ("killdata", ""), ("pickupdata", ""));
+
+    private static object ReplayLog(ReplaySetup setup) => SharedObject.getLocal(setup.Environment, "InishieReplayLog", "/").data;
+
+    private static object?[] Fields(object? target, IEnumerable<string> names) => names.Select(name => AsOps.Get(target, name)).ToArray();
+
+    // キャラの文字列の並び（"/" 区切り）の、ID ごとの欄 11。
+    private static string?[] LogNames(object? charas) =>
+        AsOps.ToString(charas).Split('/').Where(chara => chara != "").Select(chara => chara.Split(',').ElementAtOrDefault(11)).ToArray();
+
+    [Fact]
+    public void replayが0のmaploadは応答の前に階の写しを書きflushしない()
+    {
+        // 写しは getSaveData の chara・party・quest・item と PC のキャラ（myPC.slotNo 番目）、応答の地図の欄（XMLList は文字列。無い欄は null）、
+        // 応答の後の map_name。応答は今のまま（mapdata は XMLList）。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        Assert.Equal(DungeonFloor, Fields(AsOps.Get(ReplayLog(setup), "floor"), FloorNames));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        Assert.Equal(new object?[] { "mapload" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes")));
+        Assert.Equal(("M2", "1,2,3,4,5,10"), (AsOps.ToString(ReplayResponse(setup, "mapdata")), ReplayResponse(setup, "emerge")));
+        // 街（0_0）は mapdata が無く、mapdata1〜3・soukomap。次の mapload は新しい写しに替える。
+        MapLoad(setup, "0_0", 0d, "<data><mapdata1>T1</mapdata1><mapdata2>T2</mapdata2><mapdata3>T3</mapdata3><soukomap>S</soukomap><emerge></emerge></data>");
+        Assert.Equal(new object?[] { null, "T1", "T2", "T3", "S", "", "0_0" },
+            Fields(AsOps.Get(ReplayLog(setup), "floor"), new[] { "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "map_name" }));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+    }
+
+    private static object? ReplayResponse(ReplaySetup setup, string name) =>
+        AsOps.Get(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "ends"))[^1], name);
+
+    private static readonly string[] LogNamesOfLog = { "logdata", "playframe", "logtype", "logver", "delitem", "delmap" };
+
+    // ReplayMainProbe の版（Main.version の代わり）。
+    private const string ReplayVersion = "9.99999";
+
+    [Fact]
+    public void savelogとmilkywayはlogdataが空でなければ写しと要求のログを番号で置き死んだキャラの欄11に番号を書く()
+    {
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        var floor1 = AsOps.Get(ReplayLog(setup), "floor");
+        // savelog（階段の下り。logtype 0）: 番号 1 から。キャラの欄 11 は変えない。log_id は Task 2（loadlog の後）。
+        SaveLog(setup, "L1", 0d, 1176d, "D1", "M1");
+        var log = ReplayLog(setup);
+        Assert.Same(floor1, Path3(log, "logs", "1", "floor"));
+        Assert.Equal(new object?[] { "L1", 1176d, 0d, ReplayVersion, "D1", "M1" }, Fields(Path3(log, "logs", "1"), LogNamesOfLog));
+        Assert.Equal(("1", 2d), (AsOps.Get(log, "last"), AsOps.Get(log, "next")));
+        Assert.Equal(new[] { "", "" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        Assert.Equal(("", "savelog"), (Path3(setup.Probe, "main", "log_id"), ReplayResponse(setup, "mode")));
+        Assert.NotNull(setup.Save.Read("InishieReplayLog", "/"));
+        // 空の logdata（ゲスト・長すぎるログ・logtype −1: PlayScreen.as:5893-5913）は置かない。
+        SaveLog(setup, "", 0d, 1300d, "", "");
+        Assert.Equal(("1", 2d, "savelog"), (AsOps.Get(log, "last"), AsOps.Get(log, "next"), ReplayResponse(setup, "mode")));
+        Assert.Equal(AsUndefined.Value, Path3(log, "logs", "2"));
+        // 仲間（cID1）の死（gameover 0）: 欄 11 に 2。mergeChar が mso から写すので、応答の charaData も同じ。最新でも欄 11 でもない 1 は消す（R3）。
+        MilkyWay(setup, "cID1", 0d, "L2", 1500d);
+        Assert.Same(floor1, Path3(log, "logs", "2", "floor"));
+        Assert.Equal(new object?[] { "L2", 1500d, 1d, ReplayVersion, "", "" }, Fields(Path3(log, "logs", "2"), LogNamesOfLog));
+        Assert.Equal(new[] { "", "2" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        Assert.Equal(new[] { "", "2" }, LogNames(ReplayResponse(setup, "charaData")));
+        Assert.Equal(("2", 3d, "savelog"), (AsOps.Get(log, "last"), AsOps.Get(log, "next"), ReplayResponse(setup, "mode")));
+        Assert.Equal(AsUndefined.Value, Path3(log, "logs", "1"));
+        // 階段の下り（ログの無い savelog。疑似サーバが party に種と時刻を戻す: AccessClass.as:689-692）の後の次の階の写しは新しい Object で、
+        // 置いたログの写しは変わらない。PC（cID0）の死（gameover 1）: 欄 11 に 3。2 は cID1 が指すので残る。
+        SaveLog(setup, "", 0d, 1600d, "", "");
+        MapLoad(setup, "1_3", 0d, DungeonXml);
+        var floor2 = AsOps.Get(ReplayLog(setup), "floor");
+        Assert.NotSame(floor1, floor2);
+        MilkyWay(setup, "cID0", 1d, "L3", 2000d);
+        Assert.Equal(DungeonFloor, Fields(Path3(log, "logs", "2", "floor"), FloorNames));
+        Assert.Same(floor2, Path3(log, "logs", "3", "floor"));
+        Assert.Equal(new[] { "3", "2" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        Assert.Equal(new[] { "3", "2" }, LogNames(ReplayResponse(setup, "charaData")));
+        Assert.Equal(("3", 4d, "deadsave"), (AsOps.Get(log, "last"), AsOps.Get(log, "next"), ReplayResponse(setup, "mode")));
+        Assert.Equal("L2", Path3(log, "logs", "2", "logdata"));
+        // 保存の中身（flush した物）を読み直しても同じ。
+        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+        Assert.Equal(new object?[] { "L2", "L3", AsUndefined.Value, "3", 4d },
+            new[] { Path3(stored, "logs", "2", "logdata"), Path3(stored, "logs", "3", "logdata"), Path3(stored, "logs", "1"), AsOps.Get(stored, "last"), AsOps.Get(stored, "next") });
+        Assert.Equal(DungeonFloor, Fields(Path3(stored, "logs", "2", "floor"), FloorNames));
+        Assert.Equal("M1", Path3(stored, "logs", "3", "floor", "mapdata"));
+        Assert.Equal("", Path3(setup.Probe, "main", "log_id"));
+    }
+
+    [Fact]
+    public void ログを置くときはアカウントの退避のキャラの欄11が指すログも残す()
+    {
+        // ログアウトで退避したキャラ（st_chara: 意図差分 AccessClass.as:1184）の LOG_NAME も墓の窓から読むので残す（R3）。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
+        SaveLog(setup, "L2", 0d, 1177d, "", "");
+        AsOps.Set(Path3(setup.Probe, "main", "mso", "data"), "st_chara", "sID0,0,う,0,kNo2,9,0,50,-1,-1,-1,2,0,0,1" + Empty10);
+        SaveLog(setup, "L3", 0d, 1178d, "", "");
+        var log = ReplayLog(setup);
+        Assert.Equal(new object?[] { AsUndefined.Value, "L2", "L3" },
+            new[] { Path3(log, "logs", "1"), Path3(log, "logs", "2", "logdata"), Path3(log, "logs", "3", "logdata") });
+    }
+
+    // graveload の意図差分だけが埋める欄（原作の文は入れない）。
+    private static readonly string[] GraveFilled = { "playframe", "logid", "rescue0", "zitem", "zindex" };
+
+    [Fact]
+    public void graveloadはLOG_NAMEのログがあればログと写しで応答を埋め無ければ今のまま()
+    {
+        // ログの無いうち（InishieReplayLog が空）と、0 番（ログの無いキャラの LOG_NAME）・無い番号は今のまま（原作の文の空のログで、log_time は 0）:
+        // 意図差分の欄は無く、logver・logdata はログが置かれた後も同じ値。
+        var setup = Replay();
+        SendReplay(setup, "graveload", "<data></data>", ("mydata", "0"), ("logtype", 0d));
+        var empty = Fields(ReplayEnd(setup), new[] { "logver", "logdata" });
+        Assert.All(Fields(ReplayEnd(setup), GraveFilled), value => Assert.Equal(AsUndefined.Value, value));
+        Assert.Equal(new object?[] { "cID0,0,あ,0,kNo0,5,100,40,-1,-1,-1,,0,0,3", MsoChara }, Fields(ReplayEnd(setup), new[] { "mainchara", "charadata" }));
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        MilkyWay(setup, "cID0", 1d, "L1", 2000d);
+        foreach (var missing in new[] { "0", "9" })
+        {
+            SendReplay(setup, "graveload", "<data></data>", ("mydata", missing), ("logtype", 0d));
+            Assert.Equal(empty, Fields(ReplayEnd(setup), new[] { "logver", "logdata" }));
+            Assert.All(Fields(ReplayEnd(setup), GraveFilled), value => Assert.Equal(AsUndefined.Value, value));
+        }
+        // 1 番: Main.accessEnd の graveload（Main.as:936-967）が読む欄。infodata は今の墓の文（今の mso の myslot のキャラ。ログの無い応答と同じ）の
+        // 欄 6（LOG_TYPE）と欄 7（LOG_VER）をログの値に。
+        var info = AsOps.ToString(ReplayResponse(setup, "infodata")).Split(',');
+        info[6] = "1";
+        info[7] = ReplayVersion;
+        SendReplay(setup, "graveload", "<data></data>", ("mydata", "1"), ("logtype", 0d));
+        Assert.Equal(new object?[]
+            {
+                ReplayVersion, 2000d, "L1", "1", 0d, "", "", "", "", "", "3", FloorMain, FloorChara, FloorParty, Quest40, FloorItem, string.Join(",", info),
+            },
+            Fields(ReplayEnd(setup), new[]
+            {
+                "logver", "playframe", "logdata", "logid", "rescue", "rescue0", "delitem", "delmap", "encount", "zitem", "zindex", "mainchara",
+                "charadata", "partydata", "questdata", "itemdata", "infodata",
+            }));
+        Assert.Equal("graveload", ReplayResponse(setup, "mode"));
+    }
+
+    private static object? ReplayEnd(ReplaySetup setup) => GeneratorCorpus.Elements(Path3(setup.Probe, "main", "ends"))[^1];
+
+    [Fact]
+    public void replayが0でないmaploadはログの地図の欄とmap_nameを返し写しを替えない()
+    {
+        // 再生の mapLoad（PlayScreen.as:637-648）は replay に Main.loaded_log（graveload の logid）を入れる。今の XML と保存の種で作った地図でなく、
+        // 置いたときの地図を返す。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        MilkyWay(setup, "cID0", 1d, "L1", 2000d);
+        MapLoad(setup, "0_0", 0d, "<data><mapdata1>T1</mapdata1><mapdata2>T2</mapdata2><mapdata3>T3</mapdata3><soukomap>S</soukomap><emerge></emerge></data>");
+        var floor = AsOps.Get(ReplayLog(setup), "floor");
+        MapLoad(setup, "1_2", "1", "<data><mapdata map_no=\"2\">OTHER</mapdata><emerge>9,9,9,9,9,9</emerge></data>");
+        Assert.Equal(new object?[] { "M2", null, null, null, null, "1,2,3,4,5,10", 0d, "" },
+            Fields(ReplayEnd(setup), new[] { "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount" }));
+        Assert.Equal("1_1001", Path3(setup.Probe, "main", "myPlayScreen", "map_name"));
+        Assert.Same(floor, AsOps.Get(ReplayLog(setup), "floor"));
     }
 }

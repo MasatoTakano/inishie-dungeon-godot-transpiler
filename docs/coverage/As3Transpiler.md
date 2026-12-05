@@ -6,7 +6,7 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `75446aa520c35d4c546a2eb3f20b31204b47df7dbc14408298089efd8f3fb076` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `a741c867a454be9aee3059454b1e8a38d7ca982ad3e77ef9c399ab03574e9ff4` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `4590f4808a378c45582620f8a26046923f3dacdd8c83632a11d8d1d29e09507b` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `6ab8233f3d13416cef7a44b5da136be2f9360b74c1f09c16de22876e07d4b5e9` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `20581ec10f179ca7f9a63280470215cfd33a1a6bc5f3f3d7ef26c685da822c32` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `04b9a6a1e3ae08ff20bb93d1a953c33e8bca5fa28381c6c3aa5f668fe610f2dd` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -210,6 +210,9 @@ Runtime の未実装の印は 14 個（10 型）。印の付いたメンバー�
 | `intent` | `StunSC.as` | 118 |
 | `intent` | `Cow.as` | 305 |
 | `intent` | `AccessClass.as` | 777-778 |
+| `intent` | `AccessClass.as` | 393 |
+| `intent` | `AccessClass.as` | 1089 |
+| `intent` | `AccessClass.as` | 1440 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 

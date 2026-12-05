@@ -4,9 +4,9 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 42 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 45 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
-  4 行へ印を足す〕・うしの会話・ザイーガの品）を持つこと。
+  4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 3 件）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと42件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと45件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -218,7 +218,8 @@ class SourceFixTests(unittest.TestCase):
                           ("PoisonEffectBall.as", 72, 72), ("StunEffect.as", 47, 47), ("StunEffect.as", 63, 63),
                           ("ColdEffect.as", 74, 74), ("ColdEffect.as", 90, 90), ("FreezeEffect.as", 74, 74), ("FreezeEffect.as", 90, 90),
                           ("StiffEffect.as", 74, 74), ("StiffEffect.as", 90, 90), ("StunSC.as", 112, 112), ("StunSC.as", 118, 118),
-                          ("Cow.as", 305, 305), ("AccessClass.as", 777, 778)],
+                          ("Cow.as", 305, 305), ("AccessClass.as", 777, 778),
+                          ("AccessClass.as", 393, 393), ("AccessClass.as", 1089, 1089), ("AccessClass.as", 1440, 1440)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -264,6 +265,15 @@ class SourceFixTests(unittest.TestCase):
         self.assertTrue(line("AccessClass.as", 777).startswith("               var zaeegaRand:MTrandom = new MTrandom(int(seedAC));"))
         self.assertIn("this.main.myPlayScreen.myItemOption.optionSet(zaeegaNo,zaeegaRand.nextInt(2) + 4,zaeegaRand)", line("AccessClass.as", 777))
         self.assertEqual("               this.loader.data.zcnt = this.main.myPlayScreen.town_data.zaeega_cnt + 1;", line("AccessClass.as", 778).rstrip("\r"))
+        # リプレイのログの意図差分（plan 2026-12-05-original-replay §1.2 の 1〜4）: 原作の文は行の終わり（:393 は頭）に残し、置き場は InishieReplayLog。
+        for number in (393, 1089, 1440):
+            original = (ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")[number - 1].rstrip("\r")
+            replay = next(f for f in fixes if f.source == "AccessClass.as" and f.line == number)
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + replay.after[0], line("AccessClass.as", number).rstrip("\r"))
+            kept = original.strip()
+            self.assertTrue(replay.after[0].startswith(kept) if number == 393 else replay.after[0].endswith(kept), number)
+            self.assertIn('SharedObject.getLocal("InishieReplayLog","/")', replay.after[0])
+            self.assertIn("plan 2026-12-05-original-replay", replay.basis)
         # マップの表示範囲の段の意図差分（plan 2026-12-03-wide-map-view の W4）: 宣言の行と KeyDownFunc の行へ、同じ行に文を足す
         # （原作の文は行の中に残る。期待値は置き場の原作の行と一覧の + の行から作る）。
         for number in (81, 458):
