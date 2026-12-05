@@ -544,3 +544,13 @@ intent MesDialog.as:344
 根拠: ユーザーの決定（plan 2026-12-05-no-twitter の T1）: 知らせの窓の種類 2（プレイムービーのアップロードとエラーの報告の後の窓: PlayScreen.as:2554-2559・MesDialog.as:364）で Twitter のボタンを回さない（描かない・押下を受けない。行の数は変えない）
 - this.myTwitterButton.moveAction();
 + // this.myTwitterButton.moveAction();
+
+# 閉じきらなかったコードの窓の入力欄の意図差分（plan docs/superpowers/plans/2026-12-03-as3-transpiler-play-b110.md §6 の Task 7）。タイトルの「ひみつのコード」の
+# 窓（CodeWindow）の欄 myTexts[5] を外す closeSet（CodeWindow.as:209-216）は、閉じる動きの終わり（:88）か送信（:135）でだけ呼ばれる。閉じる途中は
+# windowCheck（TitleScreen.as:2606-2611）が偽でスタートが押せ、スタートで move_mode が -1 になる（StartIcon.as:148）と move14（:1164-1175）が回らず、
+# 欄が残ったまま RemoveTitle の画面の写し（:2740）へ進む。原作の Flash は欄の文字を遊びの画面の最初の絵（Main.as:306）に写すだけだが、Runtime は
+# BitmapData へ文字を描けない（Display.cs の部分の印）。墓の窓・リプレイ（GraveWindow.as:268・:364・PlaylogWindow.as:247）と図鑑の挑戦も同じ RemoveTitle を通る。
+intent TitleScreen.as:2740
+根拠: ユーザーの決定（2026-12-05「案のとおり直す」。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7）: RemoveTitle の画面の写しの前に、コードの窓が残っていれば closeSet を呼んで欄を外し、窓を null にする（ぼうけんしゃ の ログの窓を開くときの片付け :1291-1295 と同じ形。原作との違いは、遊びの画面の最初の絵に残った欄の文字が写らないことだけ。BitmapData へ文字を描く実装はしない。行の数は変えない）
+- this.Main.temp_img.draw(this);
++ if(this.codeWindow != null) { this.codeWindow.closeSet(); this.codeWindow = null; } this.Main.temp_img.draw(this);

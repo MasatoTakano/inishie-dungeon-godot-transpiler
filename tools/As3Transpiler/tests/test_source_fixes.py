@@ -4,10 +4,10 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 64 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 65 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
-  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと64件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと65件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -227,7 +227,8 @@ class SourceFixTests(unittest.TestCase):
                           ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
                           ("AccessClass.as", 1009, 1009),
                           ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071),
-                          ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344)],
+                          ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344),
+                          ("TitleScreen.as", 2740, 2740)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -313,6 +314,15 @@ class SourceFixTests(unittest.TestCase):
             self.assertEqual(original[:len(original) - len(original.lstrip())] + twitter.after[0], line(name, number).rstrip("\r"))
             self.assertIn("myTwitterButton.moveAction()", twitter.after[0])
             self.assertIn("plan 2026-12-05-no-twitter の T1", twitter.basis)
+        # タイトルを外す前のコードの窓の片付けの意図差分（plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7）: RemoveTitle の画面の写し（:2740）の
+        # 前に、ぼうけんしゃ の ログの窓を開くときの片付け（:1291-1295）と同じ文を置く（原作の文は行の終わりに残る）。
+        title = (ORIGINALS / "TitleScreen.as").read_text(encoding="utf-8").split("\n")
+        original = title[2739].rstrip("\r")
+        code = next(f for f in fixes if f.source == "TitleScreen.as" and f.line == 2740)
+        self.assertEqual((" ".join(text.strip() for text in title[1290:1295]) + " " + original.strip(),), code.after)
+        self.assertEqual(original[:len(original) - len(original.lstrip())] + code.after[0], line("TitleScreen.as", 2740).rstrip("\r"))
+        self.assertIn("codeWindow.closeSet()", code.after[0])
+        self.assertIn("plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7", code.basis)
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):
@@ -344,7 +354,7 @@ class SourceFixTests(unittest.TestCase):
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
         mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as",
-                                                                             "GraveWindow.as", "MesDialog.as")]
+                                                                             "GraveWindow.as", "MesDialog.as", "TitleScreen.as")]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")
@@ -376,7 +386,7 @@ class SourceFixTests(unittest.TestCase):
             self.assertEqual(marks.get((fix.source, fix.line), ""), "".join("世画"[int(layer)] for layer in found), f"{fix.source}:{fix.line}")
             self.assertEqual(len(found), fix.after[0].count("fillRect"), f"{fix.source}:{fix.line}")
         # 差分の無いファイルと、当てたファイルの行の数は変わらない。
-        self.assertEqual((ORIGINALS / "TitleScreen.as").read_bytes(), (output / "TitleScreen.as").read_bytes())
+        self.assertEqual((ORIGINALS / "CodeWindow.as").read_bytes(), (output / "CodeWindow.as").read_bytes())
         for name in {f.source for f in fixes}:
             self.assertEqual((ORIGINALS / name).read_bytes().count(b"\n"), (output / name).read_bytes().count(b"\n"), name)
 

@@ -24,7 +24,8 @@ namespace As3Transpiler.Tests;
 // milkyway の種と時刻（AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5。要求ごとの mso と応答）と、墓の文（AccessClass.as
 // :393・:1000・:1071・:1089。plan 2026-12-05-grave-text §1.2・§1.3。死亡の要求ごとの文・番号・graveload と graveload2 の応答。敵・NPC・階の
 // 名前と死因の語は、置き場の原作の表のクラスの生成物と data/inishieFirst.xml から読む）と、Twitter のボタンを出さないこと（GraveWindow.as:230・
-// MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2。ボタンは置き場の原作のクラスの生成物）をここで確かめる。
+// MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2。ボタンは置き場の原作のクラスの生成物）と、タイトルを外す前のコードの窓の片付け
+// （TitleScreen.as:2740。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7。窓の closeSet は置き場の原作の関数）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -32,7 +33,8 @@ public sealed class SourceFixTests
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
-          "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as" };
+          "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
+          "TitleScreen.as", "CodeWindow.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1717,6 +1719,80 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- タイトルを外す前のコードの窓の片付け（TitleScreen.as:2740 の intent。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7） ----
+        // TitleScreen の代わり（Sprite。TitleScreen.as:10）: 入力欄 myTexts[5]（文字のある TextField。CodeWindow.as:102-118 が足す）を子に持ち、
+        // remove は当てた RemoveTitle の :2740 の行。Main（* 型: :12）の temp_img は描画の記録係。窓の代わりは、置き場の原作の closeSet
+        // （CodeWindow.as:209-216）を入れた小さいクラスで、欄を足した後の text_flag（:95）は真。
+        ["TitleDrawProbe.as"] = $$"""
+            package
+            {
+               import flash.display.Sprite;
+               import flash.text.TextField;
+
+               public class TitleDrawProbe extends Sprite
+               {
+                  public var Main:*;
+                  public var codeWindow:CodeCloseProbe;
+                  public var myTexts:Array;
+
+                  public function TitleDrawProbe(param1:Boolean)
+                  {
+                     super();
+                     this.myTexts = [];
+                     this.myTexts[5] = new TextField();
+                     this.myTexts[5].text = "a";
+                     addChild(this.myTexts[5]);
+                     this.Main = new Object();
+                     this.Main.temp_img = new DrawSpy();
+                     if(param1)
+                     {
+                        this.codeWindow = new CodeCloseProbe(this);
+                     }
+                  }
+
+                  public function remove() : void
+                  {
+            {{Lines("TitleScreen.as", 2740, 2740)}}
+                  }
+               }
+            }
+            """,
+        ["CodeCloseProbe.as"] = $$"""
+            package
+            {
+               public class CodeCloseProbe
+               {
+                  public var myparent:*;
+                  public var text_flag:Boolean = true;
+
+                  public function CodeCloseProbe(param1:*)
+                  {
+                     this.myparent = param1;
+                  }
+
+            {{Function("CodeWindow.as", "public function closeSet(")}}
+               }
+            }
+            """,
+        // draw の回数・描いた物・描いたときに入力欄が描く物の子だったかを残す。
+        ["DrawSpy.as"] = """
+            package
+            {
+               public class DrawSpy
+               {
+                  public var count:int = 0;
+                  public var target:*;
+                  public var held:Boolean = false;
+
+                  public function draw(param1:*) : void
+                  {
+                     this.count++;
+                     this.target = param1;
+                     this.held = param1.myTexts[5].parent == param1;
+                  }
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -3225,5 +3301,32 @@ public sealed class SourceFixTests
         Press(() => AsOps.Call(button, "moveAction"));
         Assert.Single(urls);
         Assert.Equal(0x336699u, image.getPixel(x + 10, y + 10));
+    }
+
+    // ---- タイトルを外す前のコードの窓の片付け（intent TitleScreen.as:2740。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7） ----
+
+    [Fact]
+    public void RemoveTitleはコードの窓が残っていれば入力欄を外して窓をnullにしてから描き窓が無ければ描くだけ()
+    {
+        // 意図差分（2026-12-05 ユーザー決定）: コードの窓の閉じる動きの途中（close_flag が真で windowCheck が偽: TitleScreen.as:2606-2611）に
+        // スタートを押すと、move14 が回らず（StartIcon.as:148 の move_mode = -1）欄が残ったまま RemoveTitle の画面の写し（:2740）へ進み、
+        // 文字のある TextField を含む draw で止まる（Runtime の部分の印）。描く前に、:1291-1295 と同じ片付けで欄を外し、窓を null にする。
+        var open = New("TitleDrawProbe", true);
+        var window = AsOps.Get(open, "codeWindow");
+        AsOps.Call(open, "remove");
+        var drawn = Path3(open, "Main", "temp_img");
+        Assert.Equal((1d, false), (AsOps.Get(drawn, "count"), AsOps.Get(drawn, "held")));
+        Assert.Same(open, AsOps.Get(drawn, "target"));
+        Assert.Equal(false, AsOps.Get(window, "text_flag"));
+        Assert.Empty(((Sprite)open).__as3_children);
+        Assert.Null(AsOps.Get(open, "codeWindow"));
+        // 窓が無いとき（閉じ終わった・開いていない）は原作のまま描くだけ（子はそのまま）。
+        var closed = New("TitleDrawProbe", false);
+        AsOps.Call(closed, "remove");
+        drawn = Path3(closed, "Main", "temp_img");
+        Assert.Equal((1d, true), (AsOps.Get(drawn, "count"), AsOps.Get(drawn, "held")));
+        Assert.Same(closed, AsOps.Get(drawn, "target"));
+        Assert.Single(((Sprite)closed).__as3_children);
+        Assert.Null(AsOps.Get(closed, "codeWindow"));
     }
 }
