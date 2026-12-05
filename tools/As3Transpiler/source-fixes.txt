@@ -450,3 +450,31 @@ intent AccessClass.as:1405
 根拠: ユーザーの決定（plan 2026-12-05-original-replay の R1〜R4・§1.2 の 4。Task 2 の修正ラウンド 1）: エリア 9〜15 の emerge の組を選ぶ party を mapStore（:1214）から読む（行の数は変えない）
 - temp2 = this.main.mso.data.party.split("<>")[0].split(",")[1].substr(-1,1);
 + temp2 = mapStore.party.split("<>")[0].split(",")[1].substr(-1,1);
+
+# 小さい地図のユニークの品の色の意図差分（plan docs/superpowers/plans/2026-12-05-minimap-unique-color.md の U1〜U4・§1.2。Task 1）。原作の MapIcon は
+# 床の品の点を品の種類によらず colors4（黄の巡り）で塗る（:149）。ユニークの品（ItemInfo.rare）の点だけ U3 の赤紫の巡り colors5 で塗る。足す文は
+# rare を読むだけの表示で、乱数・ゲームの値を変えない。点の大きさ・描く順（drops の添字の順）・取り直す間隔（30 F ごとの viewSet）は原作のまま（U4）。
+intent MapIcon.as:26
+根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: 宣言の行へ、ユニークの品の点の色の表 colors5 と、item_pos と同じ添字のその品が rare かの item_rare の宣言を足す（行の数は変えない）
+- private var colors4:Vector.<uint>;
++ private var colors4:Vector.<uint>; private var colors5:Vector.<uint>; private var item_rare:Vector.<Boolean>;
+
+intent MapIcon.as:45
+根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: 構築で colors5 に U3 の赤紫の巡り（明るさの巡りは colors4 と同じ 12 段）を入れ、item_rare を空で作る（行の数は変えない）
+- this.colors4 = Vector.<uint>([4473856,6710784,8947712,11184640,13421568,15658496,16776960,15658496,13421568,11184640,8947712,6710784]);
++ this.colors4 = Vector.<uint>([4473856,6710784,8947712,11184640,13421568,15658496,16776960,15658496,13421568,11184640,8947712,6710784]); this.colors5 = Vector.<uint>([0x440044,0x660066,0x880088,0xAA00AA,0xCC00CC,0xEE00EE,0xFF00FF,0xEE00EE,0xCC00CC,0xAA00AA,0x880088,0x660066]); this.item_rare = new Vector.<Boolean>();
+
+intent MapIcon.as:149
+根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: 品の点は、その品が rare なら colors5、ほかは原作のまま colors4 の color_cnt / 2 番目の色で塗る（矩形は変えない）
+- img.fillRect(new Rectangle(314 + this.item_pos[_loc5_].x,44 + this.item_pos[_loc5_].y,3,3),this.colors4[_loc7_]);
++ img.fillRect(new Rectangle(314 + this.item_pos[_loc5_].x,44 + this.item_pos[_loc5_].y,3,3),this.item_rare[_loc5_] ? this.colors5[_loc7_] : this.colors4[_loc7_]);
+
+intent MapIcon.as:214
+根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: viewSet で item_pos を作り直す行で、item_rare も作り直す（行の数は変えない）
+- this.item_pos = new Vector.<Point>();
++ this.item_pos = new Vector.<Point>(); this.item_rare = new Vector.<Boolean>();
+
+intent MapIcon.as:220
+根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: item_pos へ品の点を積む行で、同じ品の myItemInfo.rare（ItemInfo.as:270-274。品の表の RP が空でない品）を item_rare へ積む（行の数は変えない）
+- this.item_pos.push(new Point(this.drops[_loc5_].mx * 3 - 6,this.drops[_loc5_].my * 3 - 6));
++ this.item_pos.push(new Point(this.drops[_loc5_].mx * 3 - 6,this.drops[_loc5_].my * 3 - 6)); this.item_rare.push(this.drops[_loc5_].myItemInfo.rare);

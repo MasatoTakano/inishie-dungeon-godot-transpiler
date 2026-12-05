@@ -18,7 +18,8 @@ namespace As3Transpiler.Tests;
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
-// 表の値と比べる）を
+// 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
+// 乗せた F の品の点の fillRect の矩形・順・色を、原作の行と置き場の色の表と plan U3 の色と比べる）を
 // ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
@@ -26,7 +27,7 @@ public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1484,6 +1485,94 @@ public sealed class SourceFixTests
             }
             """,
         ["MTrandom.as"] = string.Join("\n", Patched.Value["MTrandom.as"]),
+        // ---- 小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220 の intent。plan 2026-12-05-minimap-unique-color） ----
+        // 床の品（DropItem）の代わり: viewSet が読む升 mx・my と、品の印 myItemInfo.rare。
+        ["MiniMapDropProbe.as"] = """
+            package
+            {
+               public class MiniMapDropProbe
+               {
+                  public var mx:int;
+                  public var my:int;
+                  public var myItemInfo:Object;
+
+                  public function MiniMapDropProbe(param1:int, param2:int, param3:Boolean)
+                  {
+                     this.mx = param1;
+                     this.my = param2;
+                     this.myItemInfo = new Object();
+                     this.myItemInfo.rare = param3;
+                  }
+               }
+            }
+            """,
+        // MapIcon の代わり（Effect を継がない）: 当てた宣言（:10-36。:26 が当てた行）と構築の色の表と点の列（:42-48。:45 が当てた行）、
+        // 当てた moveAction・viewSet と MouseOver・MouseOut。Effect の欄は宣言で足す。構築の残り（:50-66）は、PC の升を (param1, param2)、
+        // マウスを (0, 0)、地図を全部が空きの升と床の無い floor_img、画面の絵とアイコンの絵を ImgSpy と印の文字、窓の絵を 160×160、
+        // drops を 500 の空きにしたもの。map_img は mapReset（:228）の絵（markSet は呼ばない: 階段の点は無い）。
+        ["MapIconProbe.as"] = $$"""
+            package
+            {
+               import flash.display.*;
+               import flash.geom.*;
+
+               public class MapIconProbe
+               {
+                  public var myparent:*;
+                  public var img:*;
+                  public var effect_img:*;
+                  public var over_flag:Boolean = false;
+                  public var count:int;
+                  public var rect_x:int = 0;
+                  public var rect_y:int = 0;
+                  public var rect_width:int;
+                  public var rect_height:int;
+                  public var x:int;
+                  public var y:int;
+                  private var drops:Vector.<MiniMapDropProbe>;
+            {{Lines("MapIcon.as", 10, 36)}}
+
+                  public function MapIconProbe(param1:int, param2:int)
+                  {
+            {{Lines("MapIcon.as", 42, 48)}}
+                     this.myparent = new Object();
+                     this.myparent.myPC = new Object();
+                     this.myparent.myPC.mx = param1;
+                     this.myparent.myPC.my = param2;
+                     this.myparent.myPC.mouse_x = 0;
+                     this.myparent.myPC.mouse_y = 0;
+                     this.myparent.myMap = new Object();
+                     this.myparent.myMap.map = new GridProbe(true).rows;
+                     this.myparent.myMap.floor_img = new BitmapData(54,54,false,0);
+                     effect_img = "アイコン";
+                     img = new ImgSpy();
+                     this.window_img = new BitmapData(160,160,true,0);
+                     rect_x = 448;
+                     rect_y = 138;
+                     rect_width = 22;
+                     rect_height = 22;
+                     x = 426;
+                     y = 3;
+                     count = 30;
+                     this.drops = new Vector.<MiniMapDropProbe>(500,true);
+                     this.map_img = new BitmapData(150,150,false,0);
+                  }
+
+                  public function drop(param1:int, param2:int, param3:int, param4:Boolean) : void
+                  {
+                     this.drops[param1] = new MiniMapDropProbe(param2,param3,param4);
+                  }
+
+            {{Function("MapIcon.as", "override public function moveAction(").Replace("override public function", "public function")}}
+
+            {{Function("MapIcon.as", "private function viewSet(")}}
+
+            {{Function("MapIcon.as", "private function MouseOver(")}}
+
+            {{Function("MapIcon.as", "private function MouseOut(")}}
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -2622,5 +2711,79 @@ public sealed class SourceFixTests
                 new[] { ReplayResponse(setup, "mapdata"), ReplayResponse(setup, "emerge"), Path3(setup.Probe, "main", "myPlayScreen", "map_name") });
             Assert.Equal("mapload", GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
         }
+    }
+
+    // ---- 小さい地図のユニークの品の色（intent MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4） ----
+    // 期待値は、原作の行の矩形（:149 の品の点・:152 の PC）と、置き場の原作の色の表（:42 の colors1・:45 の colors4。原作の色をテストへ
+    // 写さない）と、plan の U3 の色から作る。
+
+    // plan U3: ユニークの品の点の赤紫の巡り（明るさの巡りは colors4 と同じ 12 段）。
+    private static readonly double[] RareDotColors =
+        [0x440044, 0x660066, 0x880088, 0xAA00AA, 0xCC00CC, 0xEE00EE, 0xFF00FF, 0xEE00EE, 0xCC00CC, 0xAA00AA, 0x880088, 0x660066];
+
+    // 置き場の原作の MapIcon.as の構築の色の表（name は colors1 か colors4）。
+    private static double[] OriginalMapIconColors(string name)
+    {
+        var line = File.ReadLines(Path.Combine(GenerationTests.Root, "ffdec_export/script/scripts", "MapIcon.as"))
+            .First(text => text.Contains("this." + name + " = Vector.<uint>([", StringComparison.Ordinal));
+        var start = line.IndexOf("([", StringComparison.Ordinal) + 2;
+        return line[start..line.IndexOf("])", start, StringComparison.Ordinal)].Split(',').Select(double.Parse).ToArray();
+    }
+
+    // 1 F 回し（マウスは乗せるなら (430, 10)、乗せないなら (0, 0)）、その F の画面の絵への fillRect を (x, y, 幅, 高さ, 色) の順で返す。
+    private static (double, double, double, double, double)[] MiniMapFrame(object icon, bool over)
+    {
+        Put(Path3(icon, "myparent", "myPC")!, ("mouse_x", over ? 430d : 0d), ("mouse_y", over ? 10d : 0d));
+        AsOps.Set(icon, "img", New("ImgSpy"));
+        AsOps.Call(icon, "moveAction");
+        var calls = Drawn(icon);
+        var fills = new List<(double, double, double, double, double)>();
+        for (int i = 0; i < calls.Length; i += calls[i] is "fill" ? 6 : 7)
+            if (calls[i] is "fill") fills.Add(((double)calls[i + 1]!, (double)calls[i + 2]!, (double)calls[i + 3]!, (double)calls[i + 4]!, (double)calls[i + 5]!));
+        return fills.ToArray();
+    }
+
+    // 乗せた F の fillRect: 品の点（drops の添字の順。:149 の矩形）を色の index 番目で、終わりに PC（(20, 30)。:152）を colors1 で。
+    private static (double, double, double, double, double)[] MiniMapDots(int index, params (int Mx, int My, bool Rare)[] items)
+    {
+        var plain = OriginalMapIconColors("colors4");
+        return items.Select(item => (314d + item.Mx * 3 - 6, 44d + item.My * 3 - 6, 3d, 3d, item.Rare ? RareDotColors[index] : plain[index]))
+            .Append((314d + 20 * 3 - 7, 44d + 30 * 3 - 7, 5d, 5d, OriginalMapIconColors("colors1")[index])).ToArray();
+    }
+
+    [Fact]
+    public void 小さい地図はrareの品の点を赤紫の巡りでほかの品の点を原作の黄の巡りでdropsの添字の順に塗る()
+    {
+        // PC は (20, 30)。床の品は drops の添字 3（rare。(10, 12)）・7（通常。(25, 40)）・12（rare。(51, 2)）・40（通常。(2, 51)）で、
+        // 間の添字は空き。置く順は添字の順と違えておく。
+        var icon = New("MapIconProbe", 20, 30);
+        AsOps.Call(icon, "drop", 40, 2, 51, false);
+        AsOps.Call(icon, "drop", 3, 10, 12, true);
+        AsOps.Call(icon, "drop", 12, 51, 2, true);
+        AsOps.Call(icon, "drop", 7, 25, 40, false);
+        // 1 F 目は乗せない: viewSet（count 30 → 31。:104-108）が点の位置を取り、窓と点は描かない。
+        Assert.Empty(MiniMapFrame(icon, over: false));
+        // 2 F 目に乗せる: color_cnt 2 → 色の 1 番目。
+        var items = new[] { (10, 12, true), (25, 40, false), (51, 2, true), (2, 51, false) };
+        Assert.Equal(MiniMapDots(1, items), MiniMapFrame(icon, over: true));
+        // 14 F 目（3〜13 F も乗せたまま）: color_cnt 14 → 7 番目。
+        for (int frame = 3; frame < 14; frame++) MiniMapFrame(icon, over: true);
+        Assert.Equal(MiniMapDots(7, items), MiniMapFrame(icon, over: true));
+        // 次の viewSet（31 F 目。:214・:220）は点と rare を作り直す: 添字 3 を通常の品、7 を rare の品に替えると、31 F 目（color_cnt 7 → 3 番目）
+        // から色が入れ替わる。
+        AsOps.Call(icon, "drop", 3, 10, 12, false);
+        AsOps.Call(icon, "drop", 7, 25, 40, true);
+        for (int frame = 15; frame < 31; frame++) MiniMapFrame(icon, over: true);
+        Assert.Equal(MiniMapDots(3, (10, 12, false), (25, 40, true), (51, 2, true), (2, 51, false)), MiniMapFrame(icon, over: true));
+    }
+
+    [Fact]
+    public void 小さい地図はrareの品が無ければ品の点を全部原作の黄の巡りで塗る()
+    {
+        var icon = New("MapIconProbe", 20, 30);
+        AsOps.Call(icon, "drop", 499, 51, 51, false);
+        AsOps.Call(icon, "drop", 0, 2, 2, false);
+        Assert.Empty(MiniMapFrame(icon, over: false));
+        Assert.Equal(MiniMapDots(1, (2, 2, false), (51, 51, false)), MiniMapFrame(icon, over: true));
     }
 }
