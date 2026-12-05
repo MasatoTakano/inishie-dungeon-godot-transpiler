@@ -20,9 +20,9 @@ namespace As3Transpiler.Tests;
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
 // 乗せた F の品の点の fillRect の矩形・順・色を、原作の行と置き場の色の表と plan U3 の色と比べる）と、原作のリプレイの段の字（RePlay.as:17・
-// :68・:147・:240 と Main.as:458 の再生中。plan 2026-12-05-original-replay §1.4。記録したログの形と、再生の段・原作の字との当たり）を
-// ここで確かめる。BGM の意図差分（Sounds.as）は
-// SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
+// :68・:147・:240 と Main.as:458 の再生中。plan 2026-12-05-original-replay §1.4。記録したログの形と、再生の段・原作の字との当たり）と、
+// milkyway の種と時刻（AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5。要求ごとの mso と応答）をここで確かめる。
+// BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
@@ -2885,6 +2885,28 @@ public sealed class SourceFixTests
                 new[] { ReplayResponse(setup, "mapdata"), ReplayResponse(setup, "emerge"), Path3(setup.Probe, "main", "myPlayScreen", "map_name") });
             Assert.Equal("mapload", GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
         }
+    }
+
+    // ---- milkyway の種と時刻（intent AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5） ----
+
+    [Fact]
+    public void milkywayは保存のpartyの種と時刻を保ち保存の無いまま同じ階の2回目の死亡も受ける()
+    {
+        // 意図差分（2026-12-05 ユーザー決定「種と時刻を保つ」）: 原作の milkyway は保存の party を要求の partydata（先頭 4 欄: PlayScreen.getPartyStr
+        // :5800）のまま書き（:1009）、datasave・gamestart が書いた種と時刻の欄 4・5 を消すので、保存の無いまま来る次の milkyway の :937-938 の
+        // pTIME.substr が TypeError #1010 になる。当てた行は欄 4・5 を今の保存の値（:936-937 の pSEED・pTIME）のまま残す。応答の partyData は原作のまま。
+        var setup = Replay();
+        var data = Path3(setup.Probe, "main", "mso", "data");
+        // 仲間（cID1）の死（gameover 0）。
+        MilkyWay(setup, "cID1", 0d, "", 1500d);
+        Assert.Equal(("1,2,8,9,555,0000054321<>cID0,,0", "1,2,8,9<>cID0,,0", "savelog"),
+            (AsOps.Get(data, "party"), ReplayResponse(setup, "partyData"), ReplayResponse(setup, "mode")));
+        var index = AsOps.ToNumber(AsOps.Get(data, "dropRandIndex"));
+        // 保存の無いまま同じ階で PC（cID0）の死（gameover 1。街 0,0 へ）: 同じ種と時刻で、dropRandIndex の続きから 1 回引いて 4 つ飛ばす（:943-989）。
+        MilkyWay(setup, "cID0", 1d, "", 1600d);
+        Assert.Equal(("0,0,8,9,555,0000054321<>cID0,,0", "0,0,8,9<>cID0,,0", "deadsave"),
+            (AsOps.Get(data, "party"), ReplayResponse(setup, "partyData"), ReplayResponse(setup, "mode")));
+        Assert.Equal(index + 5, AsOps.ToNumber(AsOps.Get(data, "dropRandIndex")));
     }
 
     // ---- 小さい地図のユニークの品の色（intent MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4） ----

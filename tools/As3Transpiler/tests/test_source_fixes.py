@@ -4,10 +4,10 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 59 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 60 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
-  4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件）を持つこと。
-  当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
+  milkyway の種と時刻）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと59件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと60件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -224,7 +224,8 @@ class SourceFixTests(unittest.TestCase):
                           ("AccessClass.as", 1214, 1214), ("AccessClass.as", 1216, 1216), ("AccessClass.as", 1405, 1405),
                           ("MapIcon.as", 26, 26), ("MapIcon.as", 45, 45), ("MapIcon.as", 149, 149), ("MapIcon.as", 214, 214),
                           ("MapIcon.as", 220, 220),
-                          ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240)],
+                          ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
+                          ("AccessClass.as", 1009, 1009)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -270,6 +271,11 @@ class SourceFixTests(unittest.TestCase):
         self.assertTrue(line("AccessClass.as", 777).startswith("               var zaeegaRand:MTrandom = new MTrandom(int(seedAC));"))
         self.assertIn("this.main.myPlayScreen.myItemOption.optionSet(zaeegaNo,zaeegaRand.nextInt(2) + 4,zaeegaRand)", line("AccessClass.as", 777))
         self.assertEqual("               this.loader.data.zcnt = this.main.myPlayScreen.town_data.zaeega_cnt + 1;", line("AccessClass.as", 778).rstrip("\r"))
+        # milkyway の種と時刻の意図差分（同 plan §6 の Task 5）: 保存の party の欄 4・5 を今の保存の値（:936-937 の pSEED・pTIME）のまま残す。
+        original = (ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")[1008].rstrip("\r")
+        milky = next(f for f in fixes if f.source == "AccessClass.as" and f.line == 1009)
+        self.assertEqual(original[:len(original) - len(original.lstrip())] + milky.after[0], line("AccessClass.as", 1009).rstrip("\r"))
+        self.assertIn("partydata0[4] = pSEED; partydata0[5] = pTIME;", milky.after[0])
         # リプレイのログの意図差分（plan 2026-12-05-original-replay §1.2 の 1〜6）: 原作の文は行の終わり（:393 は頭）に残し、置き場は InishieReplayLog。
         # 起動（:378）とログを置くとき（:393）は Main.log_id を書く。
         for number in (378, 393, 1089, 1182, 1440):

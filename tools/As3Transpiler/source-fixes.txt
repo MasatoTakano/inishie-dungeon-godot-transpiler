@@ -503,3 +503,12 @@ intent RePlay.as:240
 根拠: ユーザーの決定（plan 2026-12-05-original-replay の R6・§1.4）: rePlaying は字の繰り返しの中で、字が w〜z なら Main.view_level をその段にする（rePlaying は PlayScreen.as:1325 で、段を読む :1327-1328 の意図差分ほかより前。行の数は変えない）
 - _loc5_ = int(_loc4_);
 + if(this.level_word.indexOf(_loc4_,0) >= 0) { this.myparent.Main.view_level = this.level_word.indexOf(_loc4_,0); } _loc5_ = int(_loc4_);
+
+# milkyway の種と時刻の意図差分（plan docs/superpowers/plans/2026-12-03-as3-transpiler-play-b110.md §6 の Task 5）。原作の疑似サーバ（オフライン版）の
+# milkyway の枝（AccessClass.as:934-1070）は、保存の party を要求の partydata（先頭 4 欄: PlayScreen.getPartyStr :5800）のまま書き（:1009）、
+# datasave・gamestart が書いた種と時刻の欄 4・5（:689-691・:437）を消す。保存を挟まず次の milkyway が来ると（同じ階で仲間・NPC と PC が続けて
+# 倒れる）、:937-938 の pTIME.substr が TypeError #1010 になり、応答が返らず止まる（原作のオフライン版でも同じ）。
+intent AccessClass.as:1009
+根拠: ユーザーの決定（2026-12-05「種と時刻を保つ」）: 保存の party の先頭の欄 4・5 を今の保存の値（:936-937 の pSEED・pTIME）のまま残す（次の milkyway も同じ階の種と dropRandIndex の続きで引く。応答の partyData は原作のまま。行の数は変えない）
+- this.main.mso.data.party = this.loader.data.partydata;
++ partydata0 = this.loader.data.partydata.split("<>")[0].split(","); partydata0[4] = pSEED; partydata0[5] = pTIME; this.main.mso.data.party = partydata0.join(",") + "<>" + this.loader.data.partydata.split("<>")[1];
