@@ -64,7 +64,13 @@ flowchart TB
 
 - 原作の AS3 は、FFDec で `inishie.swf` から書き出します。画像・効果音・BGM は、抽出ツール（`extract`）が `inishie.swf` と OST.zip から取り出します（「[素材の扱い](#素材の扱い)」）。
 - Host・生成コード・Runtime は Godot に依存しないので、GodotHost を使わずにヘッドレスで動かすこともできます（検証用。`tools/As3Transpiler/README.md` の「[Host のヘッドレスの実行](tools/As3Transpiler/README.md#host-のヘッドレスの実行hostrun)」）。
-- 各部品の詳しい構成は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) にあります。
+
+生成コードは手で修正しない構成です。原作のバグの修正や機能の追加は次の 2 か所で行うので、原作の AS3 から生成し直しても修正は失われません。
+
+- **変換前の AS3 に当てる差分**（[`tools/As3Transpiler/source-fixes.txt`](tools/As3Transpiler/source-fixes.txt)。詳しくは `tools/As3Transpiler/README.md` の「[入力の差分の一覧](tools/As3Transpiler/README.md#入力の差分の一覧source-fixestxt)」）: ゲームの中身に関わる修正です。例えば、うしの姿で話しかけると会話データがなくエラーになる原作の不具合の修正や、ミニマップでユニークアイテムを色分けする機能の追加です。
+- **Host・GodotHost の処理**: ゲームの外側の機能です。例えば、ウィンドウの拡大・全画面表示や、フレームの間を補って滑らかに見せる表示です。
+
+各部品の詳しい構成は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) にあります。
 
 ## 開発
 
