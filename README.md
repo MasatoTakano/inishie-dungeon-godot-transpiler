@@ -4,7 +4,7 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 
 配布物には、原作の画像・効果音と BGM は入っていない。遊ぶには、原作の SWF（`inishie.swf`）を自分で用意する。BGM を鳴らすときは、`Inishie-Dungeon OST.zip` も自分で用意する（無くても遊べる）。
 
-このリポジトリの作者が書いた物のライセンスは PolyForm Noncommercial License 1.0.0（非商用に限る。「ライセンス」）。
+このリポジトリの作者が書いた物のライセンスは PolyForm Noncommercial License 1.0.0（非商用に限る。「[ライセンス](#ライセンス)」）。
 
 ## 遊ぶ
 
@@ -43,7 +43,7 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 | FFDec（JPEXS Free Flash Decompiler） | 21.0.5 | 生成: 原作の AS3 の書き出し |
 | .NET SDK | 10.0.100 以上 | 全部のプロジェクト（対象は net10.0。ルートの `global.json` が SDK 10 を選ぶ） |
 | Godot .NET 版 | 4.7.2-stable mono | GodotHost。`godot` の名前で呼べるようにする |
-| rcodesign（apple-codesign） | 0.29.0 | 配布の zip を作るときだけ（「配布の zip を作る」） |
+| rcodesign（apple-codesign） | 0.29.0 | 配布の zip を作るときだけ（「[配布の zip を作る](#配布の-zip-を作る)」） |
 
 - テストと Godot は、SDK 10 に含まれる 10.x のランタイムで動く。
 - `godot` の名前で呼ぶには、例えば console 版の exe を呼ぶ `godot.cmd` を PATH に置く（`run.cmd` も `godot` を呼ぶ）。
@@ -76,7 +76,7 @@ dotnet build tools/As3Transpiler/GodotHost/As3Transpiler.GodotHost.csproj
 godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 --save-dir=%TEMP%\as3t-check
 ```
 
-ログに `[画面] F13 Main[TitleScreen]` と `[終了] … 捕まえられなかった AS3 の Error 0 件・止まり なし` が出れば、起動できている。後は `run.cmd` で窓で起動して遊べる（「開発で遊ぶ」）。
+ログに `[画面] F13 Main[TitleScreen]` と `[終了] … 捕まえられなかった AS3 の Error 0 件・止まり なし` が出れば、起動できている。後は `run.cmd` で窓で起動して遊べる（「[開発で遊ぶ](#開発で遊ぶ)」）。
 
 ### 開発で遊ぶ
 
@@ -87,7 +87,7 @@ godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 
 | `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`）を残す |
 | `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動したときのフォルダの `movie-<日時>.avi`。30 fps・実時間）を足す |
 
-遊びの記録の再生は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「Host のヘッドレスの実行」。
+遊びの記録の再生は `tools/As3Transpiler/README.md` の「[Host のヘッドレスの実行](tools/As3Transpiler/README.md#host-のヘッドレスの実行hostrun)」。
 
 ### 配布の zip を作る
 
@@ -99,7 +99,7 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 
 要る物（無ければ道具が案内して止まる）:
 
-- 「道具を入れる」の全部と、「素材を置く」の素材（生成に使う）。
+- 「[道具を入れる](#1-道具を入れる)」の全部と、「[素材を置く](#2-素材を置く)」の素材（生成に使う）。
 - **rcodesign:** GitHub の indygreg/apple-platform-rs のリリースの `apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip` を展開して置き（例 `C:\tools\rcodesign\rcodesign.exe`）、`--rcodesign` で指定する（PATH に置けば要らない）。macOS の `.app` の署名し直しに使う（Godot 4.7.2 の署名の不具合の回避。Godot が直るまで）。
 - **Godot 4.7.2 .NET 版の export テンプレート:** `%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。
 - macOS の `extract` の ad-hoc の署名は、.NET SDK 10 が Windows で付ける。
@@ -113,7 +113,7 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 4. `data/*.xml`・`README.txt`・`LICENSE`・`licenses/` を足して zip にする（Linux・macOS の実行ファイルは Unix の権限 755）。
 5. 中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書き、原作の素材が無いことを確かめる。
 
-作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「配布の zip」。
+作りは `tools/As3Transpiler/README.md` の「[配布の zip](tools/As3Transpiler/README.md#配布の-zipreleasepy)」。
 
 ### worktree での作業
 
@@ -149,30 +149,30 @@ del inishie.swf
 | `inishie.swf` | 原作の SWF | 入れない | 入れない | 利用者が自分の持つ物を置く |
 | `assets/` | 原作の SWF の中の画像 66 枚と SE 176 個 | 入れない | 入れない | 抽出の道具（`extract`。Windows は `extract.exe`）が `inishie.swf` から書く |
 | `bgm/` | `Inishie-Dungeon OST.zip` の mp3 31 曲 | 入れない | 入れない | 利用者が別に手に入れた OST.zip を置き、抽出の道具が書く。無くても動く |
-| `ffdec_export/script/scripts/` | 原作の AS3 | 入れない | 入れない | 開発で生成物を作るときだけ、FFDec で書き出す（「素材を置く」） |
+| `ffdec_export/script/scripts/` | 原作の AS3 | 入れない | 入れない | 開発で生成物を作るときだけ、FFDec で書き出す（「[素材を置く](#2-素材を置く)」） |
 | 生成物（ゲームのロジック） | 原作の AS3 を機械変換した C#（`*.g.cs`）と、その DLL | 入れない | 入れる（DLL） | 開発の側で作ってビルドする |
 | `data/*.xml` | ゲームのデータ 19 個 | 入れる | 入れる | 置かなくてよい |
 
 - **`data/*.xml`:** 原作者の著作物でなく、有志の Wiki のデータを元にした物。
-- **抽出の道具:** `inishie.swf` の SHA256 が開発に使った物と違えば、何も書かずに止まる。配る DLL はその SWF の AS3 から作った物なので、別の版の画像・音と組み合わせない。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「抽出の道具」。
+- **抽出の道具:** `inishie.swf` の SHA256 が開発に使った物と違えば、何も書かずに止まる。配る DLL はその SWF の AS3 から作った物なので、別の版の画像・音と組み合わせない。作りは `tools/As3Transpiler/README.md` の「[抽出の道具](tools/As3Transpiler/README.md#抽出の道具extract)」。
 
 ## 構成と文書
 
 | 場所 | 中身 |
 |---|---|
 | `tools/As3Transpiler/` | 生成器・Runtime・Host（純粋 .NET）・GodotHost（Godot）・抽出の道具・配布の zip の道具・Probe・テスト。構成とコマンドは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) |
-| `data/` | ゲームのデータ（`inishie*.xml` の 19 個。「素材の扱い」） |
+| `data/` | ゲームのデータ（`inishie*.xml` の 19 個。「[素材の扱い](#素材の扱い)」） |
 | `docs/superpowers/` | 計画・設計。状態は [`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md) |
 | `docs/coverage/` | 生成の進捗表 [`docs/coverage/As3Transpiler.md`](docs/coverage/As3Transpiler.md) |
-| `run.cmd`・`run-movie.cmd` | 開発で遊ぶときの起動のバッチ（「開発で遊ぶ」） |
-| `LICENSE` | このリポジトリのライセンス（「ライセンス」） |
+| `run.cmd`・`run-movie.cmd` | 開発で遊ぶときの起動のバッチ（「[開発で遊ぶ](#開発で遊ぶ)」） |
+| `LICENSE` | このリポジトリのライセンス（「[ライセンス](#ライセンス)」） |
 | `AGENTS.md` | 作業の規則 |
 | `global.json` | .NET SDK 10 を選ぶ |
 
 ## ライセンス
 
 - このリポジトリの作者が書いた物のライセンスは [PolyForm Noncommercial License 1.0.0](LICENSE)（Required Notice: Copyright (c) 2026 Masato Takano）。非商用の目的に限って、使う・変える・配ることができる（収益を得る目的には使えない）。オープンソースのライセンスではない。
-- 及ぶのは、このリポジトリの作者が書いた物だけ。原作に由来する物（原作の AS3 から作った生成物〔`tools/As3Transpiler/Generated/MTrandom.g.cs`、開発の PC で作る `*.g.cs`、配布の zip の生成物の DLL〕、`tools/As3Transpiler/source-fixes.txt` と文書の原作の文の引用ほか）の権利は、原作者のまま（「素材の扱い」）。
+- 及ぶのは、このリポジトリの作者が書いた物だけ。原作に由来する物（原作の AS3 から作った生成物〔`tools/As3Transpiler/Generated/MTrandom.g.cs`、開発の PC で作る `*.g.cs`、配布の zip の生成物の DLL〕、`tools/As3Transpiler/source-fixes.txt` と文書の原作の文の引用ほか）の権利は、原作者のまま（「[素材の扱い](#素材の扱い)」）。
 - 原作『イニシエダンジョン』の作者には、別の許可で商用の利用も許す。
 - Ruffle から写した表（`tools/As3Transpiler/Runtime/BitmapData.cs` の `FlashPremulFactor`）は MIT のまま。表記は [`tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt`](tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt)（配布の zip では `licenses/Ruffle-LICENSE.txt`）。
 - プルリクエストは受け付けない。
