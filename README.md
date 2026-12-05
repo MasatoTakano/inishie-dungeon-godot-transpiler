@@ -34,7 +34,7 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 ```mermaid
 flowchart TB
   AS3["原作の AS3"]
-  TP["トランスコンパイラ<br>（C# へ機械変換）"]
+  TP["トランス<br>コンパイラ<br>（C# へ変換）"]
   GODOT["Godot"]
   GH["GodotHost"]
   HOST["Host"]
