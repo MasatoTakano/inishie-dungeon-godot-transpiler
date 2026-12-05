@@ -4,10 +4,10 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 65 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 71 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
-  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと65件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと71件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -228,7 +228,9 @@ class SourceFixTests(unittest.TestCase):
                           ("AccessClass.as", 1009, 1009),
                           ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071),
                           ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344),
-                          ("TitleScreen.as", 2740, 2740)],
+                          ("TitleScreen.as", 2740, 2740),
+                          ("AccessClass.as", 1706, 1706), ("AccessClass.as", 1158, 1164), ("AccessClass.as", 1168, 1168),
+                          ("AccessClass.as", 1174, 1175), ("AccessClass.as", 796, 796), ("GiftLog.as", 66, 66)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -323,6 +325,41 @@ class SourceFixTests(unittest.TestCase):
         self.assertEqual(original[:len(original) - len(original.lstrip())] + code.after[0], line("TitleScreen.as", 2740).rstrip("\r"))
         self.assertIn("codeWindow.closeSet()", code.after[0])
         self.assertIn("plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7", code.basis)
+        # ひみつのコードと贈り物の意図差分（plan 2026-12-05-server-release-wide-fixes §1.1）: setCode の宣言の行の頭に贈り物を読む関数 giftKeep を
+        # 足し（30 日たった物を除き、除いた物があれば書き戻す）、codesend・giftcount・giftload がそれで読む。codesend の違うコードは窓へ直接出して
+        # 名前の無いモードの accessEnd で片付け、正しいコードは品の名前を返して時刻の欄を足す。受け取りは時刻の欄も外す。窓の行の残りの日数は今の
+        # 秒の時刻から数える。原作の文は、残す行ではそのまま（字下げ + 一覧の + の行）。
+        access = (ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")
+        gift = {(f.source, f.line): f for f in fixes if "plan 2026-12-05-server-release-wide-fixes" in f.basis}
+        self.assertEqual({("AccessClass.as", 1706), ("AccessClass.as", 1158), ("AccessClass.as", 1168), ("AccessClass.as", 1174),
+                          ("AccessClass.as", 796), ("GiftLog.as", 66)}, set(gift))
+        for (name, number), fix in gift.items():
+            source = (ORIGINALS / name).read_text(encoding="utf-8").split("\n")
+            for offset, after in enumerate(fix.after):
+                original = source[number - 1 + offset].rstrip("\r")
+                self.assertEqual(original[:len(original) - len(original.lstrip())] + after, line(name, number + offset).rstrip("\r"))
+        now = "int(new Date().getTime() / 1000)"
+        keep = gift[("AccessClass.as", 1706)].after[0]
+        self.assertTrue(keep.startswith("private function giftKeep() : Array { "))
+        self.assertTrue(keep.endswith(" " + access[1705].strip()))
+        self.assertIn(access[1157].strip().split(" = ", 1)[1].rstrip(";"), keep)
+        self.assertIn(f"var giftNow:int = {now};", keep)
+        self.assertIn('giftNow - giftAll[giftIndex].split("/")[4] < 30 * 86400', keep)
+        self.assertIn("this.main.mso.flush();", keep)
+        send = gift[("AccessClass.as", 1158)].after
+        self.assertTrue(send[0].startswith('if(coderesult[0].length == 0) { this.main.myTitleScreen.codeWindow.sendEnd(1,""); '
+                                           'this.main.myTitleScreen.loading_flag = false; this.main.accessEnd("",this.loader.data); } else { '))
+        self.assertTrue(send[0].endswith("giftlist = this.giftKeep();"))
+        self.assertEqual(f'giftlist = giftlist.concat(coderesult[0][0] + "/" + {now});', send[1])
+        self.assertEqual("this.loader.data.mes = coderesult[1];", send[3])
+        self.assertEqual((access[1159].strip(), access[1161].strip(), access[1162].strip(), access[1163].strip() + " }"),
+                         (send[2], send[4], send[5], send[6]))
+        self.assertEqual(("giftlist = this.giftKeep();",), gift[("AccessClass.as", 1168)].after)
+        self.assertEqual(('giftlist = this.giftKeep(); this.loader.data.gift = giftlist.join("<>");', "this.loader.data.giftcount = giftlist.length;"),
+                         gift[("AccessClass.as", 1174)].after)
+        self.assertEqual(("gift.removeAt(4); " + access[795].strip(),), gift[("AccessClass.as", 796)].after)
+        log = (ORIGINALS / "GiftLog.as").read_text(encoding="utf-8").split("\n")[65].strip()
+        self.assertEqual((log.replace("param1.Main.server_time", now),), gift[("GiftLog.as", 66)].after)
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):
@@ -354,7 +391,7 @@ class SourceFixTests(unittest.TestCase):
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
         mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as",
-                                                                             "GraveWindow.as", "MesDialog.as", "TitleScreen.as")]
+                                                                             "GraveWindow.as", "MesDialog.as", "TitleScreen.as", "GiftLog.as")]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")

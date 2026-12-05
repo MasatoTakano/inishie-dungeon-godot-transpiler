@@ -554,3 +554,58 @@ intent TitleScreen.as:2740
 根拠: ユーザーの決定（2026-12-05「案のとおり直す」。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7）: RemoveTitle の画面の写しの前に、コードの窓が残っていれば closeSet を呼んで欄を外し、窓を null にする（ぼうけんしゃ の ログの窓を開くときの片付け :1291-1295 と同じ形。原作との違いは、遊びの画面の最初の絵に残った欄の文字が写らないことだけ。BitmapData へ文字を描く実装はしない。行の数は変えない）
 - this.Main.temp_img.draw(this);
 + if(this.codeWindow != null) { this.codeWindow.closeSet(); this.codeWindow = null; } this.Main.temp_img.draw(this);
+
+# ひみつのコードと贈り物の意図差分（plan docs/superpowers/plans/2026-12-05-server-release-wide-fixes.md の D1・D2・E1・E2・§1.1。Task 1）。原作の
+# 疑似サーバ（オフライン版）の codesend（AccessClass.as:1155-1164）は、正しいコードも違うコード（setCode が空の列を返す: :1736）も成功の応答にし、
+# mes をコードと品の名前を並べた確かめの文にする。贈り物の文字列（setCode :1706-1737。品番/ID//品の名前）に、窓の行（GiftLog.as:63-66）が読む
+# 5 つ目の欄（受け取った秒の時刻）が無く、日時と残りの日数が NaN と 0 になる。残りの日数（:66）は疑似サーバの固定の Main.server_time（起動の
+# 応答の time。data/inishieFirst.xml の 86400）から数える。オンライン版は贈り物を 30 日で消していた（サーバの動きは推測。D2）。
+# 違うコードのオンライン版の誤りの応答（Main.accessError の codesend の "code" の枝 Main.as:1605-1612・:1619）がするのは、コードの窓の sendEnd(1,"")
+# と loading_flag を下ろすことだけ（giftIcon に触れない）。疑似サーバはこの 2 つを直接して、名前の無いモードの accessEnd で片付ける（accessError の
+# 最後の accessRemove の loadStop は、読み込んでいない this.loader の close で止まる。アカウントの意図差分 :1184 と同じ）。応答の時、窓は null でない
+# （送信からタイトルは accessFrame だけを回す: TitleScreen.as:758-767）。30 日の境目: ちょうど 30 × 86400 秒たった物は除く（窓の残りの日数
+# int(30 − 経過 ÷ 86400) は、残す物では実数で 0 より大きく、出る数は 0〜30。int は 0 の方へ切るので最後の 1 日は 0）。今の秒の時刻は
+# int(new Date().getTime() / 1000)（Runtime の Date は Host の時計の口）。
+intent AccessClass.as:1706
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D1・D2・E1・E2。§1.1 の 3）: 贈り物を読む関数 giftKeep を setCode の宣言の行の頭に足す（行の数は変えない）。原作の読み方（:1158・:1168 の式）で列にし、今の秒の時刻 − 5 つ目の欄 < 30 × 86400 の物だけを残し、除いた物があれば mso.data.gift へ書き戻して flush し、残した列を返す
+- private function setCode(code:String, xml:XML) : Array
++ private function giftKeep() : Array { var giftAll:Array = this.main.mso.data.gift == undefined || this.main.mso.data.gift == "" ? [] : this.main.mso.data.gift.split("<>"); var giftNow:int = int(new Date().getTime() / 1000); var giftKept:Array = []; var giftIndex:int = 0; while(giftIndex < giftAll.length) { if(giftNow - giftAll[giftIndex].split("/")[4] < 30 * 86400) { giftKept.push(giftAll[giftIndex]); } giftIndex++; } if(giftKept.length != giftAll.length) { this.main.mso.data.gift = giftKept.join("<>"); this.main.mso.flush(); } return giftKept; } private function setCode(code:String, xml:XML) : Array
+
+intent AccessClass.as:1158
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D1・D2・E1・E2。§1.1 の 1〜3）: 違うコード（setCode の列が空）は、贈り物を読まず保存を変えず（flush しない）、コードの窓の sendEnd(1,"")・loading_flag = false・名前の無いモードの accessEnd にする（Main.as:1605-1612・:1619 と同じ窓）。正しいコードは giftKeep の列（30 日たった物を除く）に、5 つ目の欄に今の秒の時刻を足した贈り物を足し、応答の mes を品の名前だけにする（窓は Main.as:1231-1241 の sendEnd(0,mes)）。数・書き出し・応答は原作の行のまま
+- giftlist = this.main.mso.data.gift == undefined || this.main.mso.data.gift == "" ? [] : this.main.mso.data.gift.split("<>");
+- giftlist = giftlist.concat(coderesult[0]);
+- this.loader.data.giftcount = giftlist.length;
+- this.loader.data.mes = "? codesend : " + this.loader.data.mycode + ", " + coderesult[1];
+- this.main.mso.data.gift = giftlist.join("<>");
+- this.main.mso.flush();
+- this.main.accessEnd(this.loader.data.mode,this.loader.data);
++ if(coderesult[0].length == 0) { this.main.myTitleScreen.codeWindow.sendEnd(1,""); this.main.myTitleScreen.loading_flag = false; this.main.accessEnd("",this.loader.data); } else { giftlist = this.giftKeep();
++ giftlist = giftlist.concat(coderesult[0][0] + "/" + int(new Date().getTime() / 1000));
++ this.loader.data.giftcount = giftlist.length;
++ this.loader.data.mes = coderesult[1];
++ this.main.mso.data.gift = giftlist.join("<>");
++ this.main.mso.flush();
++ this.main.accessEnd(this.loader.data.mode,this.loader.data); }
+
+intent AccessClass.as:1168
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D2。§1.1 の 3）: giftcount（タイトルの贈り物のアイコンの数: Main.as:1030-1037）は giftKeep の列（30 日たった物を除いて書き戻した後）の数
+- giftlist = this.main.mso.data.gift == undefined || this.main.mso.data.gift == "" ? [] : this.main.mso.data.gift.split("<>");
++ giftlist = this.giftKeep();
+
+intent AccessClass.as:1174
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D2。§1.1 の 3）: giftload（贈り物の窓の一覧と数: Main.as:997-1007）は giftKeep の列（30 日たった物を除いて書き戻した後）を "<>" で繋いだ文字列と、その数
+- this.loader.data.gift = this.main.mso.data.gift;
+- this.loader.data.giftcount = this.main.mso.data.gift == "" ? 0 : this.main.mso.data.gift.split("<>").length;
++ giftlist = this.giftKeep(); this.loader.data.gift = giftlist.join("<>");
++ this.loader.data.giftcount = giftlist.length;
+
+intent AccessClass.as:796
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D2。§1.1 の 5）: 受け取り（eventsave の giftget :780-834）で倉庫へ入れる品の文字列は、贈り物の文字列から名前の欄と、足した 5 つ目の時刻の欄を外して作る（外さないと品の欄が 7 つになり、欄 4〔置き場〕が 0 になって倉庫に入らない: PlayData.as:238-256）。時刻の欄を先に外す
+- gift.removeAt(3);
++ gift.removeAt(4); gift.removeAt(3);
+
+intent GiftLog.as:66
+根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の E2。§1.1 の 4）: 贈り物の窓の行の残りの日数は、疑似サーバの固定の Main.server_time でなく今の秒の時刻から数える（行の数は変えない。server_time のほかの読み手は変えない）
+- var _loc9_:int = 30 - (param1.Main.server_time - _loc7_[4]) / 86400;
++ var _loc9_:int = 30 - (int(new Date().getTime() / 1000) - _loc7_[4]) / 86400;

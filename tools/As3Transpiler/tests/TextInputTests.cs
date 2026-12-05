@@ -625,10 +625,10 @@ public sealed class TextInputTests
         Assert.Contains("[止] F2 Runtime の未実装（AsNotImplementedException）: Runtime の未実装: border のある TextField の合成", log);
     }
 
-    // ---- Date（date.rs:201-249 init・:280-297 set_time・:377-395 ほかの読み）
+    // ---- Date（date.rs:201-249 init・get_time・:280-297 set_time・:377-395 ほかの読み）
 
     [Fact]
-    public void newDateは今の時刻の口の値で地方時の読みは時間帯の口の時差でsetTimeのNaNの後の読みはNaNで有限のsetTimeは部分の印()
+    public void newDateは今の時刻の口の値で地方時の読みは時間帯の口の時差でsetTimeは整数のミリ秒にしNaNの後の読みはNaN()
     {
         // 2027-01-02 18:07:00.123 UTC。地方時の読み（getFullYear・getMonth〔0 から〕・getDate・getHours・getMinutes）は時間帯の口の時差で決まる:
         // +9:00 は 2027-01-03 03:07、−5:00 は 2027-01-02 13:07。
@@ -644,9 +644,16 @@ public sealed class TextInputTests
         // 時間帯の口が無い環境の有効な時刻の読みと、年 1〜9999 の外の時刻の読みは未実装で止まる。
         Assert.Throws<AsNotImplementedException>(() => new As3Transpiler.Runtime.Date(new FlashEnvironment { Clock = () => now }).getMonth());
         Assert.Throws<AsNotImplementedException>(() => new As3Transpiler.Runtime.Date(new FlashEnvironment { Clock = () => 8.64e15, TimeZone = Zone(9) }).getMonth());
-        Assert.Throws<AsNotImplementedException>(() => date.setTime(1000));
-        Assert.True(double.IsNaN(date.setTime(double.NaN)));   // GiftLog.as:65（贈り物の 5 番目の欄は無い）
-        Assert.True(new[] { date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getFullYear(), date.__as3_time }.All(double.IsNaN));
+        // getTime は時刻の値（ミリ秒）。setTime は有限の値を 0 の方へ切った整数のミリ秒にして返す（GiftLog.as:65 の受け取った時刻 × 1000。
+        // date.rs の set_time は new_time as i64）。年 1〜9999 の外の有限の値は部分の印。
+        Assert.Equal(now, date.getTime());
+        Assert.Equal(1798913250000d, date.setTime(1798913250000.9));
+        Assert.Equal((1798913250000d, 1798913250000d), (date.getTime(), date.__as3_time));
+        Assert.Equal(new[] { 2027d, 0d, 3d, 3d, 7d }, Local(date));
+        Assert.Equal(-1000d, date.setTime(-1000.9));
+        Assert.Throws<AsNotImplementedException>(() => date.setTime(8.64e15));
+        Assert.True(double.IsNaN(date.setTime(double.NaN)));
+        Assert.True(new[] { date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getFullYear(), date.getTime(), date.__as3_time }.All(double.IsNaN));
         Assert.True(double.IsNaN(new As3Transpiler.Runtime.Date(environment).setTime(double.PositiveInfinity)));
         Assert.Throws<AsNotImplementedException>(() => new As3Transpiler.Runtime.Date(new FlashEnvironment()));
     }

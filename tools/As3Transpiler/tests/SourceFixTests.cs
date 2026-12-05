@@ -25,7 +25,9 @@ namespace As3Transpiler.Tests;
 // :393・:1000・:1071・:1089。plan 2026-12-05-grave-text §1.2・§1.3。死亡の要求ごとの文・番号・graveload と graveload2 の応答。敵・NPC・階の
 // 名前と死因の語は、置き場の原作の表のクラスの生成物と data/inishieFirst.xml から読む）と、Twitter のボタンを出さないこと（GraveWindow.as:230・
 // MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2。ボタンは置き場の原作のクラスの生成物）と、タイトルを外す前のコードの窓の片付け
-// （TitleScreen.as:2740。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7。窓の closeSet は置き場の原作の関数）をここで確かめる。
+// （TitleScreen.as:2740。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7。窓の closeSet は置き場の原作の関数）と、ひみつのコードと贈り物
+// （AccessClass.as:796・:1158-1164・:1168・:1174-1175・:1706 と GiftLog.as:66。plan 2026-12-05-server-release-wide-fixes §1.1。要求ごとの mso・応答・
+// コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -34,7 +36,7 @@ public sealed class SourceFixTests
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
           "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
-          "TitleScreen.as", "CodeWindow.as" };
+          "TitleScreen.as", "CodeWindow.as", "GiftLog.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1473,7 +1475,7 @@ public sealed class SourceFixTests
 
             {{Function("AccessClass.as", "private function emergeConv")}}
 
-            {{Function("AccessClass.as", "private function setCode")}}
+            {{Lines("AccessClass.as", 1706, 1737)}}
                }
             }
             """,
@@ -1789,6 +1791,50 @@ public sealed class SourceFixTests
                      this.count++;
                      this.target = param1;
                      this.held = param1.myTexts[5].parent == param1;
+                  }
+               }
+            }
+            """,
+        // ---- ひみつのコードと贈り物（intent AccessClass.as:796・:1158-1164・:1168・:1174-1175・:1706 と GiftLog.as:66） ----
+        // 疑似サーバは ReplayLogProbe（当てた newloaderCompleteFunc と setCode の行）。コードの窓の代わりは sendEnd の引数を残す。
+        ["GiftCodeWindowSpy.as"] = """
+            package
+            {
+               public class GiftCodeWindowSpy
+               {
+                  public var ends:Array;
+
+                  public function GiftCodeWindowSpy()
+                  {
+                     this.ends = [];
+                  }
+
+                  public function sendEnd(param1:int, param2:String) : *
+                  {
+                     this.ends.push([param1,param2]);
+                  }
+               }
+            }
+            """,
+        // GiftLog の構築のうち、贈り物の文字列から日時の語と残りの日数を作る行（当てた :63-80）。param1 は窓の親の代わりで、Main.server_time は
+        // 疑似サーバの起動の応答の固定の値（data/inishieFirst.xml の time）。
+        ["GiftLogProbe.as"] = $$"""
+            package
+            {
+               public class GiftLogProbe
+               {
+                  public var Main:Object;
+
+                  public function GiftLogProbe()
+                  {
+                     this.Main = new Object();
+                     this.Main.server_time = 86400;
+                  }
+
+                  public function row(param1:*, param3:String) : Array
+                  {
+            {{Lines("GiftLog.as", 63, 80)}}
+                     return [_loc9_,_loc15_];
                   }
                }
             }
@@ -3328,5 +3374,157 @@ public sealed class SourceFixTests
         Assert.Same(closed, AsOps.Get(drawn, "target"));
         Assert.Single(((Sprite)closed).__as3_children);
         Assert.Null(AsOps.Get(closed, "codeWindow"));
+    }
+
+    // ---- ひみつのコードと贈り物（intent AccessClass.as:796・:1158-1164・:1168・:1174-1175・:1706 と GiftLog.as:66。plan 2026-12-05-server-release-wide-fixes §1.1） ----
+
+    // 今の時刻の口は 2027-01-02 18:07:30.750 UTC（秒の時刻はミリ秒の端を切る）で、時間帯の口は +9:00（地方時は 1 月 3 日 3 時 7 分）。
+    private static readonly double GiftClock = new DateTimeOffset(2027, 1, 2, 18, 7, 30, 750, TimeSpan.Zero).ToUnixTimeMilliseconds();
+    private static readonly long GiftSecond = (long)Math.Floor(GiftClock / 1000);
+    private const long Day = 86400;
+
+    private sealed class GiftTime
+    {
+        public double Now = GiftClock;
+    }
+
+    private static FlashEnvironment GiftEnvironment(GiftTime time) => new()
+    {
+        RandomSeed = 1, Save = new MemorySave(), Clock = () => time.Now,
+        TimeZone = TimeZoneInfo.CreateCustomTimeZone("+9", TimeSpan.FromHours(9), "+9", "+9"),
+    };
+
+    // 疑似サーバ（当てた newloaderCompleteFunc。ReplayLogProbe）と、タイトルのコードの窓の代わり（送信の後の loading_flag は真）。
+    private static (object Probe, GiftTime Time, object Window) Gift()
+    {
+        var time = new GiftTime();
+        var environment = GiftEnvironment(time);
+        var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.ReplayLogProbe", throwOnError: true)!), environment)!;
+        var window = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.GiftCodeWindowSpy", throwOnError: true)!), environment)!;
+        var title = Path3(probe, "main", "myTitleScreen");
+        AsOps.Set(title, "codeWindow", window);
+        AsOps.Set(title, "loading_flag", true);
+        return (probe, time, window);
+    }
+
+    // 贈り物の文字列（品番/ID//文/受け取った秒の時刻）。中身は原作の品でなくてよい（読むのは欄 1 と欄 4 と、受け取りの欄 0〜2）。
+    private static string GiftRow(int number, long second) => $"{number}/g{number}//X/{second}";
+
+    // 原作の 1 つ目の正しいコードと、その贈り物の文字列と品の名前（setCode の最初の枝。置き場の当てた行から読み、テストへ写さない）。
+    private static (string Code, string Gift, string Name) OriginalCode()
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(Lines("AccessClass.as", 1706, 1737),
+            "if\\(code == \"([^\"]+)\"\\)\\s*\\{\\s*return \\[\\[\"([^\"]+)\"\\],\"([^\"]+)\"\\];");
+        Assert.True(match.Success);
+        return (match.Groups[1].Value, match.Groups[2].Value, match.Groups[3].Value);
+    }
+
+    [Fact]
+    public void codesendは正しいコードなら品の名前を返し時刻を足した贈り物を足し違うコードなら保存を変えずに誤りの窓へ出す()
+    {
+        var (probe, _, window) = Gift();
+        var (code, gift, name) = OriginalCode();
+        var expired = GiftRow(1, GiftSecond - 30 * Day);
+        var kept = GiftRow(2, GiftSecond - 30 * Day + 1);
+        Store(probe, ("gift", expired + "<>" + kept));
+        Send(probe, "codesend", ("mycode", code));
+        // 応答の mes は品の名前だけ（窓は Main.as:1231-1241 の sendEnd(0,mes)）。保存は 30 日たった物を除き、5 つ目に受け取った秒の時刻を
+        // 足した贈り物を足す。数は足した後の数。書き出しは除いた物の書き戻しと、足した後の 2 回。疑似サーバは窓に触れない。
+        Assert.Equal(new object?[] { "codesend" }, Modes(probe));
+        Assert.Equal((name, 2d), (Response(probe, "mes"), AsOps.ToNumber(Response(probe, "giftcount"))));
+        Assert.Equal(kept + "<>" + gift + "/" + GiftSecond, Stored(probe, "gift"));
+        Assert.Equal(2d, Flushes(probe));
+        Assert.Empty(GeneratorCorpus.Elements(AsOps.Get(window, "ends")));
+        Assert.Equal(true, Path3(probe, "main", "myTitleScreen", "loading_flag"));
+
+        // 違うコード: オンライン版の誤りの応答（Main.as:1605-1612・:1619）と同じく、窓の sendEnd(1,"") と loading_flag を下ろすことだけをし、
+        // 名前の無いモードの accessEnd で片付ける（accessError は呼ばない）。贈り物は読まず、保存を変えず書き出さない（30 日たった物も残る）。
+        Store(probe, ("gift", expired + "<>" + kept));
+        Send(probe, "codesend", ("mycode", "wrong0"));
+        Assert.Equal(new object?[] { "codesend", "" }, Modes(probe));
+        var ends = GeneratorCorpus.Elements(AsOps.Get(window, "ends"));
+        Assert.Single(ends);
+        var end = GeneratorCorpus.Elements(ends[0]);
+        Assert.Equal((1d, (object?)""), (AsOps.ToNumber(end[0]), end[1]));
+        Assert.Equal(false, Path3(probe, "main", "myTitleScreen", "loading_flag"));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(probe, "main", "errors")));
+        Assert.Equal(expired + "<>" + kept, Stored(probe, "gift"));
+        Assert.Equal(2d, Flushes(probe));
+    }
+
+    [Fact]
+    public void giftcountとgiftloadは受け取ってから30日たった物を除いて書き戻し残した物の数と列を返す()
+    {
+        var (probe, time, _) = Gift();
+        // 境目: ちょうど 30 × 86400 秒たった物は除き、1 秒前の物は残す（GiftLog.as:66 の残りの日数は、残す物では 0 より大きい）。
+        var over = GiftRow(1, GiftSecond - 40 * Day);
+        var edge = GiftRow(2, GiftSecond - 30 * Day);
+        var last = GiftRow(3, GiftSecond - 30 * Day + 1);
+        var fresh = GiftRow(4, GiftSecond);
+        Store(probe, ("gift", string.Join("<>", over, edge, last, fresh)));
+        Send(probe, "giftcount");
+        Assert.Equal(2d, AsOps.ToNumber(Response(probe, "giftcount")));
+        Assert.Equal(last + "<>" + fresh, Stored(probe, "gift"));
+        Assert.Equal(1d, Flushes(probe));
+        // 除く物が無ければ書き出さない。
+        Send(probe, "giftcount");
+        Assert.Equal(2d, AsOps.ToNumber(Response(probe, "giftcount")));
+        Assert.Equal(1d, Flushes(probe));
+        // 1 秒進むと last がちょうど 30 日: giftload の応答（GiftWindow.loadEnd と giftIcon.countSet: Main.as:997-1007）も残した物だけ。
+        time.Now += 1000;
+        Send(probe, "giftload");
+        Assert.Equal((fresh, 1d), (Response(probe, "gift"), AsOps.ToNumber(Response(probe, "giftcount"))));
+        Assert.Equal(fresh, Stored(probe, "gift"));
+        Assert.Equal(2d, Flushes(probe));
+        // 全部除くと空（窓は空の一覧: GiftWindow.as:324-327。アイコンは隠れる: GiftIcon.as:167-171）。
+        time.Now += 30 * Day * 1000;
+        Send(probe, "giftload");
+        Assert.Equal(("", 0d), (Response(probe, "gift"), AsOps.ToNumber(Response(probe, "giftcount"))));
+        Assert.Equal("", Stored(probe, "gift"));
+        Assert.Equal(3d, Flushes(probe));
+        Assert.Equal(new object?[] { "giftcount", "giftcount", "giftload", "giftload" }, Modes(probe));
+        // 贈り物の無い保存（gift が undefined）は 0 で、書き出さない。
+        var (empty, _, _) = Gift();
+        Send(empty, "giftcount");
+        Assert.Equal((0d, 0d), (AsOps.ToNumber(Response(empty, "giftcount")), Flushes(empty)));
+        Assert.Equal(AsUndefined.Value, Stored(empty, "gift"));
+    }
+
+    [Fact]
+    public void 受け取りは時刻の欄も外して倉庫へ入れる()
+    {
+        // eventsave の giftget（AccessClass.as:780-834）: 名前の欄（:796）と時刻の欄を外した 3 欄 + ",0,2," + 倉庫の位置。倉庫の段 0
+        // （quest の 16 番目の 0）の最初の空きは 55（:800-822）。保存の品の欄 4 が 2 なので倉庫に入る（PlayData.as:253-256）。
+        var (probe, _, _) = Gift();
+        var get = GiftRow(1, GiftSecond);
+        var other = GiftRow(2, GiftSecond);
+        Store(probe, ("gift", get + "<>" + other), ("quest", Quest40), ("item", FloorItem));
+        Send(probe, "eventsave", ("eventtype", "giftget_g1"), ("mydata", ""));
+        Assert.Equal(new object?[] { "giftget" }, Modes(probe));
+        Assert.Equal(FloorItem + "/1,g1,,0,2,55", Stored(probe, "item"));
+        Assert.Equal(other, Stored(probe, "gift"));
+    }
+
+    [Fact]
+    public void 贈り物の窓の行は受け取った日時と今の時刻から数えた残りの日数を出す()
+    {
+        // GiftLog.as:66 の意図差分（plan E2）: 残りの日数は疑似サーバの固定の server_time（86400）でなく今の秒の時刻から数える。日時の語は
+        // 受け取った時刻の地方時の M/D HH:MM（GiftLog.as:64-80）。
+        var time = new GiftTime();
+        var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.GiftLogProbe", throwOnError: true)!), GiftEnvironment(time))!;
+        var row = GiftRow(1, GiftSecond);
+        (double, object?) Row()
+        {
+            var values = GeneratorCorpus.Elements(AsOps.Call(probe, "row", probe, row));
+            return (AsOps.ToNumber(values[0]), values[1]);
+        }
+        Assert.Equal((30d, (object?)"1/3 03:07"), Row());
+        time.Now = (GiftSecond + Day + 1) * 1000d;
+        Assert.Equal((28d, (object?)"1/3 03:07"), Row());
+        time.Now = (GiftSecond + 26 * Day) * 1000d;
+        Assert.Equal((4d, (object?)"1/3 03:07"), Row());
+        // 消える 1 秒前（最後の 1 日）は 0（int は 0 の方へ切る）。
+        time.Now = (GiftSecond + 30 * Day - 1) * 1000d;
+        Assert.Equal((0d, (object?)"1/3 03:07"), Row());
     }
 }
