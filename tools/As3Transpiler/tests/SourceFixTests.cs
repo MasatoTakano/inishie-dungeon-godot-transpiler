@@ -17,7 +17,7 @@ namespace As3Transpiler.Tests;
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
-// リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
+// リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）を
 // ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
@@ -2601,5 +2601,26 @@ public sealed class SourceFixTests
             Fields(ReplayEnd(setup), new[] { "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "rescue", "encount" }));
         Assert.Equal("1_1001", Path3(setup.Probe, "main", "myPlayScreen", "map_name"));
         Assert.Same(floor, AsOps.Get(ReplayLog(setup), "floor"));
+    }
+
+    [Fact]
+    public void replayが0でないmaploadは今の保存でなく写しのpartyとquestを読み初期化とログアウトの後も止まらない()
+    {
+        // loaderComp_mapload は地図の欄を選ぶ前に party（:1214 の種・:1405 のエリア 9〜15 の emerge の組）と quest（:1216・:1223-1224 の 40 件）を
+        // 読む。ぼうけんしゃ の ログは保存の中身に依らず残るので、初期化（gameclear: AccessClass.as:1142-1147 が "" にする）とログアウト（意図差分
+        // :1184 が undefined にする）の後にも再生が届く。再生ではログの写しの party・quest を読み、写しの地図の欄と map_name を返す。
+        const string AreaXml =
+            "<data><mapdata map_no=\"5\">M5</mapdata><emergesA><emerge>1,2,3,4,5,10</emerge></emergesA><emergesB><emerge>6,7,8,9,10,11</emerge></emergesB></data>";
+        var setup = Replay();
+        MapLoad(setup, "9_5", 0d, AreaXml);
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
+        foreach (var cleared in new object?[] { "", AsUndefined.Value })
+        {
+            Store(setup.Probe, ("party", cleared), ("quest", cleared));
+            MapLoad(setup, "9_5", "1", "<data><mapdata map_no=\"5\">OTHER</mapdata><emergesA><emerge>9,9,9,9,9,9</emerge></emergesA></data>");
+            Assert.Equal(new object?[] { "M5", "1,2,3,4,5,10", "9_5" },
+                new[] { ReplayResponse(setup, "mapdata"), ReplayResponse(setup, "emerge"), Path3(setup.Probe, "main", "myPlayScreen", "map_name") });
+            Assert.Equal("mapload", GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
+        }
     }
 }

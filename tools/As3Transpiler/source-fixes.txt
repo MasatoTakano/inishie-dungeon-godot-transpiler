@@ -431,3 +431,22 @@ intent AccessClass.as:378
 根拠: ユーザーの決定（plan 2026-12-05-original-replay の R1〜R4・§1.2 の 6）: 起動（first）の応答の前に Main.log_id を InishieReplayLog の last（最新のログの番号。無ければ ""）にする（タイトルのアイコンと窓が読む）。first の応答は first_load_flag を立ててから TitleShow を呼ぶので（Main.as:782・:827）、TitleShow の getJavaScriptCall（:282-288）は呼ばれず、起動のときに窓は開かない。:368 はアカウントの意図差分（行の数は変えない）
 - this.main.accessEnd(this.loader.data.mode,xmlF);
 + var firstLog:* = SharedObject.getLocal("InishieReplayLog","/").data.last; this.main.log_id = firstLog == undefined ? "" : firstLog; this.main.accessEnd(this.loader.data.mode,xmlF);
+
+# 再生の mapload（要求の replay が 0 でない: PlayScreen.as:637-653）も loaderComp_mapload を通り、地図の欄を選ぶ前に今の保存 mso の party（:1214 の種・
+# :1405 のエリア 9〜15 の emerge の組）と quest（:1216・:1223-1224 の 40 件）を読む。ぼうけんしゃ の ログは保存の中身に依らず残るので、初期化
+# （gameclear: :1142-1147 が "" にする）とログアウト（:1184 の意図差分が undefined にする）の後の再生が TypeError #1010 で止まる。再生では
+# ログの写し floor（:1440 の意図差分が書く。party・quest は getSaveData の値）を読む。地図の欄は :1440 で写しに替わるので、ここの値は再生の結果に効かない。
+intent AccessClass.as:1214
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R1〜R4・§1.2 の 4。Task 2 の修正ラウンド 1）: 要求の replay が 0 なら今の保存 mso.data、でなければ InishieReplayLog の logs[replay].floor を mapStore にし、種の party をそこから読む（非再生の道は変えない。行の数は変えない）
+- randMT = new MTrandom(int(this.main.mso.data.party.split("<>")[0].split(",")[4] || seedAC));
++ var mapStore:* = this.loader.data.replay == 0 ? this.main.mso.data : SharedObject.getLocal("InishieReplayLog","/").data.logs[this.loader.data.replay].floor; randMT = new MTrandom(int(mapStore.party.split("<>")[0].split(",")[4] || seedAC));
+
+intent AccessClass.as:1216
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R1〜R4・§1.2 の 4。Task 2 の修正ラウンド 1）: quest を mapStore（:1214）から読む（行の数は変えない）
+- qvp = this.main.mso.data.quest.split("/");
++ qvp = mapStore.quest.split("/");
+
+intent AccessClass.as:1405
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R1〜R4・§1.2 の 4。Task 2 の修正ラウンド 1）: エリア 9〜15 の emerge の組を選ぶ party を mapStore（:1214）から読む（行の数は変えない）
+- temp2 = this.main.mso.data.party.split("<>")[0].split(",")[1].substr(-1,1);
++ temp2 = mapStore.party.split("<>")[0].split(",")[1].substr(-1,1);
