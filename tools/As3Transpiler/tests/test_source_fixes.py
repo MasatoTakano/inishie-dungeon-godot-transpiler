@@ -4,10 +4,10 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 62 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 64 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
-  milkyway の種と時刻・墓の文の 2 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと62件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと64件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -226,7 +226,8 @@ class SourceFixTests(unittest.TestCase):
                           ("MapIcon.as", 220, 220),
                           ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
                           ("AccessClass.as", 1009, 1009),
-                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071)],
+                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071),
+                          ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -304,6 +305,14 @@ class SourceFixTests(unittest.TestCase):
         self.assertIn("replaySO.flush();", grave[1000])
         self.assertEqual('else if(inmode == "graveload" || inmode == "graveload2")', grave[1071])
         self.assertIn('"|" + graveLog.text', grave[1089])
+        # Twitter のボタンを出さない意図差分（plan 2026-12-05-no-twitter の T1・§1.2）: ボタンを回す文を注釈にして行に残す（何もしない行）。
+        for name, number in (("GraveWindow.as", 230), ("MesDialog.as", 344)):
+            original = (ORIGINALS / name).read_text(encoding="utf-8").split("\n")[number - 1].rstrip("\r")
+            twitter = next(f for f in fixes if f.source == name and f.line == number)
+            self.assertEqual(("// " + original.strip(),), twitter.after)
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + twitter.after[0], line(name, number).rstrip("\r"))
+            self.assertIn("myTwitterButton.moveAction()", twitter.after[0])
+            self.assertIn("plan 2026-12-05-no-twitter の T1", twitter.basis)
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):
@@ -334,7 +343,8 @@ class SourceFixTests(unittest.TestCase):
         # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6）の意図差分: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
-        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as")]
+        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as",
+                                                                             "GraveWindow.as", "MesDialog.as")]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")

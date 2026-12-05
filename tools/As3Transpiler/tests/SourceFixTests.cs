@@ -23,7 +23,8 @@ namespace As3Transpiler.Tests;
 // :68・:147・:240 と Main.as:458 の再生中。plan 2026-12-05-original-replay §1.4。記録したログの形と、再生の段・原作の字との当たり）と、
 // milkyway の種と時刻（AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5。要求ごとの mso と応答）と、墓の文（AccessClass.as
 // :393・:1000・:1071・:1089。plan 2026-12-05-grave-text §1.2・§1.3。死亡の要求ごとの文・番号・graveload と graveload2 の応答。敵・NPC・階の
-// 名前と死因の語は、置き場の原作の表のクラスの生成物と data/inishieFirst.xml から読む）をここで確かめる。
+// 名前と死因の語は、置き場の原作の表のクラスの生成物と data/inishieFirst.xml から読む）と、Twitter のボタンを出さないこと（GraveWindow.as:230・
+// MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2。ボタンは置き場の原作のクラスの生成物）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -31,7 +32,7 @@ public sealed class SourceFixTests
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
-          "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as" };
+          "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1650,6 +1651,72 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- Twitter のボタンを出さない（GraveWindow.as:230・MesDialog.as:344 の intent。plan 2026-12-05-no-twitter の T1・§1.2） ----
+        // ボタンは原作のクラス（差分は無い。置き場の写しをそのまま生成する）。ボタンの絵のクラスの代わりは、資産の口の画像になる。
+        ["Effect.as"] = string.Join("\n", Patched.Value["Effect.as"]),
+        ["TwitterButton.as"] = string.Join("\n", Patched.Value["TwitterButton.as"]),
+        ["img_interface2.as"] = """
+            package
+            {
+               import flash.display.BitmapData;
+
+               public class img_interface2 extends BitmapData
+               {
+                  public function img_interface2(param1:int, param2:int)
+                  {
+                     super(param1,param2);
+                  }
+               }
+            }
+            """,
+        // 窓（墓の窓・知らせの窓）と、その親（ボタンが読む画面の絵・mouse_flag・language_no・Main.url）の代わりを 1 つで兼ねる。窓の欄は
+        // ボタンを回す条件が真の値（ログのある墓の窓・種類 2）。grave は当てた GraveWindow.moveAction の :225-236、notice は当てた
+        // MesDialog.moveAction の :341-345。画面の絵は 480×360 の黒、墓の窓の位置は (36, 10)、知らせの窓のボタンは (60, 110)。
+        ["TwitterWindowProbe.as"] = $$"""
+            package
+            {
+               import flash.display.BitmapData;
+
+               public class TwitterWindowProbe
+               {
+                  public var img:BitmapData;
+                  public var mouse_flag:Boolean = false;
+                  public var language_no:int = 0;
+                  public var Main:Object;
+                  public var myTwitterButton:TwitterButton;
+                  public var myLoadingEffect:* = null;
+                  public var mes:String = "L";
+                  public var logname:String = "1";
+                  public var load_flag:Boolean = true;
+                  public var error_flag:Boolean = false;
+                  public var log_time:int = 10;
+                  public var type:int = 2;
+                  public var xx:int = 36;
+                  public var yy:int = 10;
+                  public var over_flag:Boolean = false;
+
+                  public function TwitterWindowProbe()
+                  {
+                     this.img = new BitmapData(480,360,false,0);
+                     this.Main = new Object();
+                     this.Main.url = "http://a.invalid/";
+                     this.myTwitterButton = new TwitterButton(this,this);
+                     this.myTwitterButton.x = 60;
+                     this.myTwitterButton.y = 110;
+                  }
+
+                  public function grave() : void
+                  {
+            {{Lines("GraveWindow.as", 225, 236)}}
+                  }
+
+                  public function notice() : void
+                  {
+            {{Lines("MesDialog.as", 341, 345)}}
+                  }
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -3114,5 +3181,49 @@ public sealed class SourceFixTests
         AsOps.Call(icon, "drop", 0, 2, 2, false);
         Assert.Empty(MiniMapFrame(icon, over: false));
         Assert.Equal(MiniMapDots(1, (2, 2, false), (51, 51, false)), MiniMapFrame(icon, over: true));
+    }
+
+    // ---- Twitter のボタンを出さない（intent GraveWindow.as:230・MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2） ----
+
+    // ボタンの絵（3 コマ × 36×36: TwitterButton.as:27-31・:93）の代わり: 不透明な 1 色。
+    private sealed class ButtonAssets : IFlashAssets
+    {
+        public BitmapAsset? Bitmap(string className) =>
+            className == "img_interface2" ? new BitmapAsset(108, 36, Enumerable.Repeat(0xFF336699u, 108 * 36).ToArray()) : null;
+
+        public object? Sound(string className) => null;
+        public TimelineSymbol? MovieClip(string className) => null;
+    }
+
+    [Theory]
+    [InlineData("grave", 60, 22)]     // 墓の窓: ボタンは窓の位置 + (24, 12)（GraveWindow.as:227-228）
+    [InlineData("notice", 60, 110)]   // 知らせの窓の種類 2: ボタンは (60, 110)（MesDialog.as:276-277）
+    public void 墓の窓と種類2の知らせの窓はTwitterのボタンを回さず押しても描かずブラウザの遷移の口を呼ばない(string window, int x, int y)
+    {
+        var urls = new List<string>();
+        var environment = new FlashEnvironment { Assets = new ButtonAssets(), NavigateToUrl = urls.Add };
+        var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.TwitterWindowProbe", throwOnError: true)!), environment)!;
+        var image = (BitmapData)AsOps.Get(probe, "img")!;
+        // ボタンの上で、重ねる → 押す → 離す（TwitterButton.as:43-73: 離しで MouseClick → navigateToURL）を 1 F ずつ。
+        environment.SetStageMouse(x + 10, y + 10);
+        void Press(Action frame)
+        {
+            foreach (var down in new[] { false, true, false })
+            {
+                AsOps.Set(probe, "mouse_flag", down);
+                frame();
+            }
+        }
+        // 窓を回す: ボタンは回らない（絵は黒のまま・口は呼ばれない・窓の over_flag へ足す値は偽のまま）。ボタンの位置の行は原作のまま。
+        Press(() => AsOps.Call(probe, window));
+        Assert.Empty(urls);
+        Assert.Equal(0u, image.getPixel(x + 10, y + 10));
+        Assert.Equal(false, AsOps.Get(probe, "over_flag"));
+        Assert.Equal(((double)x, (double)y), (Path3(probe, "myTwitterButton", "x"), Path3(probe, "myTwitterButton", "y")));
+        // 同じ押し方でボタンを直に回すと、絵を描いて口を 1 回呼ぶ（上の 3 F でボタンが回っていれば、こうなる）。
+        var button = AsOps.Get(probe, "myTwitterButton");
+        Press(() => AsOps.Call(button, "moveAction"));
+        Assert.Single(urls);
+        Assert.Equal(0x336699u, image.getPixel(x + 10, y + 10));
     }
 }
