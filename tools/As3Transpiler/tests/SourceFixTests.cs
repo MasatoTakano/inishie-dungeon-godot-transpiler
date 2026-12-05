@@ -17,7 +17,8 @@ namespace As3Transpiler.Tests;
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
-// リプレイのログ（AccessClass.as:393・:1089・:1440。plan 2026-12-05-original-replay §1.2 の 1〜4。要求ごとの InishieReplayLog・mso・応答を表の値と比べる）を
+// リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
+// 表の値と比べる）を
 // ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
@@ -1123,7 +1124,7 @@ public sealed class SourceFixTests
             }
             """,
         // ---- アカウントの疑似サーバ（AccessClass.as:368・:396-397・:1184-1185 の intent） ----
-        // Main の代わり: 保存（mso）・言語・タイトルの窓・accessEnd と accessError の記録。first の regularflag は Main.as:790-797 の読み方。
+        // Main の代わり: 保存（mso）・言語・タイトルの窓・log_id・accessEnd と accessError の記録。first の regularflag は Main.as:790-797 の読み方。
         ["AccountMainProbe.as"] = """
             package
             {
@@ -1136,6 +1137,7 @@ public sealed class SourceFixTests
                   public var ends:Array;
                   public var errors:Array;
                   public var regular_flag:Boolean = false;
+                  public var log_id:String = "";
 
                   public function AccountMainProbe(param1:int)
                   {
@@ -1340,8 +1342,9 @@ public sealed class SourceFixTests
             }
             """,
         // ---- リプレイのログ（intent AccessClass.as:393・:1089・:1440。plan 2026-12-05-original-replay §1.2 の 1〜4） ----
-        // AccessClass の代わり。complete は newloaderCompleteFunc の本体（:382-1187）、mapload は loaderComp_mapload の本体（:1190-1441）で、
-        // 呼ぶ関数（mergeChar・mergeItems・setZukanData・emergeConv・setCode）も当てた原作のまま入れる。宣言のない裸の名前は原作の一覧と同じ 6 つ。
+        // AccessClass の代わり。complete は newloaderCompleteFunc の本体（:382-1187）、mapload は loaderComp_mapload の本体（:1190-1441）、first は
+        // newFirstLCFunc の本体（:357-379）で、呼ぶ関数（mergeChar・mergeItems・setZukanData・emergeConv・setCode）も当てた原作のまま入れる。
+        // 宣言のない裸の名前は原作の一覧と同じ 6 つ。
         ["ReplayLogProbe.as"] = $$"""
             package
             {
@@ -1373,6 +1376,10 @@ public sealed class SourceFixTests
                      {
                         this.mapload(_loc2_);
                      }
+                     else if(this.loader.data.mode == "first")
+                     {
+                        this.first(_loc2_);
+                     }
                      else
                      {
                         this.complete(_loc2_);
@@ -1394,6 +1401,9 @@ public sealed class SourceFixTests
 
                   public function mapload(param1:*) : *
             {{Lines("AccessClass.as", 1190, 1441)}}
+
+                  public function first(param1:*) : *
+            {{Lines("AccessClass.as", 357, 379)}}
 
             {{Function("AccessClass.as", "private function mergeItems")}}
 
@@ -2067,7 +2077,8 @@ public sealed class SourceFixTests
     // ---- アカウントの疑似サーバ（intent AccessClass.as:368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 §4 の Task 5 の表） ----
 
     private static object Account(int language = 0) =>
-        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.AccountProbe", throwOnError: true)!), new FlashEnvironment { RandomSeed = 1 }, language)!;
+        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.AccountProbe", throwOnError: true)!),
+            new FlashEnvironment { RandomSeed = 1, Save = new MemorySave() }, language)!;
 
     private static void Store(object probe, params (string Name, object? Value)[] values)
     {
@@ -2286,9 +2297,10 @@ public sealed class SourceFixTests
 
     private sealed record ReplaySetup(object Probe, FlashEnvironment Environment, MemorySave Save);
 
-    private static ReplaySetup Replay()
+    // save を渡すと、その保存の次の起動（新しい環境。SharedObject は保存から読み直す）。
+    private static ReplaySetup Replay(MemorySave? save = null)
     {
-        var save = new MemorySave();
+        save ??= new MemorySave();
         var environment = new FlashEnvironment { RandomSeed = 1, Save = save };
         var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.ReplayLogProbe", throwOnError: true)!), environment)!;
         var data = Path3(probe, "main", "mso", "data");
@@ -2372,14 +2384,14 @@ public sealed class SourceFixTests
         var setup = Replay();
         MapLoad(setup, "1_2", 0d, DungeonXml);
         var floor1 = AsOps.Get(ReplayLog(setup), "floor");
-        // savelog（階段の下り。logtype 0）: 番号 1 から。キャラの欄 11 は変えない。log_id は Task 2（loadlog の後）。
+        // savelog（階段の下り。logtype 0）: 番号 1 から。キャラの欄 11 は変えない。log_id は同じ番号。
         SaveLog(setup, "L1", 0d, 1176d, "D1", "M1");
         var log = ReplayLog(setup);
         Assert.Same(floor1, Path3(log, "logs", "1", "floor"));
         Assert.Equal(new object?[] { "L1", 1176d, 0d, ReplayVersion, "D1", "M1" }, Fields(Path3(log, "logs", "1"), LogNamesOfLog));
         Assert.Equal(("1", 2d), (AsOps.Get(log, "last"), AsOps.Get(log, "next")));
         Assert.Equal(new[] { "", "" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
-        Assert.Equal(("", "savelog"), (Path3(setup.Probe, "main", "log_id"), ReplayResponse(setup, "mode")));
+        Assert.Equal(("1", "savelog"), (Path3(setup.Probe, "main", "log_id"), ReplayResponse(setup, "mode")));
         Assert.NotNull(setup.Save.Read("InishieReplayLog", "/"));
         // 空の logdata（ゲスト・長すぎるログ・logtype −1: PlayScreen.as:5893-5913）は置かない。
         SaveLog(setup, "", 0d, 1300d, "", "");
@@ -2412,7 +2424,7 @@ public sealed class SourceFixTests
             new[] { Path3(stored, "logs", "2", "logdata"), Path3(stored, "logs", "3", "logdata"), Path3(stored, "logs", "1"), AsOps.Get(stored, "last"), AsOps.Get(stored, "next") });
         Assert.Equal(DungeonFloor, Fields(Path3(stored, "logs", "2", "floor"), FloorNames));
         Assert.Equal("M1", Path3(stored, "logs", "3", "floor", "mapdata"));
-        Assert.Equal("", Path3(setup.Probe, "main", "log_id"));
+        Assert.Equal("3", Path3(setup.Probe, "main", "log_id"));
     }
 
     [Fact]
@@ -2433,6 +2445,7 @@ public sealed class SourceFixTests
             var log = ReplayLog(setup);
             Assert.Equal(new object?[] { "1", 2d, "L1", AsUndefined.Value }, new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(log, "logs", "1", "logdata"), Path3(log, "logs", "2") });
             Assert.Equal(stored, setup.Save.Read("InishieReplayLog", "/"));
+            Assert.Equal("1", Path3(setup.Probe, "main", "log_id"));
         }
     }
 
@@ -2451,7 +2464,7 @@ public sealed class SourceFixTests
         Assert.Equal(new[] { "", "" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
         Assert.Equal(new[] { "", "" }, LogNames(ReplayResponse(setup, "charaData")));
         // ログは置かない（最新は 1 のまま。消すのは次にログを置くとき）。
-        Assert.Equal(("1", 2d), (AsOps.Get(ReplayLog(setup), "last"), AsOps.Get(ReplayLog(setup), "next")));
+        Assert.Equal(("1", 2d, "1"), (AsOps.Get(ReplayLog(setup), "last"), AsOps.Get(ReplayLog(setup), "next"), Path3(setup.Probe, "main", "log_id")));
     }
 
     [Fact]
@@ -2509,6 +2522,69 @@ public sealed class SourceFixTests
     }
 
     private static object? ReplayEnd(ReplaySetup setup) => GeneratorCorpus.Elements(Path3(setup.Probe, "main", "ends"))[^1];
+
+    // 起動の要求（Main.firstSet の ["first", …]。疑似サーバは原作の inishieFirst.xml を読む）。
+    private static void FirstReplay(ReplaySetup setup) =>
+        SendReplay(setup, "first", File.ReadAllText(Path.Combine(GenerationTests.Root, "data", "inishieFirst.xml")), ("account", "null<>testid<>testPass"));
+
+    [Fact]
+    public void 起動のfirstはlog_idを最新のログの番号にしログを置くとその番号にする()
+    {
+        // 起動（newFirstLCFunc の応答の前: AccessClass.as:378）は last（ログが無ければ ""）。タイトルのアイコン（PlaylogIcon.as:63）と
+        // 窓（PlaylogWindow.as:94-97）が読む。保存（InishieReplayLog）は書かない。
+        var setup = Replay();
+        AsOps.Set(Path3(setup.Probe, "main"), "log_id", "X");
+        FirstReplay(setup);
+        Assert.Equal(("", "first"), (Path3(setup.Probe, "main", "log_id"), GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        // ログを置く（:393）と同じ番号。置かない要求（空の logdata）は変えない（ログの無い死亡と練習は、その意図差分のテストで見る）。
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
+        Assert.Equal("1", Path3(setup.Probe, "main", "log_id"));
+        SaveLog(setup, "", 0d, 1300d, "", "");
+        Assert.Equal("1", Path3(setup.Probe, "main", "log_id"));
+        MilkyWay(setup, "cID1", 0d, "L2", 1500d);
+        Assert.Equal("2", Path3(setup.Probe, "main", "log_id"));
+        // 次の起動（同じ保存）: 最新の番号。
+        var next = Replay(setup.Save);
+        FirstReplay(next);
+        Assert.Equal(("2", "first"), (Path3(next.Probe, "main", "log_id"), GeneratorCorpus.Elements(Path3(next.Probe, "main", "modes"))[^1]));
+    }
+
+    // loadlog の意図差分が埋める欄（Main.accessEnd の loadlog: Main.as:604-645 が読む）。
+    private static readonly string[] LoadlogFilled =
+    {
+        "logver", "playframe", "logdata", "logid", "ip", "rescue", "rescue0", "delitem", "delmap", "encount", "zitem", "zindex", "mainchara", "charadata",
+        "partydata", "questdata", "itemdata", "infodata",
+    };
+
+    [Fact]
+    public void loadlogは番号のログを墓の文の無いinfodataとipの空で返し無い番号は今のまま()
+    {
+        // ぼうけんしゃ の ログの窓の要求（PlaylogWindow.as:328-332 の ["loadlog",logname,0]。access の最後の枝で mydata・logtype に入る:
+        // AccessClass.as:315-320）。graveload と同じく、版・delitem・delmap・logtype は置いたときのログの値、キャラ・パーティー・quest・持ち物は
+        // 写しの値（今の mso でない）。infodata は墓の文（graveWindow を読む）の無い形で、タイトルの墓の窓は無くてよい（move10Set が null にする:
+        // TitleScreen.as:1288）。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        SaveLog(setup, "L1", 4d, 1176d, "D1", "M1");
+        AsOps.Set(Path3(setup.Probe, "main"), "version", "9.99998");
+        Store(setup.Probe, ("quest", "MQ"), ("item", "MI"));
+        AsOps.Set(Path3(setup.Probe, "main", "myTitleScreen"), "graveWindow", null);
+        SendReplay(setup, "loadlog", "<data></data>", ("mydata", "1"), ("logtype", 0d));
+        Assert.Equal(new object?[]
+            {
+                ReplayVersion, 1176d, "L1", "1", "", 0d, "", "D1", "M1", "", "", "3", FloorMain, FloorChara, FloorParty, Quest40, FloorItem,
+                "ID,IP,LOG_TEXT,LOG_TEXT2,,,4," + ReplayVersion + ",HELP_ID",
+            },
+            Fields(ReplayEnd(setup), LoadlogFilled));
+        Assert.Equal(new object?[] { "mapload", "savelog", "loadlog" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes")));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+        // 無い番号は今のまま: 原作の最後の枝の trace と accessError で、accessEnd は無い。
+        SendReplay(setup, "loadlog", "<data></data>", ("mydata", "9"), ("logtype", 0d));
+        Assert.Equal(new object?[] { "loadlog" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+        Assert.Equal(new object?[] { "mapload", "savelog", "loadlog" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes")));
+    }
 
     [Fact]
     public void replayが0でないmaploadはログの地図の欄とmap_nameを返し写しを替えない()
