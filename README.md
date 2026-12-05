@@ -27,29 +27,13 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 
 詳しい手順と、止まるときの見方は zip の中の `README.txt`（3 つの zip で同じ。原本は [`tools/As3Transpiler/release-README.txt`](tools/As3Transpiler/release-README.txt)）。
 
-## 素材の扱い
-
-原作の SWF と、そこから取り出す物（画像・SE・AS3）は原作の著作物なので、リポジトリにも配布の zip にも入れない。利用者が自分の持つ `inishie.swf` から取り出す。BGM は原作の SWF に入っていない物で、利用者が別に手に入れる。
-
-| 物 | 中身 | リポジトリ | 配布の zip | 用意の仕方 |
-|---|---|---|---|---|
-| `inishie.swf` | 原作の SWF | 入れない | 入れない | 利用者が自分の持つ物を置く |
-| `assets/` | 原作の SWF の中の画像 66 枚と SE 176 個 | 入れない | 入れない | 抽出の道具（`extract`。Windows は `extract.exe`）が `inishie.swf` から書く |
-| `bgm/` | `Inishie-Dungeon OST.zip` の mp3 31 曲 | 入れない | 入れない | 利用者が別に手に入れた OST.zip を置き、抽出の道具が書く。無くても動く |
-| `ffdec_export/script/scripts/` | 原作の AS3 | 入れない | 入れない | 開発で生成物を作るときだけ、FFDec で書き出す（「素材を置く」） |
-| 生成物（ゲームのロジック） | 原作の AS3 を機械変換した C#（`*.g.cs`）と、その DLL | 入れない | 入れる（DLL） | 開発の側で作ってビルドする |
-| `data/*.xml` | ゲームのデータ 19 個 | 入れる | 入れる | 置かなくてよい |
-
-- **`data/*.xml`:** 原作者の著作物でなく、有志の Wiki のデータを元にした物。
-- **抽出の道具:** `inishie.swf` の SHA256 が開発に使った物と違えば、何も書かずに止まる。配る DLL はその SWF の AS3 から作った物なので、別の版の画像・音と組み合わせない。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「抽出の道具」。
-
 ## 開発する
 
 生成物は原作の AS3 を機械変換した物なのでリポジトリに入れず、開発の PC で原作の AS3 から作る。そのため開発には、原作の AS3 を書き出す FFDec と、構文解析をする JDK が要る。開発は Windows だけ。
 
-道具の構成・コマンド・検証の一式は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)、作業の規則は [`AGENTS.md`](AGENTS.md)。
+初めて組むときは、次の 1〜3 を順に行う。コマンドは cmd で、リポジトリのルートで実行する。道具の構成・コマンド・検証の一式は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)、作業の規則は [`AGENTS.md`](AGENTS.md)。
 
-### 道具
+### 1. 道具を入れる
 
 | 道具 | 版 | 使う所 |
 |---|---|---|
@@ -66,9 +50,9 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 - 初回はネットに繋ぐ。frontend が Maven Central から JAR を 7 個取って SHA256 で確かめ（`tools/As3Transpiler/frontend/dependencies.json`。キャッシュは `%TEMP%\opencode\as3-transpiler-poc`）、NuGet が nuget.org から Godot.NET.Sdk ほかを取る。
 - 文字は原作のフォント（ＭＳ ゴシック）を Windows の `MS Gothic` で描く。無ければ Godot の既定のフォントで描く。
 
-### 素材を置く
+### 2. 素材を置く
 
-リポジトリのルートに `inishie.swf` と `Inishie-Dungeon OST.zip` を置き、ルートで次を実行する。開発では OST.zip も要る（テストが `bgm/` を読む）。
+クローンしたリポジトリのルートに `inishie.swf` と `Inishie-Dungeon OST.zip` を置き、ルートで次を実行する。開発では OST.zip も要る（テストが `bgm/` を読む）。
 
 ```bat
 java -jar "C:\Program Files (x86)\FFDec\ffdec.jar" -export script ffdec_export\script inishie.swf
@@ -80,7 +64,58 @@ dotnet run --project tools/As3Transpiler/Extract -- --root . --no-wait
 2. **AS3 の改行:** FFDec は AS3 を CRLF で書き出すので、LF に直す。進捗表（`docs/coverage/As3Transpiler.md`）は LF の AS3 から作ったので、LF なら `diagnose.py` の後に `git status` が空になり、書き出しが同じだと確かめられる。CRLF のままでも生成物は同じで、進捗表の原文マニフェストの指紋の 1 行だけが変わる。
 3. **抽出の道具:** `assets/`（画像・SE）と `bgm/`（BGM）を書く。配布の zip の `extract`（Windows は `extract.exe`）と同じ物。
 
-#### worktree での作業
+### 3. 生成して起動を確かめる
+
+生成物を作り、GodotHost をビルドし、ヘッドレスで起動を確かめる。
+
+```bat
+chcp 65001
+set PYTHONIOENCODING=utf-8
+py tools/As3Transpiler/diagnose.py
+dotnet build tools/As3Transpiler/GodotHost/As3Transpiler.GodotHost.csproj
+godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 --save-dir=%TEMP%\as3t-check
+```
+
+ログに `[画面] F13 Main[TitleScreen]` と `[終了] … 捕まえられなかった AS3 の Error 0 件・止まり なし` が出れば、起動できている。後は `run.cmd` で窓で起動して遊べる（「開発で遊ぶ」）。
+
+### 開発で遊ぶ
+
+ルートの起動のバッチを使う。どちらも GodotHost をビルドしてから窓で起動し、引数は GodotHost へ渡る（例 `run.cmd --seed=1`）。
+
+| バッチ | 中身 |
+|---|---|
+| `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`）を残す |
+| `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動したときのフォルダの `movie-<日時>.avi`。30 fps・実時間）を足す |
+
+遊びの記録の再生は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「Host のヘッドレスの実行」。
+
+### 配布の zip を作る
+
+利用者向けの配布物（`release/inishie-dungeon-<日付>-windows.zip`・`-linux.zip`・`-macos.zip`）を、リポジトリのルートで 1 回で作る。
+
+```bat
+py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
+```
+
+要る物（無ければ道具が案内して止まる）:
+
+- 「道具を入れる」の全部と、「素材を置く」の素材（生成に使う）。
+- **rcodesign:** GitHub の indygreg/apple-platform-rs のリリースの `apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip` を展開して置き（例 `C:\tools\rcodesign\rcodesign.exe`）、`--rcodesign` で指定する（PATH に置けば要らない）。macOS の `.app` の署名し直しに使う（Godot 4.7.2 の署名の不具合の回避。Godot が直るまで）。
+- **Godot 4.7.2 .NET 版の export テンプレート:** `%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。
+- macOS の `extract` の ad-hoc の署名は、.NET SDK 10 が Windows で付ける。
+- exe のアイコンと製品名は、Godot 4.7.2 が書き出しのときに自分で書き込む（rcedit ほかの道具は要らない）。
+
+道具の流れ:
+
+1. 生成する（`diagnose.py`）。
+2. OS ごとに `extract` を publish する。
+3. GodotHost を .NET のランタイムごと書き出す。macOS は `.app` を rcodesign で署名し直す。
+4. `data/*.xml`・`README.txt`・`LICENSE`・`licenses/` を足して zip にする（Linux・macOS の実行ファイルは Unix の権限 755）。
+5. 中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書き、原作の素材が無いことを確かめる。
+
+作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「配布の zip」。
+
+### worktree での作業
 
 素材は追跡しないので、`git worktree add` で作った worktree には無い。道具とテストは worktree のルートから読むので、worktree のルートに、main の作業ツリーの素材へのジャンクション（`ffdec_export`・`assets`・`bgm`）と、`inishie.swf` のハードリンクを置く（`data/` は追跡しているので要らない）。
 
@@ -105,59 +140,21 @@ del inishie.swf
 - ジャンクションの `rmdir` に `/s` を付けない（中身は main の作業ツリーの物）。
 - ハードリンクの `del` は worktree のリンクだけを消す。main の作業ツリーで実行すると main の `inishie.swf` を消すので、先頭の `cd` を飛ばさない。
 
-### 始め方（cmd）
+## 素材の扱い
 
-1. 「道具」を入れる。
-2. クローンし、「素材を置く」のコマンドを実行する。
-3. 生成物を作り、GodotHost をビルドし、ヘッドレスで起動を確かめる。
+原作の SWF と、そこから取り出す物（画像・SE・AS3）は原作の著作物なので、リポジトリにも配布の zip にも入れない。利用者が自分の持つ `inishie.swf` から取り出す。BGM は原作の SWF に入っていない物で、利用者が別に手に入れる。
 
-   ```bat
-   chcp 65001
-   set PYTHONIOENCODING=utf-8
-   py tools/As3Transpiler/diagnose.py
-   dotnet build tools/As3Transpiler/GodotHost/As3Transpiler.GodotHost.csproj
-   godot --headless --path tools/As3Transpiler/GodotHost -- --quit-at=300 --seed=1 --save-dir=%TEMP%\as3t-check
-   ```
+| 物 | 中身 | リポジトリ | 配布の zip | 用意の仕方 |
+|---|---|---|---|---|
+| `inishie.swf` | 原作の SWF | 入れない | 入れない | 利用者が自分の持つ物を置く |
+| `assets/` | 原作の SWF の中の画像 66 枚と SE 176 個 | 入れない | 入れない | 抽出の道具（`extract`。Windows は `extract.exe`）が `inishie.swf` から書く |
+| `bgm/` | `Inishie-Dungeon OST.zip` の mp3 31 曲 | 入れない | 入れない | 利用者が別に手に入れた OST.zip を置き、抽出の道具が書く。無くても動く |
+| `ffdec_export/script/scripts/` | 原作の AS3 | 入れない | 入れない | 開発で生成物を作るときだけ、FFDec で書き出す（「素材を置く」） |
+| 生成物（ゲームのロジック） | 原作の AS3 を機械変換した C#（`*.g.cs`）と、その DLL | 入れない | 入れる（DLL） | 開発の側で作ってビルドする |
+| `data/*.xml` | ゲームのデータ 19 個 | 入れる | 入れる | 置かなくてよい |
 
-   ログに `[画面] F13 Main[TitleScreen]` と `[終了] … 捕まえられなかった AS3 の Error 0 件・止まり なし` が出れば、起動できている。
-4. `run.cmd` で窓で起動する（「開発で遊ぶ」）。
-
-### 開発で遊ぶ
-
-ルートの起動のバッチを使う。どちらも GodotHost をビルドしてから窓で起動し、引数は GodotHost へ渡る（例 `run.cmd --seed=1`）。
-
-| バッチ | 中身 |
-|---|---|
-| `run.cmd` | 保存は `%LOCALAPPDATA%\as3t-play\save`（毎回同じ）。起動ごとの場所 `%LOCALAPPDATA%\as3t-play\<日時>\` に、ログ `godot.log` と遊びの記録 `record\`（`--record`）を残す |
-| `run-movie.cmd` | `run.cmd` に、Godot の Movie Maker の録画（画面と音。起動したときのフォルダの `movie-<日時>.avi`。30 fps・実時間）を足す |
-
-遊びの記録の再生は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「Host のヘッドレスの実行」。
-
-### 配布の zip を作る
-
-利用者向けの配布物（`release/inishie-dungeon-<日付>-windows.zip`・`-linux.zip`・`-macos.zip`）を、リポジトリのルートで 1 回で作る。
-
-```bat
-py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
-```
-
-要る物（無ければ道具が案内して止まる）:
-
-- 「道具」の全部と、「素材を置く」の素材（生成に使う）。
-- **rcodesign:** GitHub の indygreg/apple-platform-rs のリリースの `apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip` を展開して置き（例 `C:\tools\rcodesign\rcodesign.exe`）、`--rcodesign` で指定する（PATH に置けば要らない）。macOS の `.app` の署名し直しに使う（Godot 4.7.2 の署名の不具合の回避。Godot が直るまで）。
-- **Godot 4.7.2 .NET 版の export テンプレート:** `%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。
-- macOS の `extract` の ad-hoc の署名は、.NET SDK 10 が Windows で付ける。
-- exe のアイコンと製品名は、Godot 4.7.2 が書き出しのときに自分で書き込む（rcedit ほかの道具は要らない）。
-
-道具の流れ:
-
-1. 生成する（`diagnose.py`）。
-2. OS ごとに `extract` を publish する。
-3. GodotHost を .NET のランタイムごと書き出す。macOS は `.app` を rcodesign で署名し直す。
-4. `data/*.xml`・`README.txt`・`LICENSE`・`licenses/` を足して zip にする（Linux・macOS の実行ファイルは Unix の権限 755）。
-5. 中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書き、原作の素材が無いことを確かめる。
-
-作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「配布の zip」。
+- **`data/*.xml`:** 原作者の著作物でなく、有志の Wiki のデータを元にした物。
+- **抽出の道具:** `inishie.swf` の SHA256 が開発に使った物と違えば、何も書かずに止まる。配る DLL はその SWF の AS3 から作った物なので、別の版の画像・音と組み合わせない。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「抽出の道具」。
 
 ## 構成と文書
 

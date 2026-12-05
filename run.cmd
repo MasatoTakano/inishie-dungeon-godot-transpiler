@@ -5,7 +5,7 @@ rem GodotHost（機械変換の生成物の版）を窓で起動する。ログ�
 rem   run.cmd [GodotHost の引数…]   例: run.cmd --seed=1
 rem 保存: %LOCALAPPDATA%\as3t-play\save（毎回同じ。タイトルでパーティを選ぶと続きから遊べる）
 rem 起動ごとの場所: %LOCALAPPDATA%\as3t-play\<日時>\（godot.log と record\。止まったら、この場所を伝える）
-rem 生成物（GeneratedAll）と資産（assets/）は作ってある前提（README「開発する」の「素材を置く」の抽出の道具と「始め方」の diagnose.py）。
+rem 生成物（GeneratedAll）と資産（assets/）は作ってある前提（README「開発する」の「素材を置く」の抽出の道具と「生成して起動を確かめる」の diagnose.py）。
 
 cd /d "%~dp0"
 set "PLAY=%LOCALAPPDATA%\as3t-play"
