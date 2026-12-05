@@ -2416,6 +2416,45 @@ public sealed class SourceFixTests
     }
 
     [Fact]
+    public void 練習とチャレンジのsavelogはログを置かない()
+    {
+        // 練習（998）とチャレンジ（999）の savelog（logtype 3・4・6。PlayScreen.as:5929-5944）は、partydata に "<>" が無く、続く :453 の
+        // split("<>")[1].split が undefined への呼び出しの TypeError #1010 になる（原作のオフライン版でも同じ）。その前にログを置かない。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
+        string? stored = setup.Save.Read("InishieReplayLog", "/");
+        foreach (var (party, chara) in new[] { ("998,5,20", SentChara), ("999,5", "") })
+        {
+            var error = Assert.Throws<AsTypeError>(() => SendReplay(setup, "savelog", "<data></data>", ("charadata", chara), ("partydata", party),
+                ("questdata", Quest40), ("itemdata", FloorItem), ("mydata", "cID0,0,あ,0,kNo0,5,120,35,-1,-1,-1"), ("logtype", 4d), ("logdata", "LP"),
+                ("logframe", 900d), ("delitem", ""), ("delmap", ""), ("selldata", ""), ("killdata", ""), ("pickupdata", "")));
+            Assert.Equal(1010, error.errorID);
+            var log = ReplayLog(setup);
+            Assert.Equal(new object?[] { "1", 2d, "L1", AsUndefined.Value }, new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(log, "logs", "1", "logdata"), Path3(log, "logs", "2") });
+            Assert.Equal(stored, setup.Save.Read("InishieReplayLog", "/"));
+        }
+    }
+
+    [Fact]
+    public void ログの無い死亡は死んだキャラの欄11を空にする()
+    {
+        // R1（墓の窓は死んだキャラの最後の階のログ）: ログのある死亡の後、復活・リセットしたキャラが、ログの空になる階（18,000 フレーム以上・
+        // 120,000 字超: PlayScreen.as:5727）で死ぬと、欄 11 を "" にする（前の死亡のログを墓に出さない）。応答の charaData と mso に載る。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        MilkyWay(setup, "cID1", 0d, "L1", 1500d);
+        Assert.Equal(new[] { "", "1" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        SaveLog(setup, "", 0d, 1600d, "", "");
+        MapLoad(setup, "1_3", 0d, DungeonXml);
+        MilkyWay(setup, "cID1", 0d, "", 18000d);
+        Assert.Equal(new[] { "", "" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        Assert.Equal(new[] { "", "" }, LogNames(ReplayResponse(setup, "charaData")));
+        // ログは置かない（最新は 1 のまま。消すのは次にログを置くとき）。
+        Assert.Equal(("1", 2d), (AsOps.Get(ReplayLog(setup), "last"), AsOps.Get(ReplayLog(setup), "next")));
+    }
+
+    [Fact]
     public void ログを置くときはアカウントの退避のキャラの欄11が指すログも残す()
     {
         // ログアウトで退避したキャラ（st_chara: 意図差分 AccessClass.as:1184）の LOG_NAME も墓の窓から読むので残す（R3）。
