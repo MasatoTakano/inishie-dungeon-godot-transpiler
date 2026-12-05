@@ -40,9 +40,7 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 | 生成物（ゲームのロジック） | 原作の AS3 を機械変換した C#（`*.g.cs`）と、その DLL | 入れない | 入れる（DLL） | 開発の側で作ってビルドする |
 | `data/*.xml` | ゲームのデータ 19 個 | 入れる | 入れる | 置かなくてよい |
 
-- **BGM:** 原作の SWF は BGM を鳴らさない。`bgm/` の mp3 を鳴らすのは意図差分（2026-12-01 ユーザー決定）。
-- **生成物の DLL:** 配布の zip に入れる（2026-12-04 ユーザー決定）。
-- **`data/*.xml`:** 原作者の著作物でなく、有志の Wiki のデータを元にした物（2026-12-04 ユーザー決定）。
+- **`data/*.xml`:** 原作者の著作物でなく、有志の Wiki のデータを元にした物。
 - **抽出の道具:** `inishie.swf` の SHA256 が開発に使った物と違えば、何も書かずに止まる。配る DLL はその SWF の AS3 から作った物なので、別の版の画像・音と組み合わせない。作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「抽出の道具」。
 
 ## 開発する
@@ -63,7 +61,6 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 | Godot .NET 版 | 4.7.2-stable mono | GodotHost。`godot` の名前で呼べるようにする |
 | rcodesign（apple-codesign） | 0.29.0 | 配布の zip を作るときだけ（「配布の zip を作る」） |
 
-- 版は、クローンしたばかりの作業ツリーで「始め方」を最後まで通したときの物（2026-12-04）。Godot と .NET は、その後に 4.7.2 と 10 へ上げた。
 - テストと Godot は、SDK 10 に含まれる 10.x のランタイムで動く。
 - `godot` の名前で呼ぶには、例えば console 版の exe を呼ぶ `godot.cmd` を PATH に置く（`run.cmd` も `godot` を呼ぶ）。
 - 初回はネットに繋ぐ。frontend が Maven Central から JAR を 7 個取って SHA256 で確かめ（`tools/As3Transpiler/frontend/dependencies.json`。キャッシュは `%TEMP%\opencode\as3-transpiler-poc`）、NuGet が nuget.org から Godot.NET.Sdk ほかを取る。
@@ -182,7 +179,3 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 - 原作『イニシエダンジョン』の作者には、別の許可で商用の利用も許す。
 - Ruffle から写した表（`tools/As3Transpiler/Runtime/BitmapData.cs` の `FlashPremulFactor`）は MIT のまま。表記は [`tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt`](tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt)（配布の zip では `licenses/Ruffle-LICENSE.txt`）。
 - プルリクエストは受け付けない。
-
-## 来歴
-
-手書きの移植版のリポジトリ（`inishie-dungeon-godot-cs`）の `tools/As3Transpiler/` で作り、2026-12-02 に分けた。分ける前の履歴は、元のリポジトリのブランチ `feature/as3-transpiler-complete`（`ace35f9ba`）にある。
