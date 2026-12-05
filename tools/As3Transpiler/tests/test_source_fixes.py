@@ -4,10 +4,11 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 71 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 72 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
-  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
+  チャレンジの savelog の 1 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと71件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと72件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -230,7 +231,8 @@ class SourceFixTests(unittest.TestCase):
                           ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344),
                           ("TitleScreen.as", 2740, 2740),
                           ("AccessClass.as", 1706, 1706), ("AccessClass.as", 1158, 1164), ("AccessClass.as", 1168, 1168),
-                          ("AccessClass.as", 1174, 1175), ("AccessClass.as", 796, 796), ("GiftLog.as", 66, 66)],
+                          ("AccessClass.as", 1174, 1175), ("AccessClass.as", 796, 796), ("GiftLog.as", 66, 66),
+                          ("AccessClass.as", 449, 449)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -330,7 +332,7 @@ class SourceFixTests(unittest.TestCase):
         # 名前の無いモードの accessEnd で片付け、正しいコードは品の名前を返して時刻の欄を足す。受け取りは時刻の欄も外す。窓の行の残りの日数は今の
         # 秒の時刻から数える。原作の文は、残す行ではそのまま（字下げ + 一覧の + の行）。
         access = (ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")
-        gift = {(f.source, f.line): f for f in fixes if "plan 2026-12-05-server-release-wide-fixes" in f.basis}
+        gift = {(f.source, f.line): f for f in fixes if "plan 2026-12-05-server-release-wide-fixes" in f.basis and "§1.1" in f.basis}
         self.assertEqual({("AccessClass.as", 1706), ("AccessClass.as", 1158), ("AccessClass.as", 1168), ("AccessClass.as", 1174),
                           ("AccessClass.as", 796), ("GiftLog.as", 66)}, set(gift))
         for (name, number), fix in gift.items():
@@ -360,6 +362,22 @@ class SourceFixTests(unittest.TestCase):
         self.assertEqual(("gift.removeAt(4); " + access[795].strip(),), gift[("AccessClass.as", 796)].after)
         log = (ORIGINALS / "GiftLog.as").read_text(encoding="utf-8").split("\n")[65].strip()
         self.assertEqual((log.replace("param1.Main.server_time", now),), gift[("GiftLog.as", 66)].after)
+        # 練習とチャレンジのログ（plan 2026-12-05-server-release-wide-fixes の E3・§1.2）: :393 は練習とチャレンジ（要求の AREA が 998・999）も
+        # ログを置き、置く写しの party を要求の partydata + "<>" + 写しの隊にする。:449 は練習とチャレンジの savelog を、保存の処理の枝（原作の行は
+        # 行の終わりに残る）の前で受け、今の mso の値を返す（mso を書かず flush しない）。
+        practice = {number: next(f for f in fixes if f.source == "AccessClass.as" and f.line == number) for number in (393, 449)}
+        for number, fix in practice.items():
+            original = access[number - 1].rstrip("\r")
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + fix.after[0], line("AccessClass.as", number).rstrip("\r"))
+            self.assertIn("plan 2026-12-05-server-release-wide-fixes の D1・E3・§1.2", fix.basis, number)
+        self.assertNotIn("replayArea != 998", practice[393].after[0])
+        party = ('if(replayArea == 998 || replayArea == 999) { replaySO.data.floor.party = this.loader.data.partydata + "<>" + '
+                 'replaySO.data.floor.party.split("<>")[1]; } var replayLog:Object = new Object(); replayLog.floor = replaySO.data.floor;')
+        self.assertIn("if(replayNo != \"\") { " + party, practice[393].after[0])
+        self.assertEqual(('else if(inmode == "savelog" && (replayArea == 998 || replayArea == 999)) { this.loader.data.charaData = this.main.mso.data.chara; '
+                          'this.loader.data.partyData = this.main.mso.data.party; this.loader.data.questData = this.main.mso.data.quest; '
+                          'this.loader.data.itemData = this.main.mso.data.item; this.main.accessEnd(this.loader.data.mode,this.loader.data); } '
+                          + access[448].strip(),), practice[449].after)
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):

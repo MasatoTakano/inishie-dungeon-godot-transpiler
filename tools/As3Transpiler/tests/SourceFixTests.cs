@@ -27,7 +27,9 @@ namespace As3Transpiler.Tests;
 // MesDialog.as:344。plan 2026-12-05-no-twitter の T1・§1.2。ボタンは置き場の原作のクラスの生成物）と、タイトルを外す前のコードの窓の片付け
 // （TitleScreen.as:2740。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 7。窓の closeSet は置き場の原作の関数）と、ひみつのコードと贈り物
 // （AccessClass.as:796・:1158-1164・:1168・:1174-1175・:1706 と GiftLog.as:66。plan 2026-12-05-server-release-wide-fixes §1.1。要求ごとの mso・応答・
-// コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）をここで確かめる。
+// コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）と、練習とチャレンジの
+// ログ（AccessClass.as:393・:449。同 plan §1.2。要求ごとの mso・応答・InishieReplayLog と、loadlog の応答を置き場の原作の PlayData の読み方で
+// 読んだ値）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -36,7 +38,7 @@ public sealed class SourceFixTests
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
           "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
-          "TitleScreen.as", "CodeWindow.as", "GiftLog.as" };
+          "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1567,6 +1569,58 @@ public sealed class SourceFixTests
             }
             """,
         ["MTrandom.as"] = string.Join("\n", Patched.Value["MTrandom.as"]),
+        // ---- 練習とチャレンジのログ（AccessClass.as:393・:449 の intent。plan 2026-12-05-server-release-wide-fixes §1.2） ----
+        // PlayData の代わり: 原作の PlayData の読み方（DataLoad・練習の隊 practiceDataSet・getSaveData・ログの logPartySet）をそのまま入れ、
+        // 読むフィールド（Main の zombie_index・save_data・myData・logData・otherData・控え・消した品と地図）だけを持つ。
+        ["PlayDataReadProbe.as"] = $$"""
+            package
+            {
+               public class PlayDataReadProbe
+               {
+                  public var Main:Object;
+                  public var save_data:Object;
+                  public var myData:DataClass;
+                  public var logData:DataClass;
+                  public var otherData:DataClass;
+                  private var backup_charadata:String;
+                  private var backup_partydata:String;
+                  private var backup_myquest:String;
+                  private var backup_itemData:String;
+                  public var del_items:Vector.<String>;
+                  public var del_maps:Vector.<String>;
+
+                  public function PlayDataReadProbe()
+                  {
+                     this.Main = new Object();
+                     this.Main.zombie_index = 0;
+                     this.save_data = new Object();
+                     this.save_data.chara = [];
+                     this.myData = new DataClass();
+                     this.logData = new DataClass();
+                     this.otherData = new DataClass();
+                  }
+
+            {{Function("PlayData.as", "public function getSaveData")}}
+
+            {{Function("PlayData.as", "public function DataLoad")}}
+
+            {{Function("PlayData.as", "public function itemDataSet")}}
+
+            {{Function("PlayData.as", "public function practiceDataSet")}}
+
+            {{Function("PlayData.as", "public function charaPlayDataSet")}}
+
+            {{Function("PlayData.as", "public function partyDataSet")}}
+
+            {{Function("PlayData.as", "public function backupDataSet")}}
+
+            {{Function("PlayData.as", "public function logPartySet")}}
+               }
+            }
+            """,
+        ["DataClass.as"] = string.Join("\n", Patched.Value["DataClass.as"]),
+        ["PartyData.as"] = string.Join("\n", Patched.Value["PartyData.as"]),
+        ["CharaPlayData.as"] = string.Join("\n", Patched.Value["CharaPlayData.as"]),
         // ---- 小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220 の intent。plan 2026-12-05-minimap-unique-color） ----
         // 床の品（DropItem）の代わり: viewSet が読む升 mx・my と、品の印 myItemInfo.rare。
         ["MiniMapDropProbe.as"] = """
@@ -2941,26 +2995,164 @@ public sealed class SourceFixTests
         Assert.Equal("3", Path3(setup.Probe, "main", "log_id"));
     }
 
-    [Fact]
-    public void 練習とチャレンジのsavelogはログを置かない()
+    // ---- 練習とチャレンジのログ（intent AccessClass.as:393・:449。plan 2026-12-05-server-release-wide-fixes の E3・§1.2） ----
+
+    // 練習の隊（図鑑の編成の窓の pt_mem_str）。PC は slotNo 1 の cID1（Replay の myPC.slotNo）。
+    private const string PracticeMembers = "cID1,,0/cID0,,1";
+    private const string PracticeXml = "<data><mapdata map_no=\"501_1\">P1</mapdata></data>";
+    private const string ChallengeXml = "<data><mapdata map_no=\"601_5\">C5</mapdata></data>";
+    // 練習の日誌の要求の quest・持ち物（送る前の playSave〔MenuWindow.as:141-145 → PlayScreen.as:5638-5684〕が入れた、練習の今の値）。
+    private static readonly string PracticeQuest = "1,0/" + string.Join("/", Enumerable.Repeat("0,0", 39));
+    private const string PracticeItem = "300,c,,cID1,0,0";
+
+    // 練習とチャレンジの savelog の要求（PlayScreen.accessSet :5929-5944 が logtype 3・4・6 の partydata を "<>" の無い形にする。チャレンジは
+    // chara・quest・item も ""）。killdata・pickupdata は練習とチャレンジでは空（PlayScreen.killListGet :6150・pickUpListGet :6178）。
+    // エラーの報告（logtype 6）は error も送る（AccessClass.access :83-86）。
+    private static void PracticeLog(ReplaySetup setup, string party, string chara, string quest, string item, double logType, string logData, double logFrame)
     {
-        // 練習（998）とチャレンジ（999）の savelog（logtype 3・4・6。PlayScreen.as:5929-5944）は、partydata に "<>" が無く、続く :453 の
-        // split("<>")[1].split が undefined への呼び出しの TypeError #1010 になる（原作のオフライン版でも同じ）。その前にログを置かない。
+        (string, object?)[] request =
+        {
+            ("charadata", chara), ("partydata", party), ("questdata", quest), ("itemdata", item), ("mydata", "cID1,1,い,1,kNo1,4,90,28,-1,-1,-1"),
+            ("logtype", logType), ("logdata", logData), ("logframe", logFrame), ("delitem", ""), ("delmap", ""), ("selldata", ""), ("killdata", ""),
+            ("pickupdata", ""),
+        };
+        SendReplay(setup, "savelog", "<data></data>", logType == 6d ? request.Append(("error", (object?)"E")).ToArray() : request);
+    }
+
+    // mapload の時の getSaveData（PlayData.as:131-160）の値。
+    private static void SaveData(ReplaySetup setup, object saved) => AsOps.Set(Path3(setup.Probe, "main", "playData"), "saveData", saved);
+
+    private static AsArray SaveArray(string chara, string party, string quest, string item)
+    {
+        var saved = new AsArray();
+        saved.push("datasave", "acc", chara, party, quest, item);
+        return saved;
+    }
+
+    // 保存（mso）の chara・party・quest・item・図鑑・贈り物・dropRandIndex と flush の数。
+    private static object?[] MsoState(ReplaySetup setup) =>
+        AccountData.Append("dropRandIndex").Select(name => Stored(setup.Probe, name)).Append(Flushes(setup.Probe)).ToArray();
+
+    [Fact]
+    public void 練習とチャレンジのsavelogは保存を変えずに今の保存の値を返し要求の練習の形と写しの隊のpartyでログを置く()
+    {
+        // 原作の疑似サーバは、partydata に "<>" の無い練習とチャレンジの savelog（logtype 3・4・6）で :453 の split("<>")[1].split が TypeError
+        // #1010 になる。:449 は保存の処理をせず、応答のキャラ・パーティー・quest・持ち物を今の mso の値にする（Main.accessEnd の savelog が
+        // DataLoad で myData へ入れる: Main.as:709-745。練習の日誌は送る前の playSave が myData と save_data を練習の値にしている）。:393 は
+        // ログを置き、写しの party を要求の partydata + "<>" + 写しの隊にする（再生の firstSet・playSet が AREA・FLOOR・XX を読む: PlayScreen.as:437-445・
+        // :539-549。PlayData.partyDataSet は "<>" が無いと TypeError: PlayData.as:480-484）。キャラ・quest・持ち物は写しの値（遊びの始まりの値）。
         var setup = Replay();
         MapLoad(setup, "1_2", 0d, DungeonXml);
         SaveLog(setup, "L1", 0d, 1176d, "", "");
-        string? stored = setup.Save.Read("InishieReplayLog", "/");
-        foreach (var (party, chara) in new[] { ("998,5,20", SentChara), ("999,5", "") })
+        // 練習（図鑑の番号 5・数 20）: mapload の時の save_data.party は、practiceDataSet の DataLoad（BookWindow.as:939 → PlayData.as:398-401・:195）が
+        // 入れた "<>" + 隊。
+        SaveData(setup, SaveArray(FloorChara, "<>" + PracticeMembers, Quest40, FloorItem));
+        MapLoad(setup, "501_1", 0d, PracticeXml);
+        var before = MsoState(setup);
+        PracticeLog(setup, "998,5,20", SentChara, PracticeQuest, PracticeItem, 3d, "LP", 900d);
+        Assert.Equal(new object?[] { "savelog" }.Concat(before[..4]).ToArray(),
+            Fields(ReplayEnd(setup), new[] { "mode", "charaData", "partyData", "questData", "itemData" }));
+        Assert.Equal(before, MsoState(setup));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+        var log = ReplayLog(setup);
+        object?[] practiceFloor =
+            { FloorChara, "998,5,20<>" + PracticeMembers, Quest40, FloorItem, FloorMain, "P1", null, null, null, null, "", 0d, "", "501_1" };
+        Assert.Equal(new object?[] { "LP", 900d, 3d, ReplayVersion, "", "" }, Fields(Path3(log, "logs", "2"), LogNamesOfLog));
+        Assert.Equal(practiceFloor, Fields(Path3(log, "logs", "2", "floor"), FloorNames));
+        Assert.Equal(new object?[] { "2", 3d, "2", AsUndefined.Value },
+            new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(setup.Probe, "main", "log_id"), Path3(log, "logs", "1") });
+        // ログの空の要求（18,000 フレーム以上・120,000 字超: PlayScreen.as:5893）は置かず、応答は同じ。
+        PracticeLog(setup, "998,5,20", SentChara, PracticeQuest, PracticeItem, 3d, "", 18000d);
+        Assert.Equal(before[..4], Fields(ReplayEnd(setup), new[] { "charaData", "partyData", "questData", "itemData" }));
+        Assert.Equal(new object?[] { "2", 3d }, new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next") });
+        // チャレンジ（図鑑の番号 5。エラーの報告 logtype 6）: practiceDataSet を通らない（BookWindow.as:933-945）ので、写しの party は今の保存の物。
+        SaveData(setup, SaveArray(FloorChara, FloorParty, Quest40, FloorItem));
+        MapLoad(setup, "601_5", 0d, ChallengeXml);
+        before = MsoState(setup);
+        PracticeLog(setup, "999,5", "", "", "", 6d, "LC", 450d);
+        Assert.Equal(new object?[] { "savelog" }.Concat(before[..4]).ToArray(),
+            Fields(ReplayEnd(setup), new[] { "mode", "charaData", "partyData", "questData", "itemData" }));
+        Assert.Equal(before, MsoState(setup));
+        log = ReplayLog(setup);
+        Assert.Equal(new object?[] { "LC", 450d, 6d, ReplayVersion, "", "" }, Fields(Path3(log, "logs", "3"), LogNamesOfLog));
+        Assert.Equal(new object?[] { FloorChara, "999,5<>cID1,,0/cID0,,1", Quest40, FloorItem, FloorMain, "C5", "", "601_5" },
+            Fields(Path3(log, "logs", "3", "floor"), new[] { "chara", "party", "quest", "item", "mainchara", "mapdata", "emerge", "map_name" }));
+        Assert.Equal(new object?[] { "3", 4d, "3", AsUndefined.Value },
+            new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(setup.Probe, "main", "log_id"), Path3(log, "logs", "2") });
+        // 保存の中身（flush した物）を読み直しても同じ。
+        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+        Assert.Equal(new object?[] { "LC", "999,5<>cID1,,0/cID0,,1", "3" },
+            new[] { Path3(stored, "logs", "3", "logdata"), Path3(stored, "logs", "3", "floor", "party"), AsOps.Get(stored, "last") });
+    }
+
+    // DataClass（PlayData の myData・logData・otherData）は MovieClip で、構築がタイムラインを資産の口から引く。絵の無い口を渡す
+    // （空の 1 フレームのタイムライン）。
+    private sealed class NoAssets : IFlashAssets
+    {
+        public BitmapAsset? Bitmap(string className) => null;
+        public object? Sound(string className) => null;
+        public TimelineSymbol? MovieClip(string className) => null;
+    }
+
+    private static object PlayDataRead() =>
+        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.PlayDataReadProbe", throwOnError: true)!),
+            new FlashEnvironment { Assets = new NoAssets() })!;
+
+    private static object?[] VectorItems(object? vector) =>
+        Enumerable.Range(0, (int)AsOps.ToNumber(AsOps.Get(vector, "length"))).Select(i => AsOps.GetIndex(vector, (double)i)).ToArray();
+
+    private static readonly string[] MemberNames =
+        { "ID", "NAME", "NO", "JOB", "AVATAR", "LV", "EXP", "HP", "EQUIP_WEAPON", "EQUIP_SHIELD", "EQUIP_RING", "ZOMBIE_TIME", "UNDEAD" };
+
+    // 隊のキャラごとの欄と持ち物（playSet・PlayerChara.statSet2 が読む: PlayScreen.as:539・PlayerChara.as:1277-1323）。
+    private static object?[][] Members(object? data) =>
+        VectorItems(Path3(data, "party_data", "memData"))
+            .Select(member => Fields(member, MemberNames).Append(AsOps.Call(AsOps.Get(member, "ITEM"), "join", "/")).ToArray()).ToArray();
+
+    private static object?[] PartyHead(object? data) =>
+        new[] { "AREA", "FLOOR", "XX", "YY", "SEED", "TIME" }.Select(name => (object?)AsOps.ToNumber(Path3(data, "party_data", name))).ToArray();
+
+    [Fact]
+    public void 練習とチャレンジのログのloadlogは原作のlogPartySetが練習とチャレンジの階として読み練習は元の隊と同じ値で始まる()
+    {
+        // 元の練習: 保存の応答の DataLoad（myData と控え）の後、図鑑の編成で practiceDataSet（BookWindow.as:939）が控えの値と "<>" + 隊で
+        // otherData を作り、遊び（playSet の practice の枝: PlayScreen.as:513-521）は otherData から始まる。mapload の写しは getSaveData の値。
+        var original = PlayDataRead();
+        AsOps.Call(original, "DataLoad", FloorChara, FloorParty, Quest40, FloorItem + "/300,c,,,1,0", AsOps.Get(original, "myData"));
+        AsOps.Call(original, "practiceDataSet", "<>" + PracticeMembers);
+        var setup = Replay();
+        // ぼうけんしゃ の ログの窓の loadlog（最新のログ。次のログを置くと消える: R3）の応答を、原作の logPartySet（Main.accessEnd の loadlog:
+        // Main.as:635-639）で読む。再生の firstSet（PlayScreen.as:437-445）は AREA が 999 ならチャレンジ、998 なら練習で、FLOOR を図鑑の番号、
+        // playSet（:539-549）は XX を数にする。
+        object ReadLog(string number, object?[] head)
         {
-            var error = Assert.Throws<AsTypeError>(() => SendReplay(setup, "savelog", "<data></data>", ("charadata", chara), ("partydata", party),
-                ("questdata", Quest40), ("itemdata", FloorItem), ("mydata", "cID0,0,あ,0,kNo0,5,120,35,-1,-1,-1"), ("logtype", 4d), ("logdata", "LP"),
-                ("logframe", 900d), ("delitem", ""), ("delmap", ""), ("selldata", ""), ("killdata", ""), ("pickupdata", "")));
-            Assert.Equal(1010, error.errorID);
-            var log = ReplayLog(setup);
-            Assert.Equal(new object?[] { "1", 2d, "L1", AsUndefined.Value }, new[] { AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(log, "logs", "1", "logdata"), Path3(log, "logs", "2") });
-            Assert.Equal(stored, setup.Save.Read("InishieReplayLog", "/"));
-            Assert.Equal("1", Path3(setup.Probe, "main", "log_id"));
+            SendReplay(setup, "loadlog", "<data></data>", ("mydata", number), ("logtype", 0d));
+            Assert.Equal("loadlog", GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
+            var read = PlayDataRead();
+            AsOps.Call(read, "logPartySet", Fields(ReplayEnd(setup), new[] { "infodata", "mainchara", "charadata", "partydata", "questdata", "itemdata" })
+                .Append("LOG").ToArray());
+            Assert.Equal(head, PartyHead(AsOps.Get(read, "logData")));
+            return AsOps.Get(read, "logData")!;
         }
+        SaveData(setup, AsOps.Call(original, "getSaveData")!);
+        MapLoad(setup, "501_1", 0d, PracticeXml);
+        PracticeLog(setup, "998,5,20", SentChara, PracticeQuest, PracticeItem, 3d, "LP", 900d);
+        var played = ReadLog("1", new object?[] { 998d, 5d, 20d, 0d, 0d, 0d });
+        SaveData(setup, SaveArray(FloorChara, FloorParty, Quest40, FloorItem));
+        MapLoad(setup, "601_5", 0d, ChallengeXml);
+        PracticeLog(setup, "999,5", "", "", "", 3d, "LC", 450d);
+        ReadLog("2", new object?[] { 999d, 5d, 0d, 0d, 0d, 0d });
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+        // 練習の再生（playSet の practice と replay の枝: :513-517 は logData を読む）は、元の otherData と同じ隊（slotNo は logPartySet が詰め直す:
+        // PlayData.as:605-616。原作の再生と同じ）・SEED・TIME・YY・quest・袋で始まる。
+        var practiced = AsOps.Get(original, "otherData");
+        Assert.Equal(new object?[] { 0d, 0d, 0d, 0d, 0d, 0d }, PartyHead(practiced));
+        Assert.Equal(PartyHead(practiced)[3..], PartyHead(played)[3..]);
+        Assert.Equal(new object?[] { "cID1", "cID0" }, Members(practiced).Select(member => member[0]).ToArray());
+        Assert.Equal(Members(practiced), Members(played));
+        foreach (var name in new[] { "quest_lv", "quest_point", "inventory_data" })
+            Assert.Equal(VectorItems(AsOps.Get(practiced, name)), VectorItems(AsOps.Get(played, name)));
+        Assert.Equal("300,c,", VectorItems(AsOps.Get(played, "inventory_data"))[0]);
     }
 
     [Fact]
@@ -3122,7 +3314,7 @@ public sealed class SourceFixTests
         FirstReplay(setup);
         Assert.Equal(("", "first"), (Path3(setup.Probe, "main", "log_id"), GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]));
         Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
-        // ログを置く（:393）と同じ番号。置かない要求（空の logdata）は変えない（ログの無い死亡と練習は、その意図差分のテストで見る）。
+        // ログを置く（:393）と同じ番号。置かない要求（空の logdata）は変えない（ログの無い死亡と練習・チャレンジは、その意図差分のテストで見る）。
         MapLoad(setup, "1_2", 0d, DungeonXml);
         SaveLog(setup, "L1", 0d, 1176d, "", "");
         Assert.Equal("1", Path3(setup.Probe, "main", "log_id"));
