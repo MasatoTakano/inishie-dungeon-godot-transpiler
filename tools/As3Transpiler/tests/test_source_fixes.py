@@ -4,10 +4,10 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 60 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 62 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
   4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
-  milkyway の種と時刻）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  milkyway の種と時刻・墓の文の 2 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと60件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと62件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -225,7 +225,8 @@ class SourceFixTests(unittest.TestCase):
                           ("MapIcon.as", 26, 26), ("MapIcon.as", 45, 45), ("MapIcon.as", 149, 149), ("MapIcon.as", 214, 214),
                           ("MapIcon.as", 220, 220),
                           ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
-                          ("AccessClass.as", 1009, 1009)],
+                          ("AccessClass.as", 1009, 1009),
+                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -287,6 +288,22 @@ class SourceFixTests(unittest.TestCase):
             self.assertIn('SharedObject.getLocal("InishieReplayLog","/")', replay.after[0])
             self.assertIn("plan 2026-12-05-original-replay", replay.basis)
             self.assertEqual(number in (378, 393), "this.main.log_id = " in replay.after[0], number)
+        # 墓の文の意図差分（plan 2026-12-05-grave-text §1.3）: :393 は番号を取り（logdata が "" でも、死んだキャラが保存にあれば）、:1000 は
+        # ゾンビの判定の後に文を項目の text へ置いて flush し（原作の文は行の終わりに残る）、:1071 は graveload の枝で graveload2 も受け、
+        # :1089 は項目の文を LOG_TEXT2（"|" + 文）で返す。
+        for number in (393, 1000, 1071, 1089):
+            original = (ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")[number - 1].rstrip("\r")
+            grave = next(f for f in fixes if f.source == "AccessClass.as" and f.line == number)
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + grave.after[0], line("AccessClass.as", number).rstrip("\r"))
+            self.assertIn("plan 2026-12-05-grave-text", grave.basis)
+        grave = {number: next(f for f in fixes if f.source == "AccessClass.as" and f.line == number).after[0] for number in (393, 1000, 1071, 1089)}
+        self.assertIn('var replayNo:String = "";', grave[393])
+        self.assertTrue(grave[1000].endswith((ORIGINALS / "AccessClass.as").read_text(encoding="utf-8").split("\n")[999].strip()))
+        self.assertIn("var graveDate:Date = new Date();", grave[1000])
+        self.assertIn("replaySO.data.logs[replayNo].text = ", grave[1000])
+        self.assertIn("replaySO.flush();", grave[1000])
+        self.assertEqual('else if(inmode == "graveload" || inmode == "graveload2")', grave[1071])
+        self.assertIn('"|" + graveLog.text', grave[1089])
         # 再生の mapload の party・quest（§1.2 の 4）: 原作の文の this.main.mso.data を mapStore に替え、:1214 の頭で mapStore を決める
         # （replay が 0 なら今の保存、でなければログの写し）。
         for number in (1214, 1216, 1405):

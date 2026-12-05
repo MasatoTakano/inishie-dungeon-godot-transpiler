@@ -46,6 +46,10 @@ public sealed class FlashEnvironment
     // 同じ値になる: plan「実機プレイで B10 まで」§3）。
     public Func<double>? Clock { get; set; }
 
+    // 時間帯の口。Date の地方時の読み（getMonth ほか）が、今の時刻の時差を決めるのに使う（Flash Player は OS の時間帯。Ruffle は
+    // locale.get_timezone）。Host は既定でその機械の時間帯。
+    public TimeZoneInfo? TimeZone { get; set; }
+
     // trace の出力先。リリース版の Flash Player は trace を表示しないので、未設定なら捨てる。
     public Action<string>? Trace { get; set; }
 

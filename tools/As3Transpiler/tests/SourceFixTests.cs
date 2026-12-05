@@ -21,14 +21,17 @@ namespace As3Transpiler.Tests;
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
 // 乗せた F の品の点の fillRect の矩形・順・色を、原作の行と置き場の色の表と plan U3 の色と比べる）と、原作のリプレイの段の字（RePlay.as:17・
 // :68・:147・:240 と Main.as:458 の再生中。plan 2026-12-05-original-replay §1.4。記録したログの形と、再生の段・原作の字との当たり）と、
-// milkyway の種と時刻（AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5。要求ごとの mso と応答）をここで確かめる。
+// milkyway の種と時刻（AccessClass.as:1009。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 5。要求ごとの mso と応答）と、墓の文（AccessClass.as
+// :393・:1000・:1071・:1089。plan 2026-12-05-grave-text §1.2・§1.3。死亡の要求ごとの文・番号・graveload と graveload2 の応答。敵・NPC・階の
+// 名前と死因の語は、置き場の原作の表のクラスの生成物と data/inishieFirst.xml から読む）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
+          "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1471,8 +1474,9 @@ public sealed class SourceFixTests
                }
             }
             """,
-        // Main の代わり: 保存（mso）・版・log_id・PlayData（getSaveData）・PlayScreen（map_name・myPC）・タイトルの墓の窓と職業の名前・
-        // compressData（印を付けるだけ）・accessEnd と accessError の記録。
+        // Main の代わり: 保存（mso）・版・log_id・PlayData（getSaveData）・PlayScreen（map_name・myPC・職業の名前）・タイトルの墓の窓と職業の名前・
+        // compressData（印を付けるだけ）・accessEnd と accessError の記録。墓の文の表（敵と NPC の名前・階の名前・死因の語）は原作のクラス
+        // （Main.as:195-198 と同じ構築）で、tables が起動の応答（Main.as:812-813）と同じに data/inishieFirst.xml から入れる。
         ["ReplayMainProbe.as"] = """
             package
             {
@@ -1487,12 +1491,20 @@ public sealed class SourceFixTests
                   public var modes:Array;
                   public var ends:Array;
                   public var errors:Array;
+                  public var language_no:int = 0;
+                  public var myCharaData:CharaData;
+                  public var myDyingMessage:DyingMessage;
+                  public var floorName:FloorName;
 
                   public function ReplayMainProbe()
                   {
                      this.mso = new AccountSaveProbe();
                      this.playData = new ReplayDataProbe();
+                     this.myCharaData = new CharaData();
+                     this.myDyingMessage = new DyingMessage();
+                     this.floorName = new FloorName(this);
                      this.myPlayScreen = new Object();
+                     this.myPlayScreen.JOBnames = ["P0","P1"];
                      this.myPlayScreen.map_name = "";
                      this.myPlayScreen.myPC = new Object();
                      this.myPlayScreen.myPC.slotNo = 0;
@@ -1503,6 +1515,13 @@ public sealed class SourceFixTests
                      this.modes = [];
                      this.ends = [];
                      this.errors = [];
+                  }
+
+                  public function tables(param1:String) : void
+                  {
+                     var _loc2_:* = new XML(param1);
+                     this.myCharaData.dataSet(_loc2_.chalist,_loc2_.enelist,_loc2_.droplist);
+                     this.floorName.nameSet(_loc2_.floorname);
                   }
 
                   public function accessEnd(param1:String, param2:*) : void
@@ -1523,6 +1542,11 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // 墓の文の表の原作のクラス（差分は無い。置き場の写しをそのまま生成する）。
+        ["CharaData.as"] = string.Join("\n", Patched.Value["CharaData.as"]),
+        ["CharaDatas.as"] = string.Join("\n", Patched.Value["CharaDatas.as"]),
+        ["FloorName.as"] = string.Join("\n", Patched.Value["FloorName.as"]),
+        ["DyingMessage.as"] = string.Join("\n", Patched.Value["DyingMessage.as"]),
         ["ReplayDataProbe.as"] = """
             package
             {
@@ -2560,11 +2584,19 @@ public sealed class SourceFixTests
 
     private sealed record ReplaySetup(object Probe, FlashEnvironment Environment, MemorySave Save);
 
+    // 今の時刻の口（墓の文の時刻: milkyway の new Date()）は 2027-01-02 18:07 UTC で、時間帯の口は +9:00。地方時は 1 月 3 日 3 時 7 分
+    // （月と日は詰めず、時と分は 2 桁: plan 2026-12-05-grave-text §1.2）。
+    private static readonly double GraveClock = new DateTimeOffset(2027, 1, 2, 18, 7, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+    private const string GraveTime = "1/3 03:07";
+
     // save を渡すと、その保存の次の起動（新しい環境。SharedObject は保存から読み直す）。
     private static ReplaySetup Replay(MemorySave? save = null)
     {
         save ??= new MemorySave();
-        var environment = new FlashEnvironment { RandomSeed = 1, Save = save };
+        var environment = new FlashEnvironment
+        {
+            RandomSeed = 1, Save = save, Clock = () => GraveClock, TimeZone = TimeZoneInfo.CreateCustomTimeZone("+9", TimeSpan.FromHours(9), "+9", "+9"),
+        };
         var probe = AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated.ReplayLogProbe", throwOnError: true)!), environment)!;
         var data = Path3(probe, "main", "mso", "data");
         foreach (var (name, value) in new (string, object?)[]
@@ -2600,12 +2632,42 @@ public sealed class SourceFixTests
             ("itemdata", FloorItem), ("mydata", "cID0,0,あ,0,kNo0,5,120,35,-1,-1,-1"), ("logtype", logType), ("logdata", logData), ("logframe", logFrame),
             ("delitem", delItem), ("delmap", delMap), ("selldata", ""), ("killdata", ""), ("pickupdata", ""));
 
-    // deadsave の要求（疑似サーバのモードは milkyway: AccessClass.access :91-115）。gameover は PC が死んだとき 1。
-    private static void MilkyWay(ReplaySetup setup, string dieId, double gameOver, string logData, double logFrame) =>
-        SendReplay(setup, "milkyway", "<data></data>", ("charadata", SentChara), ("partydata", "1,2,8,9<>cID0,,0"), ("questdata", Quest40),
+    // deadsave の要求（疑似サーバのモードは milkyway: AccessClass.access :91-115）。gameover は PC が死んだとき 1。mydata は死んだキャラ
+    // （名前 い・職業 1・LV 4: PlayScreen.as:5709）、party は partydata の "<>" の前（AREA,FLOOR,…）、dieinfo は「倒した相手,死因の番号」（:5767）。
+    private static void MilkyWay(ReplaySetup setup, string dieId, double gameOver, string logData, double logFrame, string party = "1,2,8,9",
+        string dieInfo = ",-1") =>
+        SendReplay(setup, "milkyway", "<data></data>", ("charadata", SentChara), ("partydata", party + "<>cID0,,0"), ("questdata", Quest40),
             ("itemdata", FloorItem), ("mydata", dieId + ",1,い,1,kNo1,4,90,0,-1,-1,-1<>200,b,,cID1,0,0"), ("logtype", 1d), ("logdata", logData),
-            ("logframe", logFrame), ("dieinfo", ",-1"), ("dieid", dieId), ("gameover", gameOver), ("delitem", ""), ("delmap", ""), ("selldata", ""),
+            ("logframe", logFrame), ("dieinfo", dieInfo), ("dieid", dieId), ("gameover", gameOver), ("delitem", ""), ("delmap", ""), ("selldata", ""),
             ("killdata", ""), ("pickupdata", ""));
+
+    // ---- 墓の文の期待値の材料（原作の名前と語をテストへ写さない。表は ReplayMainProbe の原作のクラスの生成物から読む） ----
+
+    // 起動の応答（Main.as:812-813）と同じに、敵と NPC の表・階の名前を data/inishieFirst.xml から入れる。
+    private static void GraveTables(ReplaySetup setup) =>
+        AsOps.Call(Path3(setup.Probe, "main"), "tables", File.ReadAllText(Path.Combine(GenerationTests.Root, "data", "inishieFirst.xml")));
+
+    private static string TableName(ReplaySetup setup, string list, int number) =>
+        AsOps.ToString(AsOps.Get(AsOps.GetIndex(Path3(setup.Probe, "main", "myCharaData", list), (double)number), "NAME"));
+
+    // 階のかなの名前（FloorName.nameGet の [0]）と、階ごとの名前（name2。無ければ undefined）。
+    private static string FloorWord(ReplaySetup setup, int area, int floor) =>
+        AsOps.ToString(AsOps.GetIndex(AsOps.Call(Path3(setup.Probe, "main", "floorName"), "nameGet", (double)area, (double)floor), 0d));
+
+    private static object? FloorOwnName(ReplaySetup setup, int area, int floor) =>
+        AsOps.GetIndex(AsOps.GetIndex(Path3(setup.Probe, "main", "floorName", "name2"), (double)area), (double)floor);
+
+    // 死因のかなの語（DyingMessage.mesA）。
+    private static string CauseWord(ReplaySetup setup, int number) =>
+        AsOps.ToString(AsOps.GetIndex(Path3(setup.Probe, "main", "myDyingMessage", "mesA"), (double)number));
+
+    // 墓の文（plan 2026-12-05-grave-text §1.2）: 時刻|Lv 行|階 で|相手 に|死因。 死んだキャラは MilkyWay の mydata（LV 4・職業 1・名前 い）で、
+    // 職業の名前は PlayScreen.JOBnames（ReplayMainProbe の "P1"）。killer が null なら相手の語は無い。
+    private static string GraveText(string floor, string? killer, string cause) =>
+        GraveTime + "|Lv4 P1 の い は|" + floor + " で|" + (killer == null ? "" : killer + " に|") + cause;
+
+    // 番号の項目の文。
+    private static object? StoredText(ReplaySetup setup, string number) => Path3(ReplayLog(setup), "logs", number, "text");
 
     private static object ReplayLog(ReplaySetup setup) => SharedObject.getLocal(setup.Environment, "InishieReplayLog", "/").data;
 
@@ -2713,21 +2775,79 @@ public sealed class SourceFixTests
     }
 
     [Fact]
-    public void ログの無い死亡は死んだキャラの欄11を空にする()
+    public void ログの空の死亡も番号を取り欄11と文を置きlastとlog_idは再生できるログのままで雇ったNPCの死は何も置かない()
     {
-        // R1（墓の窓は死んだキャラの最後の階のログ）: ログのある死亡の後、復活・リセットしたキャラが、ログの空になる階（18,000 フレーム以上・
-        // 120,000 字超: PlayScreen.as:5727）で死ぬと、欄 11 を "" にする（前の死亡のログを墓に出さない）。応答の charaData と mso に載る。
+        // G3（plan 2026-12-05-grave-text）: ログの空になる階（18,000 フレーム以上・120,000 字超: PlayScreen.as:5727）の死亡も、next の番号で項目
+        // （logdata は ""）を置き、死んだキャラの欄 11 をその番号にする（墓の窓が文を読む）。last と Main.log_id は再生できる最新のログのまま。
         var setup = Replay();
         MapLoad(setup, "1_2", 0d, DungeonXml);
-        MilkyWay(setup, "cID1", 0d, "L1", 1500d);
-        Assert.Equal(new[] { "", "1" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
-        SaveLog(setup, "", 0d, 1600d, "", "");
-        MapLoad(setup, "1_3", 0d, DungeonXml);
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
         MilkyWay(setup, "cID1", 0d, "", 18000d);
-        Assert.Equal(new[] { "", "" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
-        Assert.Equal(new[] { "", "" }, LogNames(ReplayResponse(setup, "charaData")));
-        // ログは置かない（最新は 1 のまま。消すのは次にログを置くとき）。
-        Assert.Equal(("1", 2d, "1"), (AsOps.Get(ReplayLog(setup), "last"), AsOps.Get(ReplayLog(setup), "next"), Path3(setup.Probe, "main", "log_id")));
+        var log = ReplayLog(setup);
+        Assert.Equal(new[] { "", "2" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        Assert.Equal(new[] { "", "2" }, LogNames(ReplayResponse(setup, "charaData")));
+        Assert.Equal(new object?[] { "", 18000d, 1d, ReplayVersion, "", "" }, Fields(Path3(log, "logs", "2"), LogNamesOfLog));
+        Assert.Equal(GraveText(FloorWord(setup, 1, 2), null, "たおれた。"), StoredText(setup, "2"));
+        // 最新のログ（1。どのキャラの欄 11 も指さない）は last の指す物として残る。
+        Assert.Equal(("1", 3d, "1", "L1"), (AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(setup.Probe, "main", "log_id"), Path3(log, "logs", "1", "logdata")));
+        // 保存の中身（flush した物）にも文が入っている。
+        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+        Assert.Equal(new[] { StoredText(setup, "2"), "L1", "1", 3d }, new[] { Path3(stored, "logs", "2", "text"), Path3(stored, "logs", "1", "logdata"), AsOps.Get(stored, "last"), AsOps.Get(stored, "next") });
+        // 雇った NPC の死（PlayScreen.as:4004。dieid は保存のキャラに無く、logdata は ""）は何も置かない（番号も進めない）。
+        string? saved = setup.Save.Read("InishieReplayLog", "/");
+        MilkyWay(setup, "NPC-150", 0d, "", 18100d);
+        Assert.Equal(saved, setup.Save.Read("InishieReplayLog", "/"));
+        Assert.Equal(("1", 3d, "1", "savelog"), (AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(setup.Probe, "main", "log_id"), ReplayResponse(setup, "mode")));
+        Assert.Equal(new[] { "", "2" }, LogNames(Path3(setup.Probe, "main", "mso", "data", "chara")));
+        // 次にログを置く（savelog）と last が替わり、前の最新（1）は消える。cID1 の欄 11 が指す 2 は文ごと残る。
+        SaveLog(setup, "L3", 0d, 1300d, "", "");
+        log = ReplayLog(setup);
+        Assert.Equal(new object?[] { AsUndefined.Value, GraveText(FloorWord(setup, 1, 2), null, "たおれた。"), "L3", "3", 4d, "3" },
+            new[] { Path3(log, "logs", "1"), StoredText(setup, "2"), Path3(log, "logs", "3", "logdata"), AsOps.Get(log, "last"), AsOps.Get(log, "next"), Path3(setup.Probe, "main", "log_id") });
+    }
+
+    [Fact]
+    public void milkywayは死んだときの文を要求の欄と表から作り項目のtextに置く()
+    {
+        // plan 2026-12-05-grave-text §1.2: 時刻|Lv 行|階 で|相手 に|死因。 材料は要求の mydata・partydata・dieinfo と、表（敵と NPC の名前・
+        // 階の名前・死因のかなの語）と、判定の後の欄 12（ゾンビ）。gameover 1 は zombieRate が 0（AccessClass.as:951）で、欄 13 が 0 ならゾンビにならない。
+        var setup = Replay();
+        GraveTables(setup);
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        // 敵（ENE-1）に倒された死・ゾンビにならない・階ごとの名前のある階（B<階> の後に名前を続ける）。
+        Assert.NotEqual(AsUndefined.Value, FloorOwnName(setup, 1, 2));
+        string named = FloorWord(setup, 1, 2) + " " + AsOps.ToString(FloorOwnName(setup, 1, 2));
+        MilkyWay(setup, "cID0", 1d, "L1", 2000d, dieInfo: "ENE-1,3");
+        Assert.Equal(GraveText(named, TableName(setup, "enemyList", 1), CauseWord(setup, 3) + "。"), StoredText(setup, "1"));
+        Assert.NotEqual("1", AsOps.ToString(ReplayResponse(setup, "charaData")).Split('/')[0].Split(',')[12]);
+        // 保存の中身（flush した物）にも文が入っている。
+        Assert.Equal(StoredText(setup, "1"),
+            Path3(SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data, "logs", "1", "text"));
+        // 相手なし（dieinfo の "," の前が ""）: 相手の語は無く、死因は番号によらず「たおれた」。
+        MilkyWay(setup, "cID0", 1d, "L2", 2000d, dieInfo: ",5");
+        Assert.Equal(GraveText(named, null, "たおれた。"), StoredText(setup, "2"));
+        // 相手が NPC（NPC-<NO>。CharaDatas.as:96-100）。
+        MilkyWay(setup, "cID0", 1d, "L3", 2000d, dieInfo: "NPC-101,7");
+        Assert.Equal(GraveText(named, TableName(setup, "charaList", 101), CauseWord(setup, 7) + "。"), StoredText(setup, "3"));
+        // 相手が PC（PC-<ID>）: 要求と保存のキャラ（:965 の charaList）の同じ ID の名前。死んだキャラより前（:995 が文字列に戻した物）と後（配列のまま）。
+        MilkyWay(setup, "cID1", 1d, "L4", 2000d, dieInfo: "PC-cID0,2");
+        Assert.Equal(GraveText(named, "あ", CauseWord(setup, 2) + "。"), StoredText(setup, "4"));
+        MilkyWay(setup, "cID0", 1d, "L5", 2000d, dieInfo: "PC-cID1,2");
+        Assert.Equal(GraveText(named, "い", CauseWord(setup, 2) + "。"), StoredText(setup, "5"));
+        // 表に無い死因の番号（kill_mes の 40・41）は 0 番の語。階ごとの名前の無い階は B<階> だけ。
+        Assert.Equal(AsUndefined.Value, FloorOwnName(setup, 19, 5));
+        MilkyWay(setup, "cID0", 1d, "L6", 2000d, party: "19,5,8,9", dieInfo: "ENE-1,40");
+        Assert.Equal(GraveText(FloorWord(setup, 19, 5), TableName(setup, "enemyList", 1), CauseWord(setup, 0) + "。"), StoredText(setup, "6"));
+        // アンデッドの階（3,1: AccessClass.as:964）はゾンビになる（欄 12 が 1）: 死因の語の最後の「た」を「て」に替えて「、ゾンビになった。」を続ける。
+        // B<階> の形でない階（nameGet の固有の名前）は、階ごとの名前があっても続けない。
+        Assert.NotEqual(AsUndefined.Value, FloorOwnName(setup, 3, 1));
+        MilkyWay(setup, "cID1", 0d, "L7", 2000d, party: "3,1,8,9", dieInfo: "ENE-1,3");
+        Assert.Equal("1", AsOps.ToString(ReplayResponse(setup, "charaData")).Split('/')[1].Split(',')[12]);
+        Assert.EndsWith("た", CauseWord(setup, 3));
+        Assert.Equal(GraveText(FloorWord(setup, 3, 1), TableName(setup, "enemyList", 1), CauseWord(setup, 3)[..^1] + "て、ゾンビになった。"), StoredText(setup, "7"));
+        // 相手なしのゾンビ。
+        MilkyWay(setup, "cID1", 0d, "L8", 2000d, party: "3,1,8,9", dieInfo: ",3");
+        Assert.Equal(GraveText(FloorWord(setup, 3, 1), null, "たおれて、ゾンビになった。"), StoredText(setup, "8"));
     }
 
     [Fact]
@@ -2745,17 +2865,21 @@ public sealed class SourceFixTests
             new[] { Path3(log, "logs", "1"), Path3(log, "logs", "2", "logdata"), Path3(log, "logs", "3", "logdata") });
     }
 
-    // graveload の意図差分だけが埋める欄（原作の文は入れない）。
+    // graveload の意図差分が、ログのある項目のときだけ埋める欄（原作の文は入れない）。
     private static readonly string[] GraveFilled = { "playframe", "logid", "rescue0", "zitem", "zindex" };
 
+    // 項目の文を返す infodata（PlayData.logPartySet :597-604 が "," で分ける。欄 3 = LOG_TEXT2 は "|" + 文、欄 6・7 は項目の logtype と版）。
+    private static string GraveInfo(ReplaySetup setup, string number) =>
+        "ID,IP,LOG_TEXT,|" + AsOps.ToString(StoredText(setup, number)) + ",,,1," + ReplayVersion + ",HELP_ID";
+
     [Fact]
-    public void graveloadはLOG_NAMEのログがあればログと写しで応答を埋め無ければ今のまま()
+    public void graveloadとgraveload2はLOG_NAMEの項目の文を返しログがあれば再生の欄を埋め項目が無ければ今のまま()
     {
-        // ログの無いうち（InishieReplayLog が空）と、0 番（ログの無いキャラの LOG_NAME）・無い番号は今のまま（原作の文の空のログで、log_time は 0）:
-        // 意図差分の欄は無く、logver・logdata はログが置かれた後も同じ値。
+        // 項目の無いうち（InishieReplayLog が空）と、0 番（番号の無いキャラの LOG_NAME）・無い番号は今のまま（原作の文と空のログで、log_time は 0）:
+        // 意図差分の欄は無く、logver・logdata・infodata は項目が置かれた後も同じ値。
         var setup = Replay();
         SendReplay(setup, "graveload", "<data></data>", ("mydata", "0"), ("logtype", 0d));
-        var empty = Fields(ReplayEnd(setup), new[] { "logver", "logdata" });
+        var empty = Fields(ReplayEnd(setup), new[] { "logver", "logdata", "infodata" });
         Assert.All(Fields(ReplayEnd(setup), GraveFilled), value => Assert.Equal(AsUndefined.Value, value));
         Assert.Equal(new object?[] { "cID0,0,あ,0,kNo0,5,100,40,-1,-1,-1,,0,0,3", MsoChara }, Fields(ReplayEnd(setup), new[] { "mainchara", "charadata" }));
         MapLoad(setup, "1_2", 0d, DungeonXml);
@@ -2763,25 +2887,34 @@ public sealed class SourceFixTests
         foreach (var missing in new[] { "0", "9" })
         {
             SendReplay(setup, "graveload", "<data></data>", ("mydata", missing), ("logtype", 0d));
-            Assert.Equal(empty, Fields(ReplayEnd(setup), new[] { "logver", "logdata" }));
+            Assert.Equal(empty, Fields(ReplayEnd(setup), new[] { "logver", "logdata", "infodata" }));
             Assert.All(Fields(ReplayEnd(setup), GraveFilled), value => Assert.Equal(AsUndefined.Value, value));
         }
-        // 1 番: Main.accessEnd の graveload（Main.as:936-967）が読む欄。infodata は今の墓の文（今の mso の myslot のキャラ。ログの無い応答と同じ）の
-        // 欄 6（LOG_TYPE）と欄 7（LOG_VER）をログの値に。
-        var info = AsOps.ToString(ReplayResponse(setup, "infodata")).Split(',');
-        info[6] = "1";
-        info[7] = ReplayVersion;
-        SendReplay(setup, "graveload", "<data></data>", ("mydata", "1"), ("logtype", 0d));
-        Assert.Equal(new object?[]
-            {
-                ReplayVersion, 2000d, "L1", "1", 0d, "", "", "", "", "", "3", FloorMain, FloorChara, FloorParty, Quest40, FloorItem, string.Join(",", info),
-            },
-            Fields(ReplayEnd(setup), new[]
-            {
-                "logver", "playframe", "logdata", "logid", "rescue", "rescue0", "delitem", "delmap", "encount", "zitem", "zindex", "mainchara",
-                "charadata", "partydata", "questdata", "itemdata", "infodata",
-            }));
-        Assert.Equal("graveload", ReplayResponse(setup, "mode"));
+        // 1 番（ログのある項目）: Main.accessEnd の graveload（Main.as:936-967）が読む欄をログと写しで埋め、infodata は項目の文。先頭の語
+        // （行のログの名前: GraveLog.as:89-93）は ""。行のボタンの graveload2（GraveWindow.as:509-513）も同じ応答で、モードは要求のまま。
+        Assert.Equal(GraveText(FloorWord(setup, 1, 2), null, "たおれた。"), StoredText(setup, "1"));
+        foreach (var mode in new[] { "graveload", "graveload2" })
+        {
+            SendReplay(setup, mode, "<data></data>", ("mydata", "1"), ("logtype", 0d));
+            Assert.Equal(new object?[]
+                {
+                    ReplayVersion, 2000d, "L1", "1", 0d, "", "", "", "", "", "3", FloorMain, FloorChara, FloorParty, Quest40, FloorItem, GraveInfo(setup, "1"),
+                },
+                Fields(ReplayEnd(setup), new[]
+                {
+                    "logver", "playframe", "logdata", "logid", "rescue", "rescue0", "delitem", "delmap", "encount", "zitem", "zindex", "mainchara",
+                    "charadata", "partydata", "questdata", "itemdata", "infodata",
+                }));
+            Assert.Equal(mode, ReplayResponse(setup, "mode"));
+            Assert.Equal(mode, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes"))[^1]);
+        }
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+        // 2 番（ログの空の項目）: infodata は項目の文で、再生の欄は原作の空のログのまま（log_time は 0 で、「リプレイ」も行のボタンも出ない）。
+        MilkyWay(setup, "cID1", 0d, "", 18000d);
+        SendReplay(setup, "graveload", "<data></data>", ("mydata", "2"), ("logtype", 0d));
+        Assert.Equal(new[] { empty[0], empty[1], GraveInfo(setup, "2") }, Fields(ReplayEnd(setup), new[] { "logver", "logdata", "infodata" }));
+        Assert.All(Fields(ReplayEnd(setup), GraveFilled), value => Assert.Equal(AsUndefined.Value, value));
+        Assert.Equal(AsOps.ToString(Path3(setup.Probe, "main", "mso", "data", "chara")).Split('/')[0], ReplayResponse(setup, "mainchara"));
     }
 
     private static object? ReplayEnd(ReplaySetup setup) => GeneratorCorpus.Elements(Path3(setup.Probe, "main", "ends"))[^1];

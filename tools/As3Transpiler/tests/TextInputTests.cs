@@ -591,12 +591,22 @@ public sealed class TextInputTests
     // ---- Date（date.rs:201-249 init・:280-297 set_time・:377-395 ほかの読み）
 
     [Fact]
-    public void newDateは今の時刻の口の値でsetTimeのNaNの後の読みはNaNで有効な時刻の読みと有限のsetTimeは部分の印()
+    public void newDateは今の時刻の口の値で地方時の読みは時間帯の口の時差でsetTimeのNaNの後の読みはNaNで有限のsetTimeは部分の印()
     {
-        var environment = new FlashEnvironment { Clock = () => 1764633600123 };
+        // 2027-01-02 18:07:00.123 UTC。地方時の読み（getFullYear・getMonth〔0 から〕・getDate・getHours・getMinutes）は時間帯の口の時差で決まる:
+        // +9:00 は 2027-01-03 03:07、−5:00 は 2027-01-02 13:07。
+        double now = new DateTimeOffset(2027, 1, 2, 18, 7, 0, 123, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        static TimeZoneInfo Zone(double hours) => TimeZoneInfo.CreateCustomTimeZone("zone", TimeSpan.FromHours(hours), "zone", "zone");
+        static double[] Local(As3Transpiler.Runtime.Date value) =>
+            new[] { value.getFullYear(), value.getMonth(), value.getDate(), value.getHours(), value.getMinutes() };
+        var environment = new FlashEnvironment { Clock = () => now, TimeZone = Zone(9) };
         var date = new As3Transpiler.Runtime.Date(environment);
-        Assert.Equal(1764633600123, date.__as3_time);
-        Assert.Throws<AsNotImplementedException>(() => date.getMonth());
+        Assert.Equal(now, date.__as3_time);
+        Assert.Equal(new[] { 2027d, 0d, 3d, 3d, 7d }, Local(date));
+        Assert.Equal(new[] { 2027d, 0d, 2d, 13d, 7d }, Local(new As3Transpiler.Runtime.Date(new FlashEnvironment { Clock = () => now, TimeZone = Zone(-5) })));
+        // 時間帯の口が無い環境の有効な時刻の読みと、年 1〜9999 の外の時刻の読みは未実装で止まる。
+        Assert.Throws<AsNotImplementedException>(() => new As3Transpiler.Runtime.Date(new FlashEnvironment { Clock = () => now }).getMonth());
+        Assert.Throws<AsNotImplementedException>(() => new As3Transpiler.Runtime.Date(new FlashEnvironment { Clock = () => 8.64e15, TimeZone = Zone(9) }).getMonth());
         Assert.Throws<AsNotImplementedException>(() => date.setTime(1000));
         Assert.True(double.IsNaN(date.setTime(double.NaN)));   // GiftLog.as:65（贈り物の 5 番目の欄は無い）
         Assert.True(new[] { date.getMonth(), date.getDate(), date.getHours(), date.getMinutes(), date.getFullYear(), date.__as3_time }.All(double.IsNaN));
@@ -612,5 +622,7 @@ public sealed class TextInputTests
         host.RunFrame();   // 3 フレーム目の後: getTimer = int(3 × 1000 / 30) = 100
         Assert.Equal(1764633600100, new As3Transpiler.Runtime.Date(host.Environment).__as3_time);
         Assert.Null(new FlashHost(new FlashHostOptions()).Environment.Clock);
+        // 時間帯の口（Date の地方時の読み）は、既定でその機械の時間帯。
+        Assert.Same(TimeZoneInfo.Local, host.Environment.TimeZone);
     }
 }

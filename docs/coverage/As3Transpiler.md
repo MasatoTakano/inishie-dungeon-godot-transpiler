@@ -6,15 +6,15 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `2fc0e4857e22b3ca6bf47386854517635596e151ba0bbf40ee79cdbef74522eb` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `bca94326fbb8c372b65ce32eeb4ba401e7818330c109d4071edc009cf791160f` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
 | 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `ec0242bcc3e4840f74d01bac54ccbd18ed327b12417b787cd56c01bd7a27ec6e` |
-| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `95f0ce74cf0378279b378f51a51b8d2630d6911d001bfd5b7f028030fd1386b3` |
+| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `37b5219a4c9b18b06508e62efd2236a62035e498334fe8281efdda2ba3225588` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `6ab8233f3d13416cef7a44b5da136be2f9360b74c1f09c16de22876e07d4b5e9` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `10844b4f5c120f916492b01987a2a7f364fd2b60f1e4d407447d5dbcedd17694` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `49aae7467a4c69546be304085405f13c9d9fbad539ee3a6128678d592ab67908` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -105,7 +105,7 @@ Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは
 | `XML` | 9 | `CallNamed`: valueOf のほかの宣言のない名前の呼出し（プロトタイプの関数・単純な内容の文字列のメソッド）<br>`GetNamed`: 添字の形の名前・*（XML の [[Get]]）<br>`SetNamed`: ASCII でない文字を含む名前（AvmCore::isXMLName の文字の表）／XML・XMLList の値の代入（テキスト・属性 1 つなら文字列、ほかは深い写し: XMLObject.cpp:554-579）／添字の形の名前・*（XML の [[Put]]）<br>`child`: 文字列でない名前・添字・*・@ で始まる名前<br>`（構築）`: CDATA・DOCTYPE・名前空間（xmlns・接頭辞）・重複した属性・NUL 文字を含む文字列／XML の構文の誤り（avmplus は TypeError。番号を確かめていない）／XML・XMLList の値からの構築（深い写し） |
 | `Sound` | 8 | `__as3_construct_Sound`: 資産の口（FlashEnvironment.Assets）が未設定のときの、派生のクラスの構築<br>`load`: 2 回目の load・埋込みの音の load（load(null) を含む。Ruffle は Error #2037）／progress・id3 のリスナー（Runtime に型が無い）・ioError のリスナー（IOErrorEvent が text・errorID を持たない）／url が null・data を持つ要求／音の口（FlashEnvironment.Audio）が未設定<br>`play`: load を呼んでいない音（資産の口に無い派生のクラス・URL を渡していない Sound）の play（Ruffle は読込みまで待つ）／繰返しが 65535 を超える（Ruffle は u16 へ切り詰める）／音の口（FlashEnvironment.Audio）か時計の口（FlashEnvironment.Timer）が未設定 |
 | `AsString` | 6 | `replace`: RegExp のパターンで、照合に参加しない捕捉のグループのある一致／RegExp のパターンのうち、受理しない形のパターン・フラグ（設計 §4.6 の一覧）／U+0000 を含む文字列の RegExp の置換／関数の置換<br>`split`: RegExp の区切りで、照合に参加しない捕捉のグループのある一致／RegExp の区切りのうち、受理しない形のパターン・フラグ（設計 §4.6 の一覧） |
-| `Date` | 6 | `getDate`: 有効な時刻の Date の地方時の読み（時差）<br>`getFullYear`: 有効な時刻の Date の地方時の読み（時差）<br>`getHours`: 有効な時刻の Date の地方時の読み（時差）<br>`getMinutes`: 有効な時刻の Date の地方時の読み（時差）<br>`getMonth`: 有効な時刻の Date の地方時の読み（時差）<br>`setTime`: 有限の値の setTime |
+| `Date` | 6 | `getDate`: 年 1〜9999 の外の時刻の Date の地方時の読み<br>`getFullYear`: 年 1〜9999 の外の時刻の Date の地方時の読み<br>`getHours`: 年 1〜9999 の外の時刻の Date の地方時の読み<br>`getMinutes`: 年 1〜9999 の外の時刻の Date の地方時の読み<br>`getMonth`: 年 1〜9999 の外の時刻の Date の地方時の読み<br>`setTime`: 有限の値の setTime |
 | `SharedObject` | 6 | `flush`: 対にならないサロゲートを含む文字列（値・名前）／直列化の規則を置いていない値（String・Number・Boolean・null・undefined・Array・Object のほか、穴か名前の付いたプロパティを持つ Array、循環）<br>`getLocal`: "/" のほかの localPath（null を含む）／secure が true／保存の口（FlashEnvironment.Save）が未設定のとき／英数字と _ のほかの文字を含む名前・null の名前 |
 | `TextField` | 5 | `InText`: 文字の外に残った選択からの語の境・範囲の文字（text の書込みで文字が短くなった後の、Ctrl と移動・消去のキー・ダブルクリック・Copy・Cut）<br>`WordBreakOf`: ASCII でない字を含む文字の語の境（Ctrl と移動・消去のキー・ダブルクリック）<br>`__as3_Restrict`: restrict の `^` と `\`<br>`defaultTextFormat（書込み）`: 文字のある TextField への defaultTextFormat の書込み（既にある文字の書式は変わらない）<br>`text（書込み）`: `\n` を含む文字列の書込み（読取りの改行の正規化が未確定） |
 | `AsGlobal` | 4 | `escapeMultiByte`: null の引数<br>`getTimer`: 時計の口（FlashEnvironment.Timer）が未設定のとき<br>`navigateToURL`: null の要求・url が null・data を持つ要求・GET でない method・window の引数／ブラウザの遷移の口（FlashEnvironment.NavigateToUrl）が未設定のとき |
@@ -227,6 +227,8 @@ Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは
 | `intent` | `RePlay.as` | 147 |
 | `intent` | `RePlay.as` | 240 |
 | `intent` | `AccessClass.as` | 1009 |
+| `intent` | `AccessClass.as` | 1000 |
+| `intent` | `AccessClass.as` | 1071 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 

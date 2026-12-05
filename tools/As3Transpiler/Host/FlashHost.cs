@@ -11,6 +11,8 @@ public sealed class FlashHostOptions
     // 起動の時刻（1970-01-01 UTC からのミリ秒）。今の時刻の口（new Date()）は、これ + getTimer。null なら口を置かない（new Date() は未実装で
     // 止まる）。Godot は起動の時刻を遊びの記録に書き、Host/Run は再生でその値を受け取る（--start-time）。
     public double? StartTime { get; init; }
+    // 時間帯（FlashEnvironment.TimeZone。Date の地方時の読み: 墓の文の時刻）。既定はその機械の時間帯。
+    public TimeZoneInfo TimeZone { get; init; } = TimeZoneInfo.Local;
     public IFlashAssets? Assets { get; init; }
     public IFlashSave? Save { get; init; }
     public IFlashData? Data { get; init; }
@@ -62,6 +64,7 @@ public sealed class FlashHost
             ClipboardWritten = options.ClipboardWritten,
             NavigateToUrl = options.NavigateToUrl,
             DrawRecorder = options.DrawRecorder,
+            TimeZone = options.TimeZone,
         };
         // getTimer はフレームから（R4: int(フレーム × 1000 / フレームレート)）。
         Environment.Timer = () => (int)(Frame * 1000L / options.FrameRate);
