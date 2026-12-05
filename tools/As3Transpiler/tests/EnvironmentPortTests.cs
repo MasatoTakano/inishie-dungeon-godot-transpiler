@@ -269,4 +269,33 @@ public sealed class EnvironmentPortTests
         }
         Assert.Equal((33, 66, 1000, 1033), (times[0], times[1], times[29], times[30]));
     }
+
+    // ---- navigateToURL（Ruffle f442d833 core/src/avm2/globals/flash/net.rs:76-105・net.as:6・core/src/backend/navigator.rs:77-88、desktop の
+    // navigator frontend-utils/src/backends/navigator.rs:140-186〔window を見ない〕。plan「原作のリプレイ」§1.3）。URL は原作の形（TwitterButton.as:123・
+    // Main.as:27）。
+    [Fact]
+    public void navigateToURLは要求のurlをHostのブラウザの遷移の口へ渡しmethodの大文字小文字を見ない()
+    {
+        const string twitter = "http://twitter.com/share?text=%E3%81%82&hashtags=InishieDungeon&url=http%3A%2F%2Finishie%2Ddungeon%2Ecom%2F%3Flog%3D1";
+        var urls = new List<string>();
+        var host = new FlashHost(new FlashHostOptions { Assets = new EmptyAssets(), NavigateToUrl = urls.Add });
+        AsGlobal.navigateToURL(host.Environment, new URLRequest(twitter));
+        AsGlobal.navigateToURL(host.Environment, new URLRequest("http://inishie-dungeon.com/") { method = "get" });
+        Assert.Equal(new[] { twitter, "http://inishie-dungeon.com/" }, urls);
+    }
+
+    [Fact]
+    public void 口が未設定か原作に無いnavigateToURLの形は未実装で口へ渡さない()
+    {
+        var urls = new List<string>();
+        var environment = new FlashEnvironment { NavigateToUrl = urls.Add };
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(new FlashEnvironment(), new URLRequest("http://inishie-dungeon.com/")));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, null!));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, new URLRequest()));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, new URLRequest("http://a.invalid/") { data = new URLVariables() }));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, new URLRequest("http://a.invalid/") { data = "a=1" }));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, new URLRequest("http://a.invalid/") { method = URLRequestMethod.POST }));
+        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(environment, new URLRequest("http://a.invalid/"), "_blank"));
+        Assert.Empty(urls);
+    }
 }

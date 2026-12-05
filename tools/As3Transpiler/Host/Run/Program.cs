@@ -53,7 +53,8 @@ if (main is null)
 Type? Classes(string name) => generated!.GetType("As3Transpiler.Generated." + name);
 
 IFlashSave save = Option("--save-dir") is { } saveDirectory ? new FileSave(saveDirectory) : new MemorySave();
-var host = new FlashHost(new FlashHostOptions
+FlashHost? host = null;
+host = new FlashHost(new FlashHostOptions
 {
     RandomSeed = seed,
     StartTime = startTime,
@@ -62,6 +63,8 @@ var host = new FlashHost(new FlashHostOptions
     Save = save,
     Audio = new RecordingAudio(repository),
     DrawRecorder = interpolation,
+    // navigateToURL の URL はログに書くだけで、ブラウザは開かない（plan「原作のリプレイ」§1.3）。
+    NavigateToUrl = url => Log($"[navigateToURL] F{host!.Frame} {url}"),
 });
 Log($"== Host のヘッドレスの実行: 文書クラス {main.FullName}・種 {seed}・起動の時刻 {(startTime is double start ? start.ToString(CultureInfo.InvariantCulture) : "（なし）")}・{frames} フレームまで・台本 {Option("--script") ?? "（なし）"} ==");
 host.LoadDocument(main);

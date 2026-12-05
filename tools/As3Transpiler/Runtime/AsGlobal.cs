@@ -84,7 +84,20 @@ public static class AsGlobal
         return result.ToString();
     }
 
-    [As3Stub("navigateToURL: ブラウザーの遷移はホスト")]
-    public static void navigateToURL(FlashEnvironment environment, URLRequest request, string? window = null) =>
-        throw new AsNotImplementedException("navigateToURL");
+    // 要求の url を、ブラウザの遷移の口（FlashEnvironment.NavigateToUrl）へ渡す。Ruffle f442d833 core/src/avm2/globals/flash/net.rs:76-105
+    // navigate_to_url は url・method（大文字・小文字を見ない: core/src/backend/navigator.rs:77-88）・data を navigator へ渡し、desktop の navigator
+    // （frontend-utils/src/backends/navigator.rs:140-186）は window を見ずに OS のブラウザで開く。原作（TwitterButton.as:123-124・MesDialog.as:454-455・
+    // HomeIcon.as:100-101）は url だけを持つ GET の要求を window を省いて渡す。原作が使わない形は未実装: null の要求・url（Ruffle は Error #2007）、
+    // data（URLVariables は名前と値の組、ほかは文字列で ? の後へ足す: net.rs:46-73）、POST、window（desktop の player は _layer のほか見ない:
+    // navigator.rs:148-149。window の既定は null: net.as:6）。
+    [As3PartialStub("null の要求・url が null・data を持つ要求・GET でない method・window の引数")]
+    [As3PartialStub("ブラウザの遷移の口（FlashEnvironment.NavigateToUrl）が未設定のとき")]
+    public static void navigateToURL(FlashEnvironment environment, URLRequest request, string? window = null)
+    {
+        if (request is null || request.url is null || request.data is not null || !string.Equals(request.method, "GET", StringComparison.OrdinalIgnoreCase)
+            || window is not null)
+            throw new AsNotImplementedException("navigateToURL の形（null の要求・url が null・data・GET でない method・window）");
+        var navigate = environment.NavigateToUrl ?? throw new AsNotImplementedException("ブラウザの遷移の口（FlashEnvironment.NavigateToUrl）が未設定");
+        navigate(request.url);
+    }
 }

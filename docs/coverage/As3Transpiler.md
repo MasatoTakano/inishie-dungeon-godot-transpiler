@@ -11,7 +11,7 @@
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
 | 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `ec0242bcc3e4840f74d01bac54ccbd18ed327b12417b787cd56c01bd7a27ec6e` |
-| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `4590f4808a378c45582620f8a26046923f3dacdd8c83632a11d8d1d29e09507b` |
+| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `95f0ce74cf0378279b378f51a51b8d2630d6911d001bfd5b7f028030fd1386b3` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `6ab8233f3d13416cef7a44b5da136be2f9360b74c1f09c16de22876e07d4b5e9` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
 | 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `93bbb39ce699bd01a2a0643c9ed9d82417e930687160d37bd50f05f6fb646674` |
@@ -74,14 +74,13 @@
 
 ## 未実装の印（`[As3Stub]`・`[As3PartialStub]`）
 
-Runtime の未実装の印は 14 個（10 型）。印の付いたメンバーは、呼ばれると `AsNotImplementedException` を投げる（設計 §4.6）。
+Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは、呼ばれると `AsNotImplementedException` を投げる（設計 §4.6）。
 
 | 型 | 印の数 | メンバー |
 |---|---:|---|
 | `Loader` | 3 | `content`・`contentLoaderInfo`・`load` |
 | `XML` | 2 | `GetIndex`・`SetIndex` |
 | `XMLList` | 2 | `SetIndex`・`SetNamed` |
-| `AsGlobal` | 1 | `navigateToURL` |
 | `Error` | 1 | `getStackTrace` |
 | `SoundTransform` | 1 | `pan（読取り）` |
 | `Stage` | 1 | `quality（読取り）` |
@@ -93,7 +92,7 @@ Runtime の未実装の印は 14 個（10 型）。印の付いたメンバー�
 
 ### 部分の印（`[As3PartialStub]`）
 
-メンバーの中の一部の形だけが未実装の印は 175 個（94 メンバー・27 型）。その形（引数の形・値の範囲・ホストの口が未設定のとき）で呼ばれると `AsNotImplementedException` を投げる。ほかの形は実装してある。
+メンバーの中の一部の形だけが未実装の印は 177 個（95 メンバー・27 型）。その形（引数の形・値の範囲・ホストの口が未設定のとき）で呼ばれると `AsNotImplementedException` を投げる。ほかの形は実装してある。
 
 | 型 | 印の数 | メンバーと未実装の形 |
 |---|---:|---|
@@ -109,10 +108,10 @@ Runtime の未実装の印は 14 個（10 型）。印の付いたメンバー�
 | `Date` | 6 | `getDate`: 有効な時刻の Date の地方時の読み（時差）<br>`getFullYear`: 有効な時刻の Date の地方時の読み（時差）<br>`getHours`: 有効な時刻の Date の地方時の読み（時差）<br>`getMinutes`: 有効な時刻の Date の地方時の読み（時差）<br>`getMonth`: 有効な時刻の Date の地方時の読み（時差）<br>`setTime`: 有限の値の setTime |
 | `SharedObject` | 6 | `flush`: 対にならないサロゲートを含む文字列（値・名前）／直列化の規則を置いていない値（String・Number・Boolean・null・undefined・Array・Object のほか、穴か名前の付いたプロパティを持つ Array、循環）<br>`getLocal`: "/" のほかの localPath（null を含む）／secure が true／保存の口（FlashEnvironment.Save）が未設定のとき／英数字と _ のほかの文字を含む名前・null の名前 |
 | `TextField` | 5 | `InText`: 文字の外に残った選択からの語の境・範囲の文字（text の書込みで文字が短くなった後の、Ctrl と移動・消去のキー・ダブルクリック・Copy・Cut）<br>`WordBreakOf`: ASCII でない字を含む文字の語の境（Ctrl と移動・消去のキー・ダブルクリック）<br>`__as3_Restrict`: restrict の `^` と `\`<br>`defaultTextFormat（書込み）`: 文字のある TextField への defaultTextFormat の書込み（既にある文字の書式は変わらない）<br>`text（書込み）`: `\n` を含む文字列の書込み（読取りの改行の正規化が未確定） |
+| `AsGlobal` | 4 | `escapeMultiByte`: null の引数<br>`getTimer`: 時計の口（FlashEnvironment.Timer）が未設定のとき<br>`navigateToURL`: null の要求・url が null・data を持つ要求・GET でない method・window の引数／ブラウザの遷移の口（FlashEnvironment.NavigateToUrl）が未設定のとき |
 | `URLLoader` | 4 | `load`: UTF-16 の BOM・UTF-8 でないバイト列（TEXT の文字列化）／null の要求・url が null・data を持つ要求／progress・httpStatus のリスナー（Runtime に型が無い）／データの口（FlashEnvironment.Data）が未設定か、口に無い URL |
 | `XMLList` | 4 | `CallNamed`: valueOf のほかの宣言のない名前の呼出し（プロトタイプの関数・長さ 1 の列の要素の呼出し）<br>`GetIndex`: 0 以上の整数の数のほかの添字（E4X の名前の [[Get]]）<br>`GetNamed`: 添字の形の名前・*（XMLList の [[Get]]）<br>`child`: 文字列でない名前・添字・*・@ で始まる名前 |
 | `ByteArray` | 3 | `toString`: BOM（UTF-8・UTF-16）で始まる中身／UTF-8 として正しくない中身<br>`writeMultiByte`: utf-8 以外の charSet |
-| `AsGlobal` | 2 | `escapeMultiByte`: null の引数<br>`getTimer`: 時計の口（FlashEnvironment.Timer）が未設定のとき |
 | `DisplayObjectContainer` | 2 | `addChild`: Stage を子にする追加（IllegalOperationError #3783）<br>`addChildAt`: Stage を子にする追加（IllegalOperationError #3783） |
 | `EventDispatcher` | 2 | `addEventListener`: DisplayObject への exitFrame・frameConstructed・render のリスナー（Host は配らない）／stage でない物への activate・deactivate のリスナー（Host は stage だけへ配る） |
 | `LoaderInfo` | 2 | `bytesLoaded`: 読込みの情報（FlashEnvironment.Movie）が未設定のとき<br>`parameters`: 読込みの情報（FlashEnvironment.Movie）が未設定のとき |

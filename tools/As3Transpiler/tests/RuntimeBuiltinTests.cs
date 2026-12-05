@@ -234,8 +234,4 @@ public sealed class RuntimeBuiltinTests
     // null の引数の結果は確かめていない（Ruffle f442d833 utils.rs:97-117 は文字列へ変換して "null" を符号化する。Flash Player は未確認）。
     [Fact]
     public void escapeMultiByteのnullは未実装() => Assert.Throws<AsNotImplementedException>(() => AsGlobal.escapeMultiByte(null!));
-
-    [Fact]
-    public void navigateToURLは未実装の印() =>
-        Assert.Throws<AsNotImplementedException>(() => AsGlobal.navigateToURL(new FlashEnvironment(), new URLRequest("http://example.invalid/")));
 }

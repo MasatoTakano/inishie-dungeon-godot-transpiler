@@ -27,6 +27,8 @@ public sealed class FlashHostOptions
     public Action<string>? Trace { get; init; }
     // 入力欄の Copy・Cut がクリップボードを書いたとき（FlashEnvironment.ClipboardWritten。GodotHost が OS のクリップボードへ写す）。
     public Action<string>? ClipboardWritten { get; init; }
+    // navigateToURL が渡す URL（FlashEnvironment.NavigateToUrl。Host/Run はログに書き、GodotHost は OS のブラウザで開く）。
+    public Action<string>? NavigateToUrl { get; init; }
     // 描画の記録の口（FlashEnvironment.DrawRecorder。表示の補間 DisplayInterpolation。無ければ渡さない）。
     public IFlashDrawRecorder? DrawRecorder { get; init; }
 }
@@ -58,6 +60,7 @@ public sealed class FlashHost
             Movie = options.Movie,
             RecordsEnabled = options.KeepRecords,
             ClipboardWritten = options.ClipboardWritten,
+            NavigateToUrl = options.NavigateToUrl,
             DrawRecorder = options.DrawRecorder,
         };
         // getTimer はフレームから（R4: int(フレーム × 1000 / フレームレート)）。

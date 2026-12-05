@@ -153,6 +153,7 @@ public partial class HostMain : Control
             Audio = schedule,
             // 入力欄の Copy・Cut は OS のクリップボードへも写す（Host の値は Host が持つ。plan「実機プレイで B10 まで」の Task 6）。
             ClipboardWritten = DisplayServer.ClipboardSet,
+            NavigateToUrl = OpenUrl,
             DrawRecorder = _interpolation,
         });
         _host = host;
@@ -503,6 +504,16 @@ public partial class HostMain : Control
         _audio.StopAll();
         _shutdownFramesLeft = ShutdownDelayPhysicsFrames;
         _state = RunState.Stopping;
+    }
+
+    // navigateToURL の URL（plan「原作のリプレイ」§1.3）: ログに書き、http・https の絶対 URL だけ OS のブラウザで開く（ExternalUrl）。
+    private void OpenUrl(string url)
+    {
+        bool open = ExternalUrl.CanOpen(url);
+        Log($"[navigateToURL] F{_host.Frame} {url}" + (open ? "" : "（http・https の絶対 URL でないので開かない）"));
+        if (!open) return;
+        var error = OS.ShellOpen(url);
+        if (error != Error.Ok) LogError($"[navigateToURL] ブラウザで開けない（{error}）: {url}");
     }
 
     // ログはコンソールと記録の log.txt へ。

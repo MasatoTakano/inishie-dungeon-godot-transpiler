@@ -308,6 +308,21 @@ public sealed class GodotHostLogicTests
         Assert.Equal(root, BaseLocation.Resolve(exported: false, "C:/tools/Godot_v4.7.2-stable_mono_win64_console.exe", project));
     }
 
+    // ---- navigateToURL の URL（plan「原作のリプレイ」§1.3）。OS のブラウザで開くのは http・https の絶対 URL だけ（Ruffle f442d833 の desktop も
+    // javascript: は開かない: frontend-utils/src/backends/navigator.rs:178-183）。原作の URL は TwitterButton.as:123・Main.as:27 の形。
+
+    [Theory]
+    [InlineData("http://twitter.com/share?text=%E3%81%82&hashtags=InishieDungeon&url=http%3A%2F%2Finishie%2Ddungeon%2Ecom%2F%3Flog%3D1", true)]
+    [InlineData("http://inishie-dungeon.com/", true)]
+    [InlineData("HTTPS://example.com/a", true)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("file:///C:/Windows/notepad.exe", false)]
+    [InlineData(@"C:\Windows\notepad.exe", false)]
+    [InlineData("mailto:a@example.com", false)]
+    [InlineData("inishie.html", false)]
+    [InlineData("", false)]
+    public void ブラウザで開くのはhttpとhttpsの絶対URLだけ(string url, bool open) => Assert.Equal(open, ExternalUrl.CanOpen(url));
+
     // ---- 音の口の段取り
 
     private sealed class Clock

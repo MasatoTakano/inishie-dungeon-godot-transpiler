@@ -76,6 +76,11 @@ public sealed class FlashEnvironment
     // Copy・Cut がクリップボードを書いたとき（GodotHost が OS のクリップボードへ写す。Host/Run は置かない）。
     public Action<string>? ClipboardWritten { get; set; }
 
+    // ブラウザの遷移の口（navigateToURL が要求の url を渡す。Flash Player の navigator の navigate_to_url: Ruffle f442d833
+    // core/src/backend/navigator.rs:288-306）。window は渡さない（desktop の player は見ない: frontend-utils/src/backends/navigator.rs:148-149）。
+    // Host/Run はログに書き、GodotHost は OS のブラウザで開く（plan「原作のリプレイ」§1.3）。
+    public Action<string>? NavigateToUrl { get; set; }
+
     // 描画の記録の口（設計 §4.4。plan「GodotHost の 60fps 表示」§2 の 1）。copyPixels・fillRect が描いた後に、解決した引数と画像を渡す。
     // 未設定なら渡さない（今と同じ）。Records・RecordsEnabled とは別（長い実行で記録を止めても渡す）。
     public IFlashDrawRecorder? DrawRecorder { get; set; }
