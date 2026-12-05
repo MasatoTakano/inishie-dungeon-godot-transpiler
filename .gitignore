@@ -5,7 +5,7 @@ obj/
 .vscode/
 *.user
 
-# Godot（GodotHost の .godot/・*.uid は tools/As3Transpiler/GodotHost/.gitignore）
+# Godot（GodotHost の .godot/・*.uid・*.import は tools/As3Transpiler/GodotHost/.gitignore）
 .godot/
 
 # Python

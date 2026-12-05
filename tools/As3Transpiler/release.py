@@ -3,9 +3,10 @@
 下に原作の素材が無いこと（godot_project_material。pck に入るので）を確かめ → 生成（diagnose.py）→ Godot のライセンスの表記（release_licenses.gd）
 → OS ごとに、抽出の道具の publish（extract.exe・extract。自己完結の単一ファイル。macOS の物は署名を確かめる）→ GodotHost の書き出し
 （export_presets.cfg。Windows・Linux は実行ファイルと data_…/、macOS は .app の入った zip。macOS は .app を展開して rcodesign で署名し直し、DER の
-entitlements を確かめる: plan「Linux・macOS 対応」§1.5 の「署名し直し」）→ data/*.xml・README.txt（原本は release-README.txt）・licenses/（.NET は
-同梱した版の RID のランタイムパックの LICENSE.TXT・THIRD-PARTY-NOTICES.TXT）を足して zip にする（package。Unix の権限つき）→ 中身の一覧と原作の
-素材の確かめ（check_package）。どこかで失敗したら止まる（終了 1）。
+entitlements を確かめる: plan「Linux・macOS 対応」§1.5 の「署名し直し」）→ data/*.xml・README.txt（原本は release-README.txt）・LICENSE（この
+リポジトリのライセンス）・licenses/（Godot、Runtime の DLL が含む Ruffle の表の MIT の表記 Ruffle-LICENSE.txt、.NET は同梱した版の RID の
+ランタイムパックの LICENSE.TXT・THIRD-PARTY-NOTICES.TXT）を足して zip にする（package。Unix の権限つき）→ 中身の一覧と原作の素材の確かめ
+（check_package）。どこかで失敗したら止まる（終了 1）。
 
 出力はリポジトリのルートの release/（追跡しない）: inishie-dungeon-<日付>-<OS>.zip（OS は windows・linux・macos。中はフォルダ
 inishie-dungeon-<日付>/）と、zip の中身の一覧 inishie-dungeon-<日付>-<OS>.txt（大きさと名前）。作業の場所は release/build/（実行のたびに作り直す）。
@@ -33,7 +34,8 @@ OUTPUT = ROOT / "release"
 GODOT_VERSION = "4.7.2.stable.mono"
 GODOT_TEMPLATES = Path(os.environ.get("APPDATA", "")) / "Godot/export_templates" / GODOT_VERSION
 ASSEMBLY = "As3Transpiler.GodotHost"   # C# の publish の名前（project.godot の dotnet/project/assembly_name）
-APP = "InishieDungeon.app"             # 配布物の macOS の .app（Godot は config/name の名前で書き出す。署名は .app のフォルダの名前を含まない）
+APP = "InishieDungeon.app"             # 配布物の macOS の .app（Godot は config/name の名前〔Inishie Dungeon Godot.app〕で書き出す。署名は .app の
+                                       # フォルダの名前を含まない）
 
 
 @dataclass(frozen=True)
@@ -92,6 +94,19 @@ def godot_project_material(directory):
     names = sorted(path.relative_to(directory).as_posix() for path in directory.rglob("*")
                    if path.is_file() and path.relative_to(directory).parts[0] not in GODOT_OUTPUTS)
     return original_material(names)
+
+
+def add_documents(stage, licenses):
+    """stage（配布物のフォルダ）に OS によらない物を足す: data/*.xml・README.txt（原本は release-README.txt）・LICENSE（このリポジトリの
+    ライセンス。リポジトリのルートの物）・licenses/（licenses〔Godot の表記〕の写しと、Runtime の DLL が含む Ruffle の表〔Runtime/BitmapData.cs の
+    FlashPremulFactor〕の MIT の表記 Ruffle-LICENSE.txt）。"""
+    (stage / "data").mkdir()
+    for xml in sorted((ROOT / "data").glob("*.xml")):
+        shutil.copy2(xml, stage / "data" / xml.name)
+    shutil.copy2(HERE / "release-README.txt", stage / "README.txt")
+    shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
+    shutil.copytree(licenses, stage / "licenses")
+    shutil.copy2(HERE / "Runtime" / "Ruffle-LICENSE.txt", stage / "licenses" / "Ruffle-LICENSE.txt")
 
 
 def package(archive, stage, executables, app=None):
@@ -280,11 +295,7 @@ def release(target, name, godot, dotnet, rcodesign, licenses, env):
         if not output.is_file():
             fail(f"書き出しの出力がありません: {output}（Godot のログの ERROR を見てください）")
 
-    (stage / "data").mkdir()
-    for xml in sorted((ROOT / "data").glob("*.xml")):
-        shutil.copy2(xml, stage / "data" / xml.name)
-    shutil.copy2(HERE / "release-README.txt", stage / "README.txt")
-    shutil.copytree(licenses, stage / "licenses")
+    add_documents(stage, licenses)
     # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract も同じ net10.0 の自己完結）のランタイムパックの物。
     runtime = json.loads((folder / target.data / f"{ASSEMBLY}.runtimeconfig.json").read_text(encoding="utf-8"))
     runtime_version = next(framework["version"] for framework in runtime["runtimeOptions"]["includedFrameworks"]

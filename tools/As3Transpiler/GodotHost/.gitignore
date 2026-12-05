@@ -1,3 +1,4 @@
-# Godot が作る作業物（import のキャッシュ・ビルドの出力・uid）
+# Godot が作る作業物（import のキャッシュ・ビルドの出力・uid・アイコンの import の設定〔既定のまま〕）
 .godot/
 *.uid
+*.import

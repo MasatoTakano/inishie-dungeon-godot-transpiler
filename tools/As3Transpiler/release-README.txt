@@ -1,5 +1,5 @@
-イニシエダンジョン（AS3 機械変換の版）
-======================================
+Inishie Dungeon Godot（イニシエダンジョンの AS3 機械変換の版）
+==============================================================
 
 Flash ゲーム「イニシエダンジョン」の原作のプログラム（AS3）を C# へ機械変換し、Godot で動かす版です。
 
@@ -77,9 +77,9 @@ macOS（非公式）:
 起動できないときは、理由を窓で出してから閉じます。多いのは、先に extract を動かしていない（assets フォルダが無い）ときと、
 macOS でこのフォルダへのアクセスを許可しなかったときです。理由は次のログにも出ます。
 
-Windows: %APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\logs\godot.log
-Linux:   ~/.local/share/godot/app_userdata/AS3 Transpiler GodotHost/logs/godot.log
-macOS:   ~/Library/Application Support/Godot/app_userdata/AS3 Transpiler GodotHost/logs/godot.log
+Windows: %APPDATA%\Godot\app_userdata\Inishie Dungeon Godot\logs\godot.log
+Linux:   ~/.local/share/godot/app_userdata/Inishie Dungeon Godot/logs/godot.log
+macOS:   ~/Library/Application Support/Godot/app_userdata/Inishie Dungeon Godot/logs/godot.log
 
 
 ■ extract が止まるとき
@@ -101,11 +101,11 @@ Inishie-Dungeon OST.zip を置かずに extract を動かすと、「BGM なし�
 
 ■ 保存の場所
 
-Windows: %APPDATA%\Godot\app_userdata\AS3 Transpiler GodotHost\save
-Linux:   ~/.local/share/godot/app_userdata/AS3 Transpiler GodotHost/save
-macOS:   ~/Library/Application Support/Godot/app_userdata/AS3 Transpiler GodotHost/save
+Windows: %APPDATA%\Godot\app_userdata\Inishie Dungeon Godot\save
+Linux:   ~/.local/share/godot/app_userdata/Inishie Dungeon Godot/save
+macOS:   ~/Library/Application Support/Godot/app_userdata/Inishie Dungeon Godot/save
 
-save の 1 つ上（AS3 Transpiler GodotHost のフォルダ）に、ウィンドウの大きさなどの設定（host-settings.json）と
+save の 1 つ上（Inishie Dungeon Godot のフォルダ）に、ウィンドウの大きさなどの設定（host-settings.json）と
 ログ（logs フォルダ）があります。
 
 
@@ -127,9 +127,19 @@ OS の別のフォントで描きます（字の形は原作と違います）�
 Mac のキーボードでは、F9〜F12 は fn キーを押しながら押します（macOS の設定が既定のとき）。
 
 
+■ このソフトのライセンス
+
+このソフトのうち、このソフトの作者が書いた物のライセンスは PolyForm Noncommercial License 1.0.0 です（全文は LICENSE）。
+非商用の目的に限って、使う・変える・配ることができます（収益を得る目的には使えません）。
+原作「イニシエダンジョン」に由来する物（原作の AS3 から作ったゲームのロジックほか）は、このライセンスに入りません。
+その権利は原作の作者のものです。
+
+
 ■ 同梱物のライセンス
 
 licenses フォルダに、同梱している物のライセンスの表記があります。
 
 - Godot-LICENSE.txt・Godot-COPYRIGHT.txt   Godot Engine と、Godot が含む物
 - dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 10 のランタイム（ゲームと extract が同梱）
+- Ruffle-LICENSE.txt   Ruffle（MIT）。ゲームの As3Transpiler.Runtime.dll（Windows・Linux は data_As3Transpiler.GodotHost_… フォルダ、
+                       macOS は InishieDungeon.app の中）が含む、Ruffle から写した表

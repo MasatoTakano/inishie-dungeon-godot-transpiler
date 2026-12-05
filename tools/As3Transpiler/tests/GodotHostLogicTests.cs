@@ -313,7 +313,7 @@ public sealed class GodotHostLogicTests
 
     // 実行ファイルの .app（plan「Linux・macOS 対応」§1.10）: <名前>.app/Contents/MacOS/<実行ファイル> のときだけ、その .app。
     [Theory]
-    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.app/Contents/MacOS/AS3 Transpiler GodotHost", @"C:\Games\inishie-dungeon\InishieDungeon.app")]
+    [InlineData("C:/Games/inishie-dungeon/InishieDungeon.app/Contents/MacOS/Inishie Dungeon Godot", @"C:\Games\inishie-dungeon\InishieDungeon.app")]
     [InlineData("C:/Games/inishie-dungeon/InishieDungeon.exe", null)]                  // .app の中でない
     [InlineData("C:/Games/inishie-dungeon/Contents/MacOS/InishieDungeon", null)]       // Contents の親が .app でない
     [InlineData("C:/Games/InishieDungeon.app/Contents/Resources/InishieDungeon", null)] // MacOS でない
@@ -331,9 +331,9 @@ public sealed class GodotHostLogicTests
     [InlineData("C:/Users/me/Downloads/inishie-dungeon-20261204/InishieDungeon.app/")]
     public void 写して動かしているmacOSの基準の場所は元のappのあるフォルダ(string originalApp)
     {
-        const string executable = "C:/private/var/folders/xy/abc/T/AppTranslocation/0A1B2C3D/d/InishieDungeon.app/Contents/MacOS/AS3 Transpiler GodotHost";
+        const string executable = "C:/private/var/folders/xy/abc/T/AppTranslocation/0A1B2C3D/d/InishieDungeon.app/Contents/MacOS/Inishie Dungeon Godot";
         string original = BaseLocation.InApp(executable, originalApp);
-        Assert.Equal(@"C:\Users\me\Downloads\inishie-dungeon-20261204\InishieDungeon.app\Contents\MacOS\AS3 Transpiler GodotHost", original);
+        Assert.Equal(@"C:\Users\me\Downloads\inishie-dungeon-20261204\InishieDungeon.app\Contents\MacOS\Inishie Dungeon Godot", original);
         Assert.Equal(@"C:\Users\me\Downloads\inishie-dungeon-20261204", BaseLocation.Resolve(exported: true, original, "res://"));
         Assert.Equal(@"C:\private\var\folders\xy\abc\T\AppTranslocation\0A1B2C3D\d", BaseLocation.Resolve(exported: true, executable, "res://"));
     }

@@ -3,7 +3,8 @@
 Flash ゲーム「イニシエダンジョン」の原作のプログラム（AS3）を C# へ機械変換するトランスコンパイラと、その生成物を Godot 4.7.2 .NET で動かすホスト（GodotHost）。
 
 - **今の状態:** B40F のエンディング 0 まで、実機で遊べることを確かめた（2026-12-03。Godot 4.6.3・.NET 8 のとき）。今は真エンディング（B110）までを進めている。
-- **配布物:** Windows・Linux・macOS の 3 つの zip（macOS は非公式）。原作の素材は入っていない（「素材の扱い」）。
+- **配布物:** 名前は Inishie Dungeon Godot（窓の題・製品名）。Windows・Linux・macOS の 3 つの zip（macOS は非公式）。原作の素材は入っていない（「素材の扱い」）。
+- **ライセンス:** このリポジトリの作者が書いた物は PolyForm Noncommercial License 1.0.0（「ライセンス」）。
 - **文書:** 遊ぶ人は「遊ぶ」、開発する人は「開発する」から読む。リポジトリの中身と文書の場所は「構成と文書」。
 
 ## 遊ぶ
@@ -150,13 +151,14 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 - **rcodesign:** GitHub の indygreg/apple-platform-rs のリリースの `apple-codesign-0.29.0-x86_64-pc-windows-msvc.zip` を展開して置き（例 `C:\tools\rcodesign\rcodesign.exe`）、`--rcodesign` で指定する（PATH に置けば要らない）。macOS の `.app` の署名し直しに使う（Godot 4.7.2 の署名の不具合の回避。Godot が直るまで）。
 - **Godot 4.7.2 .NET 版の export テンプレート:** `%APPDATA%\Godot\export_templates\4.7.2.stable.mono` の `windows_release_x86_64.exe`・`linux_release.x86_64`・`macos.zip`。Godot のエディターの「エディター → エクスポートテンプレートを管理」で入れる。
 - macOS の `extract` の ad-hoc の署名は、.NET SDK 10 が Windows で付ける。
+- exe のアイコンと製品名は、Godot 4.7.2 が書き出しのときに自分で書き込む（rcedit ほかの道具は要らない）。
 
 道具の流れ:
 
 1. 生成する（`diagnose.py`）。
 2. OS ごとに `extract` を publish する。
 3. GodotHost を .NET のランタイムごと書き出す。macOS は `.app` を rcodesign で署名し直す。
-4. `data/*.xml`・`README.txt`・`licenses/` を足して zip にする（Linux・macOS の実行ファイルは Unix の権限 755）。
+4. `data/*.xml`・`README.txt`・`LICENSE`・`licenses/` を足して zip にする（Linux・macOS の実行ファイルは Unix の権限 755）。
 5. 中身の一覧（`release/inishie-dungeon-<日付>-<OS>.txt`）を書き、原作の素材が無いことを確かめる。
 
 作りは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) の「配布の zip」。
@@ -170,8 +172,17 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 | `docs/superpowers/` | 計画・設計。状態は [`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md) |
 | `docs/coverage/` | 生成の進捗表 [`docs/coverage/As3Transpiler.md`](docs/coverage/As3Transpiler.md) |
 | `run.cmd`・`run-movie.cmd` | 開発で遊ぶときの起動のバッチ（「開発で遊ぶ」） |
+| `LICENSE` | このリポジトリのライセンス（「ライセンス」） |
 | `AGENTS.md` | 作業の規則 |
 | `global.json` | .NET SDK 10 を選ぶ |
+
+## ライセンス
+
+- このリポジトリの作者が書いた物のライセンスは [PolyForm Noncommercial License 1.0.0](LICENSE)（Required Notice: Copyright (c) 2026 Masato Takano）。非商用の目的に限って、使う・変える・配ることができる（収益を得る目的には使えない）。オープンソースのライセンスではない。
+- 及ぶのは、このリポジトリの作者が書いた物だけ。原作に由来する物（原作の AS3 から作った生成物〔`tools/As3Transpiler/Generated/MTrandom.g.cs`、開発の PC で作る `*.g.cs`、配布の zip の生成物の DLL〕、`tools/As3Transpiler/source-fixes.txt` と文書の原作の文の引用ほか）の権利は、原作者のまま（「素材の扱い」）。
+- 原作『イニシエダンジョン』の作者には、別の許可で商用の利用も許す。
+- Ruffle から写した表（`tools/As3Transpiler/Runtime/BitmapData.cs` の `FlashPremulFactor`）は MIT のまま。表記は [`tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt`](tools/As3Transpiler/Runtime/Ruffle-LICENSE.txt)（配布の zip では `licenses/Ruffle-LICENSE.txt`）。
+- プルリクエストは受け付けない。
 
 ## 来歴
 

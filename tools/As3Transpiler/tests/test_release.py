@@ -5,8 +5,10 @@
 中身の一覧を書き、原作の素材があれば zip を消して止まること（check_package）。macOS の extract（Mach-O）に署名（LC_CODE_SIGNATURE）が無ければ止まる
 こと（require_code_signature）。plan「Linux・macOS 対応」§1.5 の「署名し直し」: DER の長さが最小の形でなければ止まること（require_minimal_der）、
 thin と fat の Mach-O の DER の entitlements を確かめ、.app の実行ファイルはどのスライスにも要ること（require_der_entitlements）、rcodesign が
-無ければ案内して止まること（find_rcodesign）。"""
+無ければ案内して止まること（find_rcodesign）。plan「疑似サーバの仮の応答・配布物の名前とライセンス・F9 の積み残し」§2: 配布物のフォルダに
+OS によらない物（data/*.xml・README.txt・LICENSE・licenses/ と Ruffle の MIT の表記）を足すこと（add_documents）、名前とアイコンの書き出しの設定。"""
 
+import configparser
 import contextlib
 import io
 import struct
@@ -54,8 +56,8 @@ class OriginalMaterialTests(unittest.TestCase):
             TOP + "data_As3Transpiler.GodotHost_linuxbsd_x86_64/createdump",
             app + "Info.plist",
             app + "PkgInfo",
-            app + "MacOS/AS3 Transpiler GodotHost",
-            app + "Resources/AS3 Transpiler GodotHost.pck",
+            app + "MacOS/Inishie Dungeon Godot",
+            app + "Resources/Inishie Dungeon Godot.pck",
             app + "Resources/icon.icns",
             app + "Resources/PrivacyInfo.xcprivacy",
             app + "Resources/data_As3Transpiler.GodotHost_macos_arm64/libcoreclr.dylib",
@@ -130,14 +132,14 @@ class PackageTests(unittest.TestCase):
             stage = stage_files(name, ["extract"])
             godot = Path(name) / "InishieDungeon.zip"
             with zipfile.ZipFile(godot, "w") as export:
-                for entry, mode in (("AS3 Transpiler GodotHost.app/Contents/MacOS/AS3 Transpiler GodotHost", 0o100755),
-                                    ("AS3 Transpiler GodotHost.app/Contents/Info.plist", 0o100644)):
+                for entry, mode in (("Inishie Dungeon Godot.app/Contents/MacOS/Inishie Dungeon Godot", 0o100755),
+                                    ("Inishie Dungeon Godot.app/Contents/Info.plist", 0o100644)):
                     info = zipfile.ZipInfo(entry)
                     info.create_system, info.external_attr = 3, mode << 16
                     export.writestr(info, b"godot")
             # 署名し直した .app（Godot の zip を展開して rcodesign で署名した物）。Contents/new は Godot の zip に無い項目。
-            folder = Path(name) / "app" / "AS3 Transpiler GodotHost.app"
-            for file in ("Contents/MacOS/AS3 Transpiler GodotHost", "Contents/Info.plist", "Contents/new"):
+            folder = Path(name) / "app" / "Inishie Dungeon Godot.app"
+            for file in ("Contents/MacOS/Inishie Dungeon Godot", "Contents/Info.plist", "Contents/new"):
                 (folder / file).parent.mkdir(parents=True, exist_ok=True)
                 (folder / file).write_bytes(b"signed " + file.encode())
             archive = Path(name) / "macos.zip"
@@ -148,11 +150,54 @@ class PackageTests(unittest.TestCase):
                 app: (3, 0o40755),
                 app + "Info.plist": (3, 0o100644),
                 app + "MacOS/": (3, 0o40755),
-                app + "MacOS/AS3 Transpiler GodotHost": (3, 0o100755),
+                app + "MacOS/Inishie Dungeon Godot": (3, 0o100755),
                 app + "new": (3, 0o100644),
             }, modes(archive))
             with zipfile.ZipFile(archive) as package:
-                self.assertEqual(b"signed Contents/MacOS/AS3 Transpiler GodotHost", package.read(app + "MacOS/AS3 Transpiler GodotHost"))
+                self.assertEqual(b"signed Contents/MacOS/Inishie Dungeon Godot", package.read(app + "MacOS/Inishie Dungeon Godot"))
+
+
+class DocumentsTests(unittest.TestCase):
+    def test_データとREADMEとLICENSEとライセンスの表記を足す(self):
+        with tempfile.TemporaryDirectory(dir=TEMP) as name:
+            licenses = Path(name) / "licenses"
+            licenses.mkdir()
+            (licenses / "Godot-LICENSE.txt").write_bytes(b"godot")
+            stage = Path(name) / TOP.rstrip("/")
+            stage.mkdir()
+            release.add_documents(stage, licenses)
+            xml = [f"data/{path.name}" for path in (release.ROOT / "data").glob("*.xml")]
+            self.assertEqual(19, len(xml))
+            self.assertEqual(sorted(["LICENSE", "README.txt", "licenses/Godot-LICENSE.txt", "licenses/Ruffle-LICENSE.txt", *xml]),
+                             sorted(path.relative_to(stage).as_posix() for path in stage.rglob("*") if path.is_file()))
+            license = (stage / "LICENSE").read_text(encoding="utf-8")
+            self.assertTrue(license.startswith("Required Notice: Copyright (c) 2026 Masato Takano\n\n# PolyForm Noncommercial License 1.0.0\n"))
+            ruffle = (stage / "licenses/Ruffle-LICENSE.txt").read_text(encoding="utf-8")
+            self.assertTrue(ruffle.startswith("Copyright (c) 2018-2022 Ruffle LLC <ruffle@ruffle.rs> and Ruffle contributors\n"))
+            self.assertTrue(ruffle.endswith("IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n"))
+            self.assertEqual((release.HERE / "release-README.txt").read_bytes(), (stage / "README.txt").read_bytes())
+
+
+def godot_config(path):
+    """Godot の設定のファイル（project.godot・export_presets.cfg）の 節 → 項目 → 値（引用の "…" は外す）。"""
+    parser = configparser.ConfigParser(interpolation=None, comment_prefixes=(";",), strict=False)
+    parser.optionxform = str
+    parser.read_string("[_]\n" + path.read_text(encoding="utf-8"))
+    return {section: {key: value.strip('"') for key, value in parser[section].items()} for section in parser.sections()}
+
+
+class ExportSettingsTests(unittest.TestCase):
+    def test_窓の題とWindowsの製品名と説明は同じ名前でアイコンは最近傍で広げる(self):
+        project = godot_config(release.HERE / "GodotHost/project.godot")["application"]
+        presets = godot_config(release.HERE / "GodotHost/export_presets.cfg")
+        options = {presets[section]["platform"]: presets[f"{section}.options"] for section in presets if f"{section}.options" in presets}
+        self.assertEqual("Inishie Dungeon Godot", project["config/name"])
+        self.assertEqual(project["config/name"], options["Windows Desktop"]["application/product_name"])
+        self.assertEqual(project["config/name"], options["Windows Desktop"]["application/file_description"])
+        self.assertTrue((release.HERE / "GodotHost" / project["config/icon"].removeprefix("res://")).is_file())
+        # ドット絵の字なので、exe・.app のアイコンの大きさへは最近傍で広げる（既定の Lanczos はぼやける）。
+        self.assertEqual("0", options["Windows Desktop"]["application/icon_interpolation"])
+        self.assertEqual("0", options["macOS"]["application/icon_interpolation"])
 
 
 class CheckPackageTests(unittest.TestCase):
@@ -286,7 +331,7 @@ def fat(*slices):
 class DerEntitlementsTests(unittest.TestCase):
     def check(self, data, required=False):
         with tempfile.TemporaryDirectory(dir=TEMP) as name:
-            path = Path(name) / "AS3 Transpiler GodotHost"
+            path = Path(name) / "Inishie Dungeon Godot"
             path.write_bytes(data)
             return release.require_der_entitlements(path, required)
 

@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 16 16" shape-rendering="crispEdges">
+  <!-- Inishie Dungeon Godot のアイコン（原作に由来しない）。16×16 の升の暗い地に、白のドット絵の字「ID」（2 升の太さ）。字は矩形のパスで、
+       フォントに頼らない。256 px で描くと升の縁が画素の境に乗り、書き出しの大きさ（16〜1024）へは最近傍で写せる。 -->
+  <path fill="#202030" d="M0 0h16v16H0z"/>
+  <path fill="#ffffff" d="M1 3h6v2H1z M3 5h2v6H3z M1 11h6v2H1z M9 3h5v2H9z M9 5h2v6H9z M13 5h2v6h-2z M9 11h5v2H9z"/>
+</svg>
