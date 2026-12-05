@@ -32,25 +32,16 @@ Flash ゲーム「イニシエダンジョン」を、Flash Player なしで Win
 原作の AS3 をトランスコンパイラで C# へ機械変換し、その生成コードを Godot の上で動かします。Godot に依存するのは GodotHost だけで、生成コード・Host・Runtime は Godot に依存しない .NET のライブラリです。
 
 ```mermaid
-flowchart TB
-  AS3["原作の AS3"]
-  TP["トランスコンパイラ<br>開発用 PC で実行"]
-  GODOT["Godot 4.7.2 .NET<br>ウィンドウ・描画・音・入力"]
-  GH["GodotHost<br>Godot の C# プロジェクト"]
+flowchart LR
+  AS3["原作の AS3"] --> TP["トランス<br>コンパイラ"]
+  GODOT["Godot"] <--> GH["GodotHost"]
 
   subgraph net ["Godot に依存しない .NET"]
-    HOST["Host<br>Flash Player の役"]
-    GC["生成コード（C#）<br>原作のゲームのロジック"]
-    RT["Runtime<br>Flash API と AS3 の互換実装"]
+    HOST["Host"] --> GC["生成コード<br>（C#）"] --> RT["Runtime"]
   end
 
-  AS3 --> TP
+  GH --> HOST
   TP -->|"C# へ機械変換"| GC
-  GODOT <-->|"毎フレームの呼び出し<br>画面・音・入力"| GH
-  GH -->|"入力を渡して 1 フレーム進める"| HOST
-  HOST -->|"Main を起動し、イベントを配る"| GC
-  HOST -->|"フレームの進行・画面の合成"| RT
-  GC -->|"Flash API を呼ぶ"| RT
 ```
 
 | 部品 | 役割 |
@@ -60,7 +51,7 @@ flowchart TB
 | Runtime | 生成コードが使う Flash の API と AS3 の言語機能を、.NET で再現する |
 | Host | Flash Player の役。生成コードの `Main` を起動し、フレームの進行・入力・ファイルと音の入出力を受け持つ |
 | GodotHost | Godot のプロジェクト。Godot と Host の間で、入力・画面・音をやりとりする |
-| Godot | ゲームエンジン。ウィンドウ・描画・音・入力を受け持つ |
+| Godot | ゲームエンジン（4.7.2 .NET 版）。ウィンドウ・描画・音・入力を受け持つ |
 
 - 原作の AS3 は、FFDec で `inishie.swf` から書き出します。画像・効果音・BGM は、抽出ツール（`extract`）が `inishie.swf` と OST.zip から取り出します（「[素材の扱い](#素材の扱い)」）。
 - Host・生成コード・Runtime は Godot に依存しないので、GodotHost を使わずにヘッドレスで動かすこともできます（検証用。`tools/As3Transpiler/README.md` の「[Host のヘッドレスの実行](tools/As3Transpiler/README.md#host-のヘッドレスの実行hostrun)」）。
