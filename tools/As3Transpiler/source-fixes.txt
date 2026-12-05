@@ -191,9 +191,9 @@ intent Main.as:81
 + public var out_flag:Boolean; public var view_level:int = 0;
 
 intent Main.as:458
-根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4）: KeyDownFunc は keyCode が 240〜243 のとき view_level = keyCode − 240 にする（行の頭へ文を足す。続く原作の文と、ほかのキーの動きは変えない）
+根拠: ユーザーの決定（plan 2026-12-03-wide-map-view の W4。plan 2026-12-05-original-replay の R6・§1.4）: KeyDownFunc は keyCode が 240〜243 のとき view_level = keyCode − 240 にする。原作のリプレイの再生中（myPlayScreen が null でなく、その replay_flag が真: PlayScreen.as:408・:6858。GodotHost の判定と同じ値）は受けない（段は RePlay.rePlaying がログの段の字で決める: RePlay.as:240 の意図差分）（行の頭へ文を足す。続く原作の文と、ほかのキーの動きは変えない）
 - if(param1.altKey || _loc2_ == 18)
-+ if(_loc2_ >= 240 && _loc2_ <= 243) { this.view_level = _loc2_ - 240; } if(param1.altKey || _loc2_ == 18)
++ if(_loc2_ >= 240 && _loc2_ <= 243 && !(this.myPlayScreen != null && this.myPlayScreen.replay_flag)) { this.view_level = _loc2_ - 240; } if(param1.altKey || _loc2_ == 18)
 
 # マウスの切り替えの意図差分（plan docs/superpowers/plans/2026-12-03-wide-map-view.md の W4・§1.4。Task 2）。原作の PlayScreen.mouse_x・mouse_y
 # （:1289-1290。リプレイの再生は :1325 で上書き）と PC の写し（PlayerChara.as:62-63）は、UI の当たり（画面の固定の位置）とマップ上の位置
@@ -478,3 +478,28 @@ intent MapIcon.as:220
 根拠: ユーザーの決定（plan 2026-12-05-minimap-unique-color の U1・U3）: item_pos へ品の点を積む行で、同じ品の myItemInfo.rare（ItemInfo.as:270-274。品の表の RP が空でない品）を item_rare へ積む（行の数は変えない）
 - this.item_pos.push(new Point(this.drops[_loc5_].mx * 3 - 6,this.drops[_loc5_].my * 3 - 6));
 + this.item_pos.push(new Point(this.drops[_loc5_].mx * 3 - 6,this.drops[_loc5_].my * 3 - 6)); this.item_rare.push(this.drops[_loc5_].myItemInfo.rare);
+
+# 原作のリプレイの段の字の意図差分（plan docs/superpowers/plans/2026-12-05-original-replay.md の R6・§1.4。Task 4）。マップの表示範囲の段
+# （Main.view_level。plan 2026-12-03-wide-map-view）は照準（マップ用のマウス）を変えるが、原作のリプレイのログ（RePlay.recording :76-156）は
+# マウスとキーだけを持つので、別の段で再生すると照準がずれる。段 0〜3 を字 w〜z でログへ入れ、再生（rePlaying :168-292）で戻す。原作の字は
+# 矢印 a〜p（:17・:99）・数字（:103）・S・空白・Q・E・D・#・M（:107-131）で、w〜z は rePlaying の int(字)（NaN → 0。:240-244）にも
+# arrow_word.indexOf（−1。:245-249）にも当たらない。再生中の段のキーは Main.as:458 の意図差分が受けない。
+intent RePlay.as:17
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R6・§1.4）: 宣言の行へ、段の字の表 level_word（"wxyz"。段 0〜3）と前のフレームの段 old_view_level（−1）を足す（行の数は変えない）
+- private var arrow_word:String = "abcdefghijklmnop";
++ private var arrow_word:String = "abcdefghijklmnop"; private var level_word:String = "wxyz"; private var old_view_level:int = -1;
+
+intent RePlay.as:68
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R6・§1.4）: reSet（構築と、階の頭: PlayScreen.as:1192）で前の段を −1 にする（階の頭のフレームに必ず段の字を書く。行の数は変えない）
+- this.old_arrow_key = 0;
++ this.old_arrow_key = 0; this.old_view_level = -1;
+
+intent RePlay.as:147
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R6・§1.4）: recording は、",," を "" にする行の前で、Main.view_level が前の段と違えば段の字を足し、前の段を今の段にする（原作の字の後。段だけが変わったフレームは ",,y" の形のまま残る: 後に足すと "y" になり、再生の split(",") の 1 つ目が int("y") = 0 の mouse_x になる: :177・:185-188。行の数は変えない）
+- if(this.playlog[_loc3_] == ",,")
++ if(this.myparent.Main.view_level != this.old_view_level) { this.playlog[_loc3_] += this.level_word.substr(this.myparent.Main.view_level,1); this.old_view_level = this.myparent.Main.view_level; } if(this.playlog[_loc3_] == ",,")
+
+intent RePlay.as:240
+根拠: ユーザーの決定（plan 2026-12-05-original-replay の R6・§1.4）: rePlaying は字の繰り返しの中で、字が w〜z なら Main.view_level をその段にする（rePlaying は PlayScreen.as:1325 で、段を読む :1327-1328 の意図差分ほかより前。行の数は変えない）
+- _loc5_ = int(_loc4_);
++ if(this.level_word.indexOf(_loc4_,0) >= 0) { this.myparent.Main.view_level = this.level_word.indexOf(_loc4_,0); } _loc5_ = int(_loc4_);

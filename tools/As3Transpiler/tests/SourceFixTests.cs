@@ -19,7 +19,8 @@ namespace As3Transpiler.Tests;
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
-// 乗せた F の品の点の fillRect の矩形・順・色を、原作の行と置き場の色の表と plan U3 の色と比べる）を
+// 乗せた F の品の点の fillRect の矩形・順・色を、原作の行と置き場の色の表と plan U3 の色と比べる）と、原作のリプレイの段の字（RePlay.as:17・
+// :68・:147・:240 と Main.as:458 の再生中。plan 2026-12-05-original-replay §1.4。記録したログの形と、再生の段・原作の字との当たり）を
 // ここで確かめる。BGM の意図差分（Sounds.as）は
 // SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
@@ -27,7 +28,7 @@ public sealed class SourceFixTests
 {
     private static readonly string[] Files =
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
-          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as" };
+          "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -845,6 +846,7 @@ public sealed class SourceFixTests
             """,
         // ---- マップの表示範囲の段のキー（Main.as:81・:458 の intent） ----
         // Main のキーの変数の宣言（:81-101・:105-111。:81 は当てた行で view_level を含む。:103 の ContextMenu は要らない）と、当てた KeyDownFunc。
+        // myPlayScreen（:45 は PlayScreen 型。既定は null）の代わりは Object 型（既定は null。再生中かは replay_flag を読む: plan 原作のリプレイ §1.4）。
         ["KeyProbe.as"] = $$"""
             package
             {
@@ -852,9 +854,60 @@ public sealed class SourceFixTests
 
                public class KeyProbe
                {
+                  public var myPlayScreen:Object;
             {{Lines("Main.as", 81, 101)}}
             {{Lines("Main.as", 105, 111)}}
             {{Function("Main.as", "public function KeyDownFunc(")}}
+               }
+            }
+            """,
+        // ---- 原作のリプレイの段の字（RePlay.as:17・:68・:147・:240 の intent。plan 2026-12-05-original-replay §1.4） ----
+        // RePlay の宣言（:9-41・:45-51。:43 の ReplayMenu は要らない。:17 は当てた行で level_word・old_view_level を含む）と、当てた reSet・
+        // recording・rePlaying。myparent（* 型。PlayScreen）の代わりは Object で、記録と再生が読み書きするマウス・キー・frame と Main.view_level を
+        // 持つ（playlogWindow・partyWindow は null）。load は rePlaySet（:158-166）のログの分け方（:160）だけ。
+        ["RePlayLevelProbe.as"] = $$"""
+            package
+            {
+               import flash.display.BitmapData;
+
+               public class RePlayLevelProbe
+               {
+            {{Lines("RePlay.as", 9, 41)}}
+            {{Lines("RePlay.as", 45, 51)}}
+
+                  public function RePlayLevelProbe()
+                  {
+                     this.myparent = new Object();
+                     this.myparent.Main = new Object();
+                     this.myparent.Main.view_level = 0;
+                     this.myparent.frame = 0;
+                     this.myparent.mouse_x = 0;
+                     this.myparent.mouse_y = 0;
+                     this.myparent.mouse_flag = false;
+                     this.myparent.playlogWindow = null;
+                     this.myparent.partyWindow = null;
+                     this.myparent.arrow_key = 0;
+                     this.myparent.num_key = -1;
+                     this.myparent.shift_key = false;
+                     this.myparent.space_key = false;
+                     this.myparent.Q_key = false;
+                     this.myparent.E_key = false;
+                     this.myparent.delete_key = false;
+                     this.myparent.backspace_key = false;
+                     this.myparent.esc_key = false;
+                     this.reSet();
+                  }
+
+                  public function load(param1:String) : void
+                  {
+            {{Lines("RePlay.as", 160, 160)}}
+                  }
+
+            {{Function("RePlay.as", "public function reSet(")}}
+
+            {{Function("RePlay.as", "public function recording(")}}
+
+            {{Function("RePlay.as", "public function rePlaying(")}}
                }
             }
             """,
@@ -1876,6 +1929,127 @@ public sealed class SourceFixTests
         KeyDown(probe, 40);
         KeyDown(probe, 18);
         Assert.Equal((0d, 1d, 2d), (AsOps.Get(probe, "arrow_key"), AsOps.Get(probe, "view_level"), AsOps.Get(probe, "num_key")));
+    }
+
+    [Fact]
+    public void KeyDownFuncは原作のリプレイの再生中は段のキーを受けない()
+    {
+        // 意図差分（plan 2026-12-05-original-replay §1.4）: 再生中 = myPlayScreen が null でなく、その replay_flag が真。段はログの段の字が決める。
+        // ほかのキーの動きは再生中も変わらない。
+        var probe = New("KeyProbe");
+        var screen = new AsObject();
+        AsOps.Set(screen, "replay_flag", true);
+        AsOps.Set(probe, "myPlayScreen", screen);
+        KeyDown(probe, 242);
+        KeyDown(probe, 38);
+        Assert.Equal((0d, 1d), (AsOps.Get(probe, "view_level"), AsOps.Get(probe, "arrow_key")));
+        AsOps.Set(screen, "replay_flag", false);
+        KeyDown(probe, 242);
+        Assert.Equal(2d, AsOps.Get(probe, "view_level"));
+        AsOps.Set(screen, "replay_flag", true);
+        KeyDown(probe, 240);
+        Assert.Equal(2d, AsOps.Get(probe, "view_level"));
+        AsOps.Set(probe, "myPlayScreen", null);
+        KeyDown(probe, 241);
+        Assert.Equal(1d, AsOps.Get(probe, "view_level"));
+    }
+
+    // ---- 原作のリプレイの段の字（intent RePlay.as:17・:68・:147・:240。plan 2026-12-05-original-replay §1.4） ----
+    // 期待値は原作の recording（RePlay.as:76-156）・rePlaying（:168-292）の行と、段 0〜3 = w〜z から手で作った。
+
+    // 1 フレームを記録する: PlayScreen の代わりへ frame・マウス・段と、ほかの値（キー・mouse_flag）を入れてから recording。
+    private static void Record(object probe, int frame, int mouseX, int mouseY, int level, params (string Name, object? Value)[] values)
+    {
+        var parent = AsOps.Get(probe, "myparent")!;
+        Put(parent, ("frame", frame), ("mouse_x", mouseX), ("mouse_y", mouseY));
+        AsOps.Set(AsOps.Get(parent, "Main"), "view_level", level);
+        Put(parent, values);
+        AsOps.Call(probe, "recording");
+    }
+
+    // 送るログの形（PlayScreen.as:5726・:5892 の playlog.join(">")）。
+    private static string PlayLog(object probe) => (string)AsOps.Call(AsOps.Get(probe, "playlog"), "join", ">")!;
+
+    // 1 フレームを再生する: frame を入れて rePlaying。戻りは PlayScreen の代わり。
+    private static object Replayed(object probe, int frame)
+    {
+        var parent = AsOps.Get(probe, "myparent")!;
+        AsOps.Set(parent, "frame", frame);
+        AsOps.Call(probe, "rePlaying");
+        return parent;
+    }
+
+    private static object? Level(object parent) => Path3(parent, "Main", "view_level");
+
+    [Fact]
+    public void recordingは段が前のフレームと違うときと階の頭のフレームに段の字を足す()
+    {
+        // 段 0〜3 は w〜z。原作の字（矢印・数字・M: RePlay.as:97-146）の後に足し、段だけが変わったフレームも ",,y" の形に保つ（:147 で "" に
+        // しない。後に足すと "y" になり、再生の split(",") の 1 つ目〔mouse_x〕が int("y") = 0 になる: :177・:185-188）。
+        var probe = New("RePlayLevelProbe");
+        Record(probe, 0, 100, 50, 0);                                          // 階の頭: 前の段は −1（reSet）なので段 0 も書く
+        Record(probe, 1, 100, 50, 0);                                          // 変わらない: ",," → ""
+        Record(probe, 2, 100, 50, 2);                                          // 段だけ
+        Record(probe, 3, 100, 50, 2, ("arrow_key", 1));                        // 矢印だけ（段は書かない）
+        Record(probe, 4, 120, 50, 3, ("num_key", 2));                          // マウス・数字・段
+        Record(probe, 5, 120, 50, 1, ("num_key", -1), ("mouse_flag", true));   // M・段
+        Record(probe, 6, 120, 50, 1);
+        Assert.Equal("100,50,w>>,,y>,,b>120,,2z>,,Mx>", PlayLog(probe));
+        // 次の階（reSet の後の frame 0）は、段が前の階の終わりと同じでも書く。
+        AsOps.Call(probe, "reSet");
+        Record(probe, 0, 120, 50, 1, ("arrow_key", 0), ("mouse_flag", false));
+        Record(probe, 1, 120, 50, 1);
+        Assert.Equal("120,50,x>", PlayLog(probe));
+    }
+
+    [Fact]
+    public void rePlayingはログの段の字でMainのview_levelを記録したフレームの段にする()
+    {
+        // 記録したログを、別の段（タイトルで選んだ段 2）から再生する。各フレームのマウス・矢印・mouse_flag・段が記録の時と同じ。
+        var states = new (int X, int Y, int Level, int Arrow, bool Mouse)[]
+        {
+            (100, 50, 0, 0, false), (100, 50, 0, 0, false), (100, 50, 2, 0, false), (130, 70, 2, 3, false), (130, 70, 3, 3, true),
+            (140, 70, 1, 3, true), (140, 70, 1, 0, false), (140, 70, 0, 0, false),
+        };
+        var recorder = New("RePlayLevelProbe");
+        for (int frame = 0; frame < states.Length; frame++)
+            Record(recorder, frame, states[frame].X, states[frame].Y, states[frame].Level, ("arrow_key", states[frame].Arrow), ("mouse_flag", states[frame].Mouse));
+        var player = New("RePlayLevelProbe");
+        AsOps.Set(AsOps.Get(AsOps.Get(player, "myparent"), "Main"), "view_level", 2);
+        AsOps.Call(player, "load", PlayLog(recorder));
+        for (int frame = 0; frame < states.Length; frame++)
+        {
+            var parent = Replayed(player, frame);
+            var (x, y, level, arrow, mouse) = states[frame];
+            Assert.Equal(((double)x, (double)y, (double)level, (double)arrow, mouse),
+                (AsOps.Get(parent, "mouse_x"), AsOps.Get(parent, "mouse_y"), Level(parent), AsOps.Get(parent, "arrow_key"), AsOps.Get(parent, "mouse_flag")));
+        }
+    }
+
+    [Fact]
+    public void 段の字は原作の字と当たらず原作の字は段を変えない()
+    {
+        // w〜z は int(字) が 0（NaN）で数字キーにならず（RePlay.as:240-244）、arrow_word.indexOf が −1 で矢印にならない（:245-249）。S・空白・Q・
+        // E・D・#・M でもない（:198-239）。原作の字だけのフレーム（矢印 c・数字 3・S・空白・Q・E・D・#・M）は段を変えず、今のとおり効く。
+        for (int level = 0; level < 4; level++)
+        {
+            var probe = New("RePlayLevelProbe");
+            var parent = AsOps.Get(probe, "myparent")!;
+            AsOps.Set(AsOps.Get(parent, "Main"), "view_level", 7);
+            AsOps.Call(probe, "load", ",," + "wxyz"[level] + ">,,c3S QED#M");
+            Replayed(probe, 0);
+            Assert.Equal((double)level, Level(parent));
+            Assert.Equal((-1d, 0d, false, false, false, false, false, false, false, -1d, -1d),
+                (AsOps.Get(parent, "num_key"), AsOps.Get(parent, "arrow_key"), AsOps.Get(parent, "shift_key"), AsOps.Get(parent, "space_key"),
+                    AsOps.Get(parent, "Q_key"), AsOps.Get(parent, "E_key"), AsOps.Get(parent, "delete_key"), AsOps.Get(parent, "esc_key"),
+                    AsOps.Get(parent, "mouse_flag"), AsOps.Get(parent, "mouse_x"), AsOps.Get(parent, "mouse_y")));
+            Replayed(probe, 1);
+            Assert.Equal((double)level, Level(parent));
+            Assert.Equal((3d, 2d, true, true, true, true, true, true, true),
+                (AsOps.Get(parent, "num_key"), AsOps.Get(parent, "arrow_key"), AsOps.Get(parent, "shift_key"), AsOps.Get(parent, "space_key"),
+                    AsOps.Get(parent, "Q_key"), AsOps.Get(parent, "E_key"), AsOps.Get(parent, "delete_key"), AsOps.Get(parent, "esc_key"),
+                    AsOps.Get(parent, "mouse_flag")));
+        }
     }
 
     // ---- マップの表示範囲のマウスの切り替え（intent PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。plan 2026-12-03-wide-map-view §1.4） ----

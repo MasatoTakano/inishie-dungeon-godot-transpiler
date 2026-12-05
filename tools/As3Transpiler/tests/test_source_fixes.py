@@ -4,9 +4,9 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 55 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 59 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 18 件〔ほかにマウスの切り替えの
-  4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件）を持つこと。
+  4 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件）を持つこと。
   当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
@@ -204,7 +204,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと55件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと59件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -223,7 +223,8 @@ class SourceFixTests(unittest.TestCase):
                           ("AccessClass.as", 1182, 1182), ("AccessClass.as", 378, 378),
                           ("AccessClass.as", 1214, 1214), ("AccessClass.as", 1216, 1216), ("AccessClass.as", 1405, 1405),
                           ("MapIcon.as", 26, 26), ("MapIcon.as", 45, 45), ("MapIcon.as", 149, 149), ("MapIcon.as", 214, 214),
-                          ("MapIcon.as", 220, 220)],
+                          ("MapIcon.as", 220, 220),
+                          ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -297,10 +298,20 @@ class SourceFixTests(unittest.TestCase):
             self.assertEqual(original[:len(original) - len(original.lstrip())] + level.after[0], line("Main.as", number).rstrip("\r"))
             self.assertIn(original.strip(), level.after[0])
             self.assertIn("view_level", level.after[0])
+        # 原作のリプレイの段の字（plan 2026-12-05-original-replay §1.4）: KeyDownFunc は再生中（myPlayScreen の replay_flag）の段のキーを受けず、
+        # RePlay の 4 行は原作の文を行の中に残したまま、段の字（level_word）と前の段（old_view_level）の文を足す。
+        self.assertIn("!(this.myPlayScreen != null && this.myPlayScreen.replay_flag)", line("Main.as", 458))
+        for number in (17, 68, 147, 240):
+            original = (ORIGINALS / "RePlay.as").read_text(encoding="utf-8").split("\n")[number - 1].rstrip("\r")
+            letter = next(f for f in fixes if f.source == "RePlay.as" and f.line == number)
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + letter.after[0], line("RePlay.as", number).rstrip("\r"))
+            self.assertIn(original.strip(), letter.after[0], number)
+            self.assertIn("view_level" if number != 17 else 'level_word:String = "wxyz"', letter.after[0], number)
+            self.assertIn("plan 2026-12-05-original-replay", letter.basis)
         # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6）の意図差分: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の
         # 変数に効く文と印は段の関門（view_level）の中。文を足すだけの行（区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中に
         # そのまま残る。
-        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as")]
+        mouse = [f for f in fixes if f.kind == "intent" and f.source not in ("Sounds.as", "AccessClass.as", "Main.as", "Cow.as", "MapIcon.as", "RePlay.as")]
         self.assertEqual(33, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")

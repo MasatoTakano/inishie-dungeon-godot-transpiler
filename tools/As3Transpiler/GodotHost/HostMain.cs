@@ -51,10 +51,10 @@ public partial class HostMain : Control
     private Image _image = null!;
     private ImageTexture _texture = null!;
     private StageView _view = StageView.Fit(StageView.Width, StageView.Height);
-    // マップの表示範囲の段（plan 2026-12-03-wide-map-view §1.2・§1.3）: 好みの段（F9 で選んだ段。設定へ書く）と、今の段（好みの段を今の窓の
-    // 倍率で選べる段へ下げた物。ゲームの側の Main.view_level と同じ値に保つ: ApplyViewLevel）。
-    private int _preferredLevel;
-    private int _viewLevel;
+    // マップの表示範囲の段（plan 2026-12-03-wide-map-view §1.2・§1.3、plan 2026-12-05-original-replay §1.4）: 好みの段（F9 で選んだ段。設定へ
+    // 書く）と、今の段（好みの段を今の窓の倍率で選べる段へ下げた物。原作のリプレイの再生中のほかは、ゲームの側の Main.view_level を毎フレームの
+    // 頭にこの段へ合わせる: Step）。
+    private ViewLevelControl _levels = new(0);
     // ホストの設定（設計 §6「ホストの設定」）: 書く先（表示がヘッドレスのときは null で、読まない・書かない）と、窓のときの倍率。
     private string? _settingsPath;
     private int _windowScale = 2;
@@ -164,7 +164,7 @@ public partial class HostMain : Control
             + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
         var window = GetWindow();
-        // ホストの設定を戻す（窓の倍率 → 全画面 → fps の表示 → 好みの段。段をゲームへ送るのは 2 フレーム目: Step）。
+        // ホストの設定を戻す（窓の倍率 → 全画面 → fps の表示 → 好みの段。段をゲームへ送るのは 2 フレーム目から: Step）。
         if (DisplayServer.GetName() != "headless")
         {
             _settingsPath = ProjectSettings.GlobalizePath("user://host-settings.json");
@@ -174,7 +174,7 @@ public partial class HostMain : Control
             ResizeWindow(settings.WindowScale);
             if (settings.Fullscreen) window.Mode = Window.ModeEnum.ExclusiveFullscreen;
             _fps.Visible = settings.ShowFps;
-            _preferredLevel = settings.ViewLevel;
+            _levels = new ViewLevelControl(settings.ViewLevel);
         }
         window.MouseEntered += () => _inputs.Presence(true);
         window.MouseExited += () => _inputs.Presence(false);
@@ -246,26 +246,8 @@ public partial class HostMain : Control
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
         _notice.Size = new Vector2(size.X - 16, 0);
         _fps.Position = origin;
-        // 窓の倍率が変わると（F10・Alt+Enter）、選べる段が変わる。
-        ApplyViewLevel();
-    }
-
-    // 今の段を決める: 好みの段を、今の窓の倍率で選べる段へ下げた物（好みの段は変えないので、窓の倍率が戻れば段も戻る）。変わったときだけ、
-    // 段のキーを入力の列へ足す（次の RunFrame で Main.view_level が変わり、遊びの記録にも key の行で残る）。キーのリスナーが付くのは最初の
-    // RunFrame の構築の中（Main.as:215）なので、足すのは 2 フレーム目から。それまでの段は、2 フレーム目の頭に 1 回送る（Step）。
-    private void ApplyViewLevel()
-    {
-        int level = ViewRange.FallbackFor(_preferredLevel, _view.Scale);
-        if (level == _viewLevel) return;
-        _viewLevel = level;
-        if (_host.Frame >= 2) _inputs.ViewLevel(level);
-    }
-
-    // F9: 今の窓の倍率で選べる次の段を、好みの段にする。
-    private void NextViewLevel()
-    {
-        _preferredLevel = ViewRange.NextSelectable(_viewLevel, _view.Scale);
-        ApplyViewLevel();
+        // 窓の倍率が変わると（F10・Alt+Enter）、選べる段が変わる（ゲームへ送るのは次の Step の頭）。
+        _levels.Fit(_view.Scale);
     }
 
     // 窓を整数倍の大きさにし、画面の使える範囲（タスクバーを除く）の中央へ置く。倍率は、枠ごと収まる最大までに切る。全画面の間は何もしない。
@@ -310,12 +292,12 @@ public partial class HostMain : Control
         {
             WindowScale = _windowScale,
             Fullscreen = GetWindow().Mode != Window.ModeEnum.Windowed,
-            ViewLevel = _preferredLevel,
+            ViewLevel = _levels.Preferred,
             ShowFps = _fps.Visible,
         }.Save(_settingsPath);
     }
 
-    // ホストのキー（F9・F10・F11・F12・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ。ほかの入力は届いた順に溜め（InputQueue）、
+    // ホストのキー（F9・F10・F11・F12・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ（原作のリプレイの再生中は効かない）。ほかの入力は届いた順に溜め（InputQueue）、
     // 次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
     public override void _Input(InputEvent @event)
     {
@@ -323,7 +305,7 @@ public partial class HostMain : Control
         if (@event is InputEventKey hostKey)
         {
             var taken = _hostKeys.Key(hostKey.Keycode.ToString(), hostKey.Pressed, hostKey.Echo, hostKey.AltPressed);
-            if (taken == HostKey.NextViewRange) NextViewLevel();
+            if (taken == HostKey.NextViewRange) _levels.Next(_view.Scale, ViewLevelControl.Read(_host.Document!).Replaying);
             if (taken == HostKey.NextScale) NextWindowScale();
             if (taken == HostKey.ToggleFps) _fps.Visible = !_fps.Visible;
             if (taken == HostKey.ToggleFullscreen) ToggleFullscreen();
@@ -364,15 +346,16 @@ public partial class HostMain : Control
         }
     }
 
-    // 1 フレーム: 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成 → 中間の絵）→ 音の再生 → カーソル → 文字 → 写し →
-    // 終わり。画素の Texture は描画（_Process）で写す。
+    // 1 フレーム: 段のキー → 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成 → 中間の絵）→ 音の再生 → カーソル →
+    // 文字 → 写し → 終わり。画素の Texture は描画（_Process）で写す。
     private void Step()
     {
         int frame = _host.Frame + 1;
-        // 2 フレーム目の頭に、今の段をゲームへ送る（起動のときに戻した段と、最初のフレームまでの F9。ApplyViewLevel の注）。
-        if (frame == 2 && _viewLevel != 0) _inputs.ViewLevel(_viewLevel);
         try
         {
+            // ゲームの段が今の段と違えば、段のキーを入力の列へ足す（2 フレーム目から。原作のリプレイの再生中は足さない: ViewLevelControl.KeyAt）。
+            // 同じ RunFrame の入力の段で Main.view_level が変わり、遊びの記録にも key の行で残る。
+            if (_levels.KeyAt(frame, ViewLevelControl.Read(_host.Document!)) is int level) _inputs.ViewLevel(level);
             var inputs = _inputs.Take();
             _record?.Frame(frame, inputs);
             var tick = _tick.Run(inputs);

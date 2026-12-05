@@ -113,6 +113,63 @@ public sealed class GodotHostLogicTests
         Assert.Equal(HostKey.Pass, keys.Key("Space", pressed: false, echo: false, alt: false));
     }
 
+    // ---- マップの表示範囲の段（ViewLevelControl。plan 2026-12-03-wide-map-view §1.2・§1.3、plan 2026-12-05-original-replay §1.4）
+    // 期待値の選べる段は ViewRange の表（窓 2 倍は段 0・3、窓 3 倍は段 0・2・3、窓 1 倍は段 0 だけ）。
+
+    [Fact]
+    public void 段のキーは2フレーム目から再生中のほかはゲームの段が今の段と違うときだけ送る()
+    {
+        var levels = new ViewLevelControl(3);
+        levels.Fit(2);
+        Assert.Equal((3, 3), (levels.Preferred, levels.Current));
+        Assert.Null(levels.KeyAt(1, new GameView(false, 0)));   // 1 フレーム目はキーのリスナーが無い（Main.as:215 は構築の中）
+        Assert.Equal(3, levels.KeyAt(2, new GameView(false, 0)));   // 起動のときに戻した段
+        Assert.Null(levels.KeyAt(3, new GameView(false, 3)));
+        // F9（再生中でない）: 選べる次の段（段 3 の次は段 0）。
+        levels.Next(2, replaying: false);
+        Assert.Equal((0, 0), (levels.Preferred, levels.Current));
+        Assert.Equal(0, levels.KeyAt(4, new GameView(false, 3)));
+        Assert.Null(levels.KeyAt(5, new GameView(false, 0)));
+    }
+
+    [Fact]
+    public void 原作のリプレイの再生中は段のキーを送らずF9が効かず終わると今の段を送り直す()
+    {
+        // 窓 3 倍・好みの段 2。再生のログの段は 1（窓 3 倍では選べない段。表示はゲームの段のまま: plan 原作のリプレイ §1.4）。
+        var levels = new ViewLevelControl(2);
+        levels.Fit(3);
+        Assert.Null(levels.KeyAt(900, new GameView(true, 2)));
+        Assert.Null(levels.KeyAt(901, new GameView(true, 1)));
+        levels.Next(3, replaying: true);
+        Assert.Equal((2, 2), (levels.Preferred, levels.Current));
+        // F10 で窓 2 倍: 今の段は選べる段（段 0）へ下げるが、再生中は送らない。
+        levels.Fit(2);
+        Assert.Equal((2, 0), (levels.Preferred, levels.Current));
+        Assert.Null(levels.KeyAt(902, new GameView(true, 1)));
+        // 再生が終わる（replay_flag が下りた次のフレーム）と、今の段を送り直し、ゲームの段が今の段になれば送らない。
+        Assert.Equal(0, levels.KeyAt(1500, new GameView(false, 1)));
+        Assert.Null(levels.KeyAt(1501, new GameView(false, 0)));
+        // ログの段が今の段と同じなら、終わっても送らない。
+        levels.Fit(3);
+        Assert.Null(levels.KeyAt(2000, new GameView(false, 2)));
+    }
+
+    [Fact]
+    public void ゲームの段と再生中かは文書クラスのview_levelとmyPlayScreenのreplay_flagから読む()
+    {
+        var main = new AsObject();
+        AsOps.Set(main, "view_level", 2);
+        AsOps.Set(main, "myPlayScreen", null);
+        Assert.Equal(new GameView(false, 2), ViewLevelControl.Read(main));
+        var screen = new AsObject();
+        AsOps.Set(screen, "replay_flag", true);
+        AsOps.Set(main, "myPlayScreen", screen);
+        Assert.Equal(new GameView(true, 2), ViewLevelControl.Read(main));
+        AsOps.Set(screen, "replay_flag", false);
+        AsOps.Set(main, "view_level", 1);
+        Assert.Equal(new GameView(false, 1), ViewLevelControl.Read(main));
+    }
+
     // ---- キーの表（原作 Main.as:378-516 が見る keyCode）
 
     [Theory]
