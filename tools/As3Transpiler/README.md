@@ -35,7 +35,7 @@
 
 ## 環境
 
-Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 10（対象 net10.0。リポジトリのルートの `global.json` が SDK 10 を選ぶ）。Python の追加パッケージ・Maven は不要。Godot（4.7.2 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発する」の「道具を入れる」・「素材を置く」）。コマンドはリポジトリ（worktree）のルートで実行する。
+Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 10（対象 net10.0。リポジトリのルートの `global.json` が SDK 10 を選ぶ）。Python の追加パッケージ・Maven は不要。Godot（4.7.2 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発」の「必要なツールの導入」・「必要なファイルの配置」）。コマンドはリポジトリ（worktree）のルートで実行する。
 
 ```powershell
 $env:PYTHONIOENCODING = 'utf-8'
