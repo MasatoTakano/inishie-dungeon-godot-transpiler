@@ -9,7 +9,7 @@ using Xunit;
 namespace As3Transpiler.Tests;
 
 // 原作のファイルを fresh に解析 → 生成 → 実コンパイル → 実行する（Runtime の Flash API に依らないもの。Sprite は代わりの型）。
-// 期待値は、MTrandom が MT19937 の既知の先頭の値（種 5489）と手書き版 Mt19937MapRandom、MyMath が原文の表の値（MyMath.as:212・:546・
+// 期待値は、MTrandom が MT19937 の既知の先頭の値（種 5489）と手書き版 Mt19937MapRandom とサーバと共有の系列の表、MyMath が原文の表の値（MyMath.as:212・:546・
 // :1008・:2216・:3068・:4546）。frontend の起動・実コンパイルの補助もここに置く。
 [Collection(FrontendCollection.Name)]
 public sealed class GenerationTests
@@ -62,6 +62,36 @@ public sealed class GenerationTests
         Assert.Equal(existing.GetInt32(), AsOps.ToUInt32(AsOps.Call(rng, "getInt32")));
         Assert.Equal(existing.GetInt32(), AsOps.ToUInt32(AsOps.Call(rng, "getInt32")));
     }
+
+    // 系列の表（plan 2026-12-06-online-server-phase0 §1.6）。サーバの server/internal/mt19937 の Go のテストが同じ表を照らす（両側の固定）。
+    // getInt32 は 32 ビットを符号なしで書いた（戻りは符号つきなので ToUInt32 で読み替える）。各列は新しい生成器から。最後は nextInt(1) を
+    // 4 回の後の nextInt(100)。
+    public static TheoryData<int, uint[], int[], int[], int> サーバと共有の系列の表 => new()
+    {
+        { 0, new uint[] { 2357136044, 2546248239, 3071714933, 3626093760, 2588848963, 3684848379, 2340255427, 3638918503 }, new[] { 54, 59, 71, 84, 60, 85, 54, 84 }, new[] { 3, 3, 4, 5, 3, 5, 3, 5 }, 60 },
+        { 1, new uint[] { 1791095845, 4282876139, 3093770124, 4005303368, 491263, 550290313, 1298508491, 4290846341 }, new[] { 41, 99, 72, 93, 0, 12, 30, 99 }, new[] { 2, 5, 4, 5, 0, 0, 1, 5 }, 0 },
+        { 5489, new uint[] { 3499211612, 581869302, 3890346734, 3586334585, 545404204, 4161255391, 3922919429, 949333985 }, new[] { 81, 13, 90, 83, 12, 96, 91, 22 }, new[] { 4, 0, 5, 5, 0, 5, 5, 1 }, 12 },
+        { 123456789, new uint[] { 2288500408, 4254805660, 2294099250, 56498137, 2188513626, 3108979485, 3064734188, 580305671 }, new[] { 53, 99, 53, 1, 50, 72, 71, 13 }, new[] { 3, 5, 3, 0, 3, 4, 4, 0 }, 50 },
+        { 2147483647, new uint[] { 1689602031, 3831148394, 2820341149, 2744746572, 370616153, 3004629480, 4141996784, 3942456616 }, new[] { 39, 89, 65, 63, 8, 69, 96, 91 }, new[] { 2, 5, 3, 3, 0, 4, 5, 5 }, 8 },
+        { -1, new uint[] { 419326371, 479346978, 3918654476, 2416749639, 3388880820, 2260532800, 3350089942, 3309765114 }, new[] { 9, 11, 91, 56, 78, 52, 78, 77 }, new[] { 0, 0, 5, 3, 4, 3, 4, 4 }, 78 },
+    };
+
+    [Theory]
+    [MemberData(nameof(サーバと共有の系列の表))]
+    public void 原作MTrandomはサーバと共有の系列の表と一致する(int seed, uint[] int32s, int[] percent, int[] dice, int afterFour)
+    {
+        var rng = Random(seed);
+        Assert.Equal(int32s, Enumerable.Range(0, 8).Select(_ => AsOps.ToUInt32(AsOps.Call(rng, "getInt32"))).ToArray());
+        Assert.Equal(8d, AsOps.Get(rng, "index"));
+        Assert.Equal(percent.Select(v => (double)v).ToArray(), Draw(Random(seed), 100));
+        Assert.Equal(dice.Select(v => (double)v).ToArray(), Draw(Random(seed), 6));
+        rng = Random(seed);
+        for (int i = 0; i < 4; i++) AsOps.Call(rng, "nextInt", 1);
+        Assert.Equal((double)afterFour, AsOps.Call(rng, "nextInt", 100));
+        Assert.Equal(5d, AsOps.Get(rng, "index"));
+    }
+
+    private static double[] Draw(object rng, int n) => Enumerable.Range(0, 8).Select(_ => (double)AsOps.Call(rng, "nextInt", n)!).ToArray();
 
     [Fact]
     public void 原作MTrandomの生成物はSpriteを継承しEmbedをヘッダに記録して含めない()
