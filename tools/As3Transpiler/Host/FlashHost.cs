@@ -16,6 +16,8 @@ public sealed class FlashHostOptions
     public IFlashAssets? Assets { get; init; }
     public IFlashSave? Save { get; init; }
     public IFlashData? Data { get; init; }
+    // 通信の口（FlashEnvironment.Net にも置く。着いた応答は RunFrame の Idle の段で配る）。
+    public IHostNet? Net { get; init; }
     public IFlashAudio? Audio { get; init; }
     // SWF の値（大きさ・起動の引数・フレームレート・ステージ）。既定は原作の SWF（SwfMovieInfo）。
     public FlashMovie Movie { get; init; } = SwfMovieInfo.Movie;
@@ -58,6 +60,7 @@ public sealed class FlashHost
             Assets = options.Assets,
             Save = options.Save,
             Data = options.Data,
+            Net = options.Net,
             Audio = options.Audio,
             Movie = options.Movie,
             RecordsEnabled = options.KeepRecords,
@@ -112,8 +115,9 @@ public sealed class FlashHost
         return document;
     }
 
-    // 1 フレーム（設計 §4.1「1 フレームの中の順」）: Idle（入力を渡された順に → 非同期の完了）→ Enter・Construct・FrameScripts・Exit
-    // （Runtime の FrameLifecycle）→ 音の更新（SoundChannel.__as3_UpdateSounds。SOUND_COMPLETE）。画面の合成は CaptureScreen。
+    // 1 フレーム（設計 §4.1「1 フレームの中の順」）: Idle（入力を渡された順に → 通信の口の着いた応答〔送った順。plan「オンラインサーバ
+    // Phase 0」§1.2〕→ データの口の完了）→ Enter・Construct・FrameScripts・Exit（Runtime の FrameLifecycle）→ 音の更新
+    // （SoundChannel.__as3_UpdateSounds。SOUND_COMPLETE）。画面の合成は CaptureScreen。
     public FrameResult RunFrame(IReadOnlyList<HostInput>? inputs = null)
     {
         if (Stopped) throw new InvalidOperationException("Host は止まっています（前のフレームで未実装か AS3 でない例外）。");
@@ -123,6 +127,7 @@ public sealed class FlashHost
         try
         {
             foreach (var input in inputs ?? []) Deliver(input);
+            foreach (var response in _options.Net?.TakeArrived() ?? []) Environment.__as3_CompleteNet(response);
             Environment.__as3_DeliverCompletions();
             FrameLifecycle.RunAllPhases(Environment);
             SoundChannel.__as3_UpdateSounds(Environment);
