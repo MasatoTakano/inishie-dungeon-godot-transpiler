@@ -11,6 +11,10 @@ obj/
 # Python
 __pycache__/
 
+# サーバ（server/）の go build の出力
+/server/inishie-server
+/server/inishie-server.exe
+
 # 原作の素材（著作物）と BGM（原作の SWF に入っていない。別に手に入れる OST.zip）。リポジトリに入れない: README の「素材の扱い」。assets/・bgm/ は抽出の道具が書く
 inishie.swf
 Inishie-Dungeon OST.zip
