@@ -118,7 +118,7 @@ flowchart TB
 
 生成コードは原作の AS3 を機械変換したものなので、リポジトリには含めず、開発用 PC で原作の AS3 から生成します。そのため、開発には原作の AS3 を書き出す FFDec と、構文解析に使う JDK が必要です。以下の手順とコマンドは、Windows での開発を想定しています。
 
-初めて環境を作るときは、次の 1〜3 を順に行ってください。コマンドは cmd で、リポジトリのルートで実行します。ツールの構成・コマンド・検証方法の詳細は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md)、作業ルールは [`AGENTS.md`](AGENTS.md) にあります。
+初めて環境を作るときは、次の 1〜3 を順に行ってください。コマンドは cmd で、リポジトリのルートで実行します。ツールの構成・コマンド・検証方法の詳細は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) にあります。
 
 ### 1. 必要なツールの導入
 
@@ -256,7 +256,6 @@ del inishie.swf
 | `docs/coverage/` | 生成の進捗表 [`docs/coverage/As3Transpiler.md`](docs/coverage/As3Transpiler.md) |
 | `run.cmd`・`run-movie.cmd` | 開発版の起動用バッチ（「[開発版の動作確認](#開発版の動作確認)」） |
 | `LICENSE` | このリポジトリのライセンス（「[ライセンス](#ライセンス)」） |
-| `AGENTS.md` | 作業ルール |
 | `global.json` | .NET SDK 11 を選択する設定 |
 
 ## ライセンス

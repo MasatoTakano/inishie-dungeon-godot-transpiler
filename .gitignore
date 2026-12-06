@@ -21,6 +21,9 @@ bgm/
 # 作業の worktree
 .worktrees/
 
+# 作業ルール（手元だけに置く。個人の環境のパスを含む）
+/AGENTS.md
+
 # 配布の zip の出力（tools/As3Transpiler/release.py）
 /release/
 
