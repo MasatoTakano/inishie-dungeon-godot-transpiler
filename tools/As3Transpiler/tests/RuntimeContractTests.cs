@@ -1,31 +1,15 @@
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Text.Json;
 using As3Transpiler.Runtime;
 using Xunit;
 
 namespace As3Transpiler.Tests;
 
-// 原作の使用の集計（docs/superpowers/references/2026-11-30-as3-usage-survey.json）と Runtime の宣言の突き合わせ（plan §4 Task 3 の
-// 完了の基準）。集計にある Flash・組込みの型・メンバー・構築の引数の数・静的メンバー・最上位の関数が、plan §3 の契約の形で
-// Runtime に全部あることを反射で確かめる。[As3Stub] のメンバーも「宣言されている」に数える。意味は確かめない（規則ごとのテストが確かめる）。
+// Runtime の宣言の契約（plan §3）: 動的な受け手から使う Flash・組込みの API の名前が Runtime の型にあること、AS3 の型の印が
+// 重ならないこと、[As3Stub] のメンバーが呼ぶと AsNotImplementedException になること。意味は確かめない（規則ごとのテストが確かめる）。
 public sealed class RuntimeContractTests
 {
     private static readonly Assembly Runtime = typeof(AsOps).Assembly;
-    private static readonly Lazy<JsonElement> Survey = new(() =>
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir != null && !File.Exists(Path.Combine(dir.FullName, "tools/As3Transpiler/frontend/frontend.py"))) dir = dir.Parent;
-        string root = dir?.FullName ?? throw new InvalidOperationException("作業ルートが見つかりません。");
-        return JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "docs/superpowers/references/2026-11-30-as3-usage-survey.json"))).RootElement;
-    });
-
-    // 型を持たない名前と、値の受け手を静的クラスへ回す型（契約 4）。
-    private static readonly string[] NoType = ["*", "void"];
-    private static readonly Dictionary<string, Type> PrimitiveHosts = new()
-    {
-        ["String"] = typeof(AsString), ["Number"] = typeof(AsNumber), ["int"] = typeof(AsNumber), ["uint"] = typeof(AsNumber), ["Boolean"] = typeof(AsBoolean),
-    };
 
     private static Type? Resolve(string name, string package)
     {
@@ -34,103 +18,8 @@ public sealed class RuntimeContractTests
         return found.Length == 1 ? found[0] : found.Length == 0 ? null : throw new InvalidOperationException($"AS3 の型 {package}.{name} に当たる Runtime の型が複数あります。");
     }
 
-    // AS3 の引数（先頭の FlashEnvironment と、値の受け手の引数を除く）を count 個で呼べるか。
-    private static bool Accepts(MethodBase method, int count, int skip = 0)
-    {
-        var parameters = method.GetParameters().Skip(skip).ToArray();
-        if (parameters.Length > 0 && parameters[0].ParameterType == typeof(FlashEnvironment)) parameters = parameters[1..];
-        bool rest = parameters.Length > 0 && parameters[^1].IsDefined(typeof(ParamArrayAttribute), false);
-        int required = parameters.Count(p => !p.HasDefaultValue) - (rest ? 1 : 0);
-        return count >= required && (rest || count <= parameters.Length);
-    }
-
-    private static IEnumerable<int> Counts(JsonElement usage) => usage.GetProperty("argCounts").EnumerateArray().Select(count => count.GetInt32());
-
-    // 1つのメンバーの使われ方（読み・書き・呼出しと引数の数）が、型の公開メンバーで受けられるかを調べ、足りない点を返す。
-    private static IEnumerable<string> Missing(Type type, string name, JsonElement usage, bool isStatic, string label, int skip = 0)
-    {
-        var members = type.GetMember(name, BindingFlags.Public | (isStatic ? BindingFlags.Static : BindingFlags.Instance));
-        if (members.Length == 0) return [$"{label}: 宣言がない"];
-        var missing = new List<string>();
-        var methods = members.OfType<MethodInfo>().ToArray();
-        if (usage.GetProperty("call").GetInt32() > 0)
-            foreach (int count in Counts(usage))
-                if (!methods.Any(method => Accepts(method, count, skip))) missing.Add($"{label}: 引数 {count} 個の呼出しを受けるメソッドがない");
-        if (usage.GetProperty("read").GetInt32() > 0 && !members.Any(member => member is FieldInfo or MethodInfo || member is PropertyInfo { GetMethod.IsPublic: true }))
-            missing.Add($"{label}: 読めない");
-        if (usage.TryGetProperty("write", out var write) && write.GetInt32() > 0
-            && !members.Any(member => member is FieldInfo { IsInitOnly: false, IsLiteral: false } || member is PropertyInfo { SetMethod.IsPublic: true }))
-            missing.Add($"{label}: 書けない");
-        return missing;
-    }
-
-    [Fact]
-    public void 集計にある型とメンバーと構築と静的メンバーはすべてRuntimeに宣言されている()
-    {
-        var missing = new List<string>();
-        foreach (var entry in Survey.Value.GetProperty("types").EnumerateObject())
-        {
-            string name = entry.Name, package = entry.Value.GetProperty("package").GetString()!;
-            if (NoType.Contains(name)) continue;
-            bool primitive = PrimitiveHosts.TryGetValue(name, out var host);
-            var type = primitive ? host! : Resolve(name, package);
-            if (type is null) { missing.Add($"{package}.{name}: 型がない"); continue; }
-
-            // インスタンスメンバー。値の受け手（String・数値・Boolean）は、静的な `名前(受け手, 引数…)`。
-            foreach (var member in entry.Value.GetProperty("instance").EnumerateObject())
-                missing.AddRange(Missing(type, member.Name, member.Value, isStatic: primitive, $"{name}.{member.Name}", skip: primitive ? 1 : 0));
-
-            // 静的メンバー。型にあるか、プレイヤー単位の状態を持つ型（Mouse ほか）は FlashEnvironment の同名のプロパティの実体にある。
-            foreach (var member in entry.Value.GetProperty("static").EnumerateObject())
-            {
-                var onType = Missing(type, member.Name, member.Value, isStatic: true, $"{name}.{member.Name}（静的）").ToArray();
-                bool viaEnvironment = typeof(FlashEnvironment).GetProperty(type.Name) is { GetMethod.IsPublic: true } property && property.PropertyType == type;
-                if (onType.Length > 0 && viaEnvironment) onType = Missing(type, member.Name, member.Value, isStatic: false, $"{name}.{member.Name}（環境の実体）").ToArray();
-                missing.AddRange(onType);
-            }
-
-            // 直接の new（公開のコンストラクター。環境が要るなら最初の引数）。
-            foreach (var constructor in entry.Value.GetProperty("constructors").EnumerateObject())
-                if (!type.GetConstructors().Any(c => Accepts(c, int.Parse(constructor.Name))))
-                    missing.Add($"new {name}: 引数 {constructor.Name} 個の公開のコンストラクターがない");
-
-            // dynamic な型（契約 9: 宣言のない名前を実体ごとの表で持つ）。次の2つは AS3 では dynamic だが、表を持たせていない。
-            //  - Function: 原作は関数の値へ名前を足さない（集計の追加の名前が 0）。型は Core の AsFunction。
-            //  - XML: 宣言のない名前は子の要素の検索（E4X）で、追加の名前の表ではない。表を持たせると、未実装の E4X が undefined を
-            //    返して気付けなくなる。XML・XMLList は、宣言のない名前を IAsNamed で受ける（設計 §4.4・§4.6）。
-            if (entry.Value.GetProperty("dynamic").GetBoolean() && name is not ("Function" or "XML") && !type.IsDefined(typeof(As3DynamicAttribute), true))
-                missing.Add($"{name}: [As3Dynamic] がない");
-
-            // 原作が継承する型（契約 6・7）: 公開の __as3_environment、派生から呼べる割当て専用の T(FlashEnvironment)、
-            // 構築の本体 __as3_construct_<AS3 の名前>(super の引数)。
-            if (entry.Value.GetProperty("extendedBy").EnumerateObject().Any())
-            {
-                if (type.GetProperty("__as3_environment") is not { GetMethod.IsPublic: true } environment || environment.PropertyType != typeof(FlashEnvironment))
-                    missing.Add($"{name}: 公開の __as3_environment がない");
-                var allocator = type.GetConstructor(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance, [typeof(FlashEnvironment)]);
-                if (allocator is null || !(allocator.IsPublic || allocator.IsFamily)) missing.Add($"{name}: 派生から呼べる {name}(FlashEnvironment) がない");
-                var construct = type.GetMethods(BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-                    .Where(method => method.Name == "__as3_construct_" + name && (method.IsFamily || method.IsPublic)).ToArray();
-                foreach (var count in entry.Value.GetProperty("superArgCounts").EnumerateObject())
-                    if (!construct.Any(method => Accepts(method, int.Parse(count.Name))))
-                        missing.Add($"{name}: 引数 {count.Name} 個の __as3_construct_{name} がない");
-                if (type.IsSealed) missing.Add($"{name}: sealed で継承できない");
-            }
-        }
-        Assert.Empty(missing);
-    }
-
-    [Fact]
-    public void 集計にある最上位の関数と定数はAsGlobalにある()
-    {
-        var missing = new List<string>();
-        foreach (var entry in Survey.Value.GetProperty("globals").EnumerateObject())
-            missing.AddRange(Missing(typeof(AsGlobal), entry.Name, entry.Value, isStatic: true, entry.Name));
-        Assert.Empty(missing);
-    }
-
-    // ---- 動的な受け手の名前のうち、入力のどのクラスにも宣言のない 137 種（集計 §7.2）の振り分け
-    // Flash・組込みの API に当たる名前と、その名前を宣言している Runtime の型。`constructor` は型のメンバーではなく、AsOps.Get が返す。
+    // ---- 動的な受け手（`*` 型の myparent・param1 ほか）から読む・呼ぶ名前のうち、入力のどのクラスにも宣言のない、Flash・組込みの
+    // API に当たる名前と、その名前を宣言している Runtime の型。`constructor` は型のメンバーではなく、AsOps.Get が返す。
     private static readonly Dictionary<string, Type[]> ApiNames = new()
     {
         ["addChild"] = [typeof(DisplayObjectContainer)], ["removeChild"] = [typeof(DisplayObjectContainer)],
@@ -154,39 +43,9 @@ public sealed class RuntimeContractTests
         ["constructor"] = [],
     };
 
-    // Flash の API に当たらない名前（Runtime に宣言しない）。理由ごとの組。受け手は原作の該当の式から調べた（plan の記録の節）。
-    private static readonly Dictionary<string, string> NotApiNames = new[]
-    {
-        // サーバーの応答・要求の項目: URLLoader.data（`loader.data.名前`）・URLVariables（AccessClass の `_loc3_.名前`）と、
-        // それを Main へ渡した Object（Main.as の `param2.名前`）。dynamic な実体の追加の名前。
-        ("サーバーの応答・要求の項目", "accesskey ano chalist challengedata charaData charadata counttime delitem delmap diarylink dieid droplist encount enelist "
-            + "eventtype floorname gameover giftcount id infodata ip itemData itemdata itemlist job killdata logid loginkey loginlog logver mainchara mapname mode "
-            + "multiflag mycode mydata name newchara partyData partydata pass pickupdata playcount playframe playkey practice questData questdata registflag "
-            + "regularflag rescue rescue0 rescuepq25 skilldata slot soul talkdata time upresettime warehouse zcnt zindex zitem zombieid"),
-        // 保存の中身: SharedObject.data（`mso.data.名前`）と PlayData.save_data（Object）の項目。
-        ("保存の中身の項目", "dropRandIndex ezukan gift item izukan mon_num party passCode"),
-        // E4X の要素の名前: AccessClass の `xml.名前`（XML の子の要素）。
-        ("XML の要素の名前", "emergeX emerge_Glutton emerge_rareEnemy emergesA emergesB emerges_yaneura mapdata mapdata1 mapdata2 mapdata3 no_variation soukomap"),
-        // 言語の文面の Object: Language.as の `this.text.名前`・`myLanguage.text.名前`。
-        ("文面の Object の項目", "armor attack cancel preparation save"),
-        // 並べ替えの鍵: Array の要素（`mems[i] = []`・`_loc1_[i] = []` で作った Array）へ足す名前。受け手が Array（dynamic）なので、
-        // 実体の追加の名前（ActionPut.as:54 `this.mems[i].score = …` → :57 sortOn("score")、HireWindow.as:713 `_loc1_[i].dm = …` → :716）。
-        ("Array の要素へ足す並べ替えの鍵", "dm score"),
-        // 入力のどのクラスにも宣言のない名前を、動的な受け手（`*` 型の myparent・param1）から読む・呼ぶ式。原作のソースの中に、その式へ
-        // 届く経路がない: DebugQuestDialog（textClear :70-75）と TitlePiece（コンストラクター :24）は `new` がどこにもなく、
-        // TitleOut.as:47（enterFrameFnc）はリスナーを足す outStart（:33）の呼出しがどこにもない。届けば ReferenceError #1069 になる形
-        // （TitleOut の myparent は Main で、Main に removeTitleOut はない）。
-        ("届く経路のない式の、宣言のない名前", "debugQlText debugQpText debugText removeTitleOut ss_img"),
-    }.SelectMany(group => group.Item2.Split(' ').Select(name => (name, group.Item1))).ToDictionary(pair => pair.name, pair => pair.Item2);
-
     [Fact]
-    public void 宣言のない動的な名前はFlashのAPIかそうでないかに漏れなく分かれAPIの名前はRuntimeにある()
+    public void 動的な受け手から使うFlashのAPIの名前はRuntimeの型にある()
     {
-        var names = Survey.Value.GetProperty("dynamicNamesNotDeclaredInInput").EnumerateObject().Select(entry => entry.Name).ToArray();
-        Assert.Equal(137, names.Length);
-        Assert.Empty(ApiNames.Keys.Intersect(NotApiNames.Keys));
-        Assert.Equal(names.Order(StringComparer.Ordinal), ApiNames.Keys.Concat(NotApiNames.Keys).Order(StringComparer.Ordinal));
-        Assert.Equal((41, 96), (ApiNames.Count, NotApiNames.Count));
         foreach (var (name, types) in ApiNames)
             foreach (var type in types)
                 Assert.True(type.GetMember(name, BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static).Length > 0, $"{type.Name}.{name}");

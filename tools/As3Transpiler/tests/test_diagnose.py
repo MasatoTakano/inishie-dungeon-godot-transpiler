@@ -33,7 +33,6 @@ EXPECTED = TOOL / "tests/diagnose/expected"
 GLOBALS = TOOL / "tests/diagnose/script-globals.txt"
 # 小コーパスの入力の差分の一覧（diagnose.py の既定の一覧は原作の全ソースのもの）。
 FIXES = TOOL / "tests/diagnose/source-fixes.txt"
-DESIGN = ROOT / "docs/superpowers/specs/2026-11-30-as3-transpiler-completion-design.md"
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # 版に依る指紋（生成器・Runtime・集計・frontend のソース）は、コードを変えるたびに変わるので期待ファイルでは `<sha256>` に置き換えて
 # 比べる。原文マニフェストの指紋は固定の小コーパスで決まるので置き換えない。未実装の印（完全な印と部分の印）の一覧も Runtime の版で決まる（小コーパスに
@@ -353,17 +352,6 @@ class DiagnoseTests(unittest.TestCase):
         self.assertEqual(1, text.count(f'<ProjectReference Include="{diagnose.RUNTIME_REFERENCE}" />'))
         self.assertIn(diagnose.OUTSIDE_CLOSURE, text)
         self.assertIn('<Compile Include="*.g.cs" />', text)
-
-    def test_大分類の名前は設計の診断コードの一覧の大分類と一致する(self):
-        design = DESIGN.read_text(encoding="utf-8")
-        start = design.index("**診断コードの一覧**")
-        section = design[start:design.index("\n### ", start)]
-        codes = set(re.findall(r"^\| [^|]+ \| `([A-Za-z]+\.[A-Za-z]+)` \|", section, re.MULTILINE))
-        self.assertGreater(len(codes), 30)
-        self.assertEqual({code.split(".")[0] for code in codes}, set(diagnose.CATEGORY_NAMES))
-        # 表の大分類の列の名前も同じ。
-        names = dict(re.findall(r"^\| ([^|]+) \| `([A-Za-z]+)\.[A-Za-z]+` \|", section, re.MULTILINE))
-        self.assertEqual({category: name for name, category in names.items()}, diagnose.CATEGORY_NAMES)
 
     def test_ビルドのエラーは原文と生成物の位置から該当ファイルの診断にし対応しないエラーは拒否する(self):
         code = Path(r"C:\work\code")

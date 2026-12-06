@@ -121,7 +121,7 @@ py tools/As3Transpiler/regenerate.py check [--source-dir <dir>] [--expected-dir 
 py tools/As3Transpiler/usage_survey.py [--corpus <保存済みの survey>] [--cache <dir>] [--output-md <md>] [--output-json <json>]
 ```
 
-frontend の全ソースの AST から、Flash・組込みの型ごとのメンバーとコンストラクターの引数の数、`Array`・`Vector`・`String` ほかのメンバー、最上位の関数、NodeID の件数、原作が継承する Flash の型、匿名関数の `this`・`for-in`・try/catch ほかを数える。`RuntimeContractTests` が、この JSON と Runtime の宣言を突き合わせる。
+frontend の全ソースの AST から、Flash・組込みの型ごとのメンバーとコンストラクターの引数の数、`Array`・`Vector`・`String` ほかのメンバー、最上位の関数、NodeID の件数、原作が継承する Flash の型、匿名関数の `this`・`for-in`・try/catch ほかを数える。出力は人が読む資料で、テストは読まない。
 
 ### Host のヘッドレスの実行（`Host/Run/`）
 
@@ -306,7 +306,7 @@ FFDec の逆コンパイルの文が原作 SWF の命令と違う所と、ユー
 
 ### 診断コードの一覧
 
-設計 §4.8 の表と同じ（正本は `Translation/Diagnostics.cs` の `DiagnosticCodes`。`DiagnosticCodeTests` が設計の表との一致を確かめる）。「※即時」は、回復せずに全体を失敗にするコード。
+設計 §4.8 の表と同じ（正本は `Translation/Diagnostics.cs` の `DiagnosticCodes`。`DiagnosticCodeTests` が Id の一意を確かめる）。「※即時」は、回復せずに全体を失敗にするコード。
 
 | 大分類 | コード | 文言（X は名前） | 詳細 | 備考 |
 |---|---|---|---|---|
@@ -456,8 +456,8 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 ## テスト
 
 - 生成器の規則: 小さい AS3 の入力（`tests/GeneratorCorpus.cs`）を、1 回の frontend の起動で fresh に解析 → 生成 → 実コンパイル（あふれの検査を有効・警告 0）→ 実行して期待値と比べる（`GeneratorRuleTests`・`GeneratorDiagnosticTests`・`GenerationTests`〔原作の MTrandom・MyMath〕）。Flash の型の代わり（`GeneratorStandIn.cs`）を Runtime より先に渡す。期待値は ES3 の節・AS3 の言語仕様・読んだ avmplus の行から作る。
-- Runtime: 値の変換・演算子・動的な解決・`AsArray`・`AsVector<T>`・例外と印（`Core*Tests`）、Flash API（`BitmapDataTests`・`GeometryTests`・`DisplayListTests`・`SpriteTests`・`ByteArrayTests`・`RegExpTests`・`HostTypeTests`・`RuntimeBuiltinTests`・`EnvironmentTests`）、集計との突き合わせ（`RuntimeContractTests`: 集計の JSON の型・メンバー・引数の数を反射で比べ、全部の完全な印が未実装の例外になることを確かめる）。
-- CLI と診断コード: `DiagnoseCommandTests`・`DiagnosticCodeTests`（設計 §4.8 の表との一致）。
+- Runtime: 値の変換・演算子・動的な解決・`AsArray`・`AsVector<T>`・例外と印（`Core*Tests`）、Flash API（`BitmapDataTests`・`GeometryTests`・`DisplayListTests`・`SpriteTests`・`ByteArrayTests`・`RegExpTests`・`HostTypeTests`・`RuntimeBuiltinTests`・`EnvironmentTests`）、宣言の契約（`RuntimeContractTests`: 動的な受け手から使う Flash の API の名前が Runtime の型にあることと、全部の完全な印が未実装の例外になることを確かめる）。
+- CLI と診断コード: `DiagnoseCommandTests`・`DiagnosticCodeTests`（Id の一意と即時失敗の分類）。
 - 入力の差分の一覧（Godot での起動の設計 §5）: `SourceFixTests`（一覧の 15 か所の `fix` と `AccessClass.as:439` の `intent` を当てた原作の関数の意味〔期待値は p-code の命令と原作の行から〕と、アカウントの `intent` の要求ごとの保存と応答〔期待値は plan「実機プレイで B10 まで」§4 の Task 5 の表〕、段のキーの `intent` を当てた `Main.KeyDownFunc`〔240〜243 で `view_level` が変わり、ほかのキーと元の動きは変わらない。原作のリプレイの再生中は変わらない〕、マウスの切り替えの `intent`〔`viewMouse` が `ViewRange.FieldMouse` と同じ値・当てた行と `slotOverCheck` が段 0 で原作の変数を変えず、段 3 で区間ごとの値を読む〕、層の印の `intent`〔段 0 で `fillRect` を足さず、段 3 で区間の頭・HP バー・フェードの前後と、`DeadEffect.moveAction` の mode ごとの暗転・OK・文字の前後へ印を置く〕、HUD へ飛ぶ効果の `intent` を当てた原作の `MagicKompas`・`BagGet`〔`viewUi` が `ViewRange` の表示の位置を UI の座標へ戻した値で `viewMouse` の逆・段 0 は原作の始点と描画のまま・段 1 と 3 は PC の表示の位置から、同じ始点の段 0 と同じに飛び、描画の前に画面・後に世界の印。描画は記録の口で見る〕、ドラッグ中の品の絵の `intent` を当てた `LocateItemSlot.dragView`・`tipView` と `PlayScreen.as:2106` の行〔段 0 は原作の描画のまま・段 1 と 3 は品の絵と属性の絵が `ViewRange.FieldMouse` − 12 へ、前に上の世界・後に画面の印で、xx・yy は元へ戻る。乗せた絵と白枠も上の世界〕、うしの会話の `intent` を当てた `Cow.talkGet`〔うしの姿で会話データが無ければ空の文、あればその文〕、ザイーガの品の `intent` を当てた疑似サーバの zaeega の枝〔種ごとの品が、手書き版の Wiki 由来のプールと割合を MT19937 の写し `Mt19937MapRandom` で引いた値と同じ・`zcnt` は今の回数 + 1〕、小さい地図のユニークの品の色の `intent` を当てた `MapIcon.moveAction`・`viewSet`〔乗せた F の品の点が、原作と同じ矩形と `drops` の添字の順で、`rare` の品は plan U3 の色、ほかは原作の `colors4` の色。`viewSet` で作り直す〕、リプレイの段の字の `intent` を当てた `RePlay.recording`・`reSet`・`rePlaying`〔段が変わったフレームと階の頭に段の字を原作の字の後へ足し、再生でその段に戻す。段の字と原作の字は当たらない〕、milkyway の種と時刻の `intent` を当てた疑似サーバの milkyway の枝〔保存の party の欄 4・5 が残り、保存の無いまま来る 2 回目の milkyway も応答を返す〕、墓の文の `intent` を当てた milkyway・graveload・graveload2〔死亡の要求ごとの文・番号・応答。敵と NPC と階の名前・死因の語は、原作の表のクラスの生成物と `data/inishieFirst.xml` から読む〕、閉じきらなかったコードの窓の入力欄の `intent` を当てた `TitleScreen.RemoveTitle` の行〔コードの窓が残っていれば、描く前に原作の `CodeWindow.closeSet` で入力欄を外して窓を null にし、窓が無ければ描くだけ〕、ひみつのコードと贈り物の `intent` を当てた codesend・giftcount・giftload・giftget と窓の行〔正しいコードと品は原作の `setCode` から読み、時刻は時計の口で決める: 応答・保存・書き出し・コードの窓・30 日の境目・残りの日数と日時の語〕、練習とチャレンジの `intent` を当てた savelog と loadlog〔応答は今の mso の値で mso を変えない・置くログの party は要求の練習の形 + 写しの隊・loadlog の応答を原作の `PlayData.logPartySet` で読むと練習とチャレンジの階になり、練習は元の `practiceDataSet` の隊・quest・袋と同じ〕、街のログの `intent` を当てた zaeega の枝と当てた `PlayScreen.mapLoad`〔売った品が今の階の写しの列へ順に入り、loadlog・graveload の `zitem` で返り、次の階の写しは空の列。旗が真の街の階と倉庫への作り直しは、`getSaveData` の値・PC のキャラ・`map_name` と前の写しの地図の欄の写しを書いて mapload を送らず、ログはその写しから始まる。旗が偽と再生は mapload を送り、写しを書かない〕。BGM の `intent` は `SoundGenerationTests`）と `test_source_fixes.py`（一覧の形・当て方・入力の誤り・原作の一覧が原作の全ソースに当たること）。
 - Host と駆動・環境の口（Godot での起動の設計 §4.1・§4.2）: `HostDrivingTests`（文書クラスの構築・1 フレームの中の順・enterFrame の broadcast・タイムライン・リスナーの中の例外・記録・入力）・`EnvironmentPortTests`（`SharedObject`・`URLLoader`・`Security`・`Capabilities`・`IME`・`loaderInfo`・`Math.random`・`getTimer`・`navigateToURL`）・`HostPortTests`（SWF の表・ファイルの口・ヘッドレスの台本）・`ViewRangeTests`（マップの表示範囲の段の式と、世界の層がくっきりかの表。期待値は plan「マップの表示範囲を広げる（F9）」§1.2 の式から手で計算）。
 - E4X と for-in（同 §4.3）: `E4XTests`（形ごとの規則と、原作の `data/inishie*.xml` を原作の式で読む値）。

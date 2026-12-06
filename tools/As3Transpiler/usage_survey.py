@@ -1436,6 +1436,8 @@ def main():
 def write(corpus, args):
     manifest_sha = json.loads((corpus / "survey.json").read_text(encoding="utf-8"))["sourceManifestSha256"]
     report = build(analyze(corpus), manifest_sha)
+    args.output_json.parent.mkdir(parents=True, exist_ok=True)
+    args.output_md.parent.mkdir(parents=True, exist_ok=True)
     args.output_json.write_text(json.dumps(report, ensure_ascii=False, indent=1, sort_keys=False) + "\n", encoding="utf-8", newline="\n")
     args.output_md.write_text(render(report), encoding="utf-8", newline="\n")
     print(f"集計しました: {report['fileCount']} ファイル、型 {len(report['types'])}、出力 {args.output_md}・{args.output_json}")
