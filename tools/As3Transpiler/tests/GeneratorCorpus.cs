@@ -1249,6 +1249,69 @@ internal static class GeneratorCorpus
                }
             }
             """,
+        // 通信の型とメンバー（plan 2026-12-06-online-server-phase0 §1.1。意図差分が AccessClass に書く形: dataFormat・URLLoaderDataFormat・4 つの事象）。
+        ["Wire.as"] = """
+            package
+            {
+               import flash.display.Sprite;
+               import flash.events.*;
+               import flash.net.*;
+
+               public class Wire extends Sprite
+               {
+                  public var link:URLLoader;
+                  public var seen:Array;
+
+                  public function Wire()
+                  {
+                     this.seen = [];
+                     super();
+                  }
+
+                  public function send(base:String, kind:String) : void
+                  {
+                     this.link = new URLLoader();
+                     var ask:URLRequest = new URLRequest(base + "wire.cgi");
+                     var fields:URLVariables = new URLVariables();
+                     fields.kind = kind;
+                     fields.note = "a b";
+                     ask.data = fields;
+                     ask.method = URLRequestMethod.POST;
+                     this.link.dataFormat = URLLoaderDataFormat.VARIABLES;
+                     this.link.addEventListener(Event.OPEN,this.onOpen);
+                     this.link.addEventListener(Event.COMPLETE,this.onDone);
+                     this.link.addEventListener(IOErrorEvent.IO_ERROR,this.onFail);
+                     this.link.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.onDenied);
+                     this.link.load(ask);
+                  }
+
+                  public function stop() : void
+                  {
+                     this.link.close();
+                  }
+
+                  private function onOpen(param1:Event) : *
+                  {
+                     this.seen.push("open");
+                  }
+
+                  private function onDone(param1:Event) : *
+                  {
+                     this.seen.push("done " + this.link.data.kind + " " + this.link.data.reply);
+                  }
+
+                  private function onFail(param1:IOErrorEvent) : *
+                  {
+                     this.seen.push("fail");
+                  }
+
+                  private function onDenied(param1:SecurityErrorEvent) : *
+                  {
+                     this.seen.push("denied");
+                  }
+               }
+            }
+            """,
     };
 
     // Sources の組の、宣言のない裸の名前の確認済みの一覧（設計 §4.7。ScriptGlobalList の形）。

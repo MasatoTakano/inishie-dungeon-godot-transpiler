@@ -113,9 +113,9 @@ public sealed class HostTypeTests
         Assert.Same(variables, AsOps.Get(loader, "data"));
     }
 
-    // URLVariables は dynamic（原作は 41 種の名前を書く。集計 §3）。
+    // URLVariables は dynamic（原作は 41 種の名前を書く。集計 §3）。文字列からの構築は decode（規則は NetPortTests）。
     [Fact]
-    public void URLVariablesは宣言のない名前を実体ごとに持ち文字列からの構築は未実装()
+    public void URLVariablesは宣言のない名前を実体ごとに持つ()
     {
         var variables = new URLVariables();
         Assert.Same(AsUndefined.Value, AsOps.Get(variables, "mode"));
@@ -123,7 +123,8 @@ public sealed class HostTypeTests
         AsOps.Set(variables, "slot", 2);
         Assert.Equal(("login", 2d), (AsOps.Get(variables, "mode"), AsOps.Get(variables, "slot")));
         Assert.Same(AsUndefined.Value, AsOps.Get(new URLVariables(), "mode"));
-        Assert.Throws<AsNotImplementedException>(() => new URLVariables("a=1"));
+        Assert.Equal("1", AsOps.Get(new URLVariables("a=1"), "a"));
+        Assert.Same(AsUndefined.Value, AsOps.Get(new URLVariables(""), "a"));
     }
 
     // AS3 で静的だがプレイヤー単位の状態を持つ型は、環境ごとの実体（FlashEnvironment の同名のプロパティ）。

@@ -117,7 +117,7 @@ public sealed class RuntimeContractTests
         foreach (string expected in new[]
         {
             "Stage.get_quality", "Loader.load",
-            "TextField.get_defaultTextFormat", "SoundTransform.get_pan", "URLLoader.close",
+            "TextField.get_defaultTextFormat", "SoundTransform.get_pan",
             "XML.GetIndex", "XMLList.SetNamed",
         })
             Assert.Contains(called, label => label.StartsWith(expected, StringComparison.Ordinal));

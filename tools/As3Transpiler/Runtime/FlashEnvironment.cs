@@ -62,6 +62,9 @@ public sealed class FlashEnvironment
     // データの口（URLLoader.load）。
     public IFlashData? Data { get; set; }
 
+    // 通信の口（URLLoader.load のデータ付きの POST）。
+    public IFlashNet? Net { get; set; }
+
     // 音の口（Sound・SoundChannel。Godot での起動の設計 §4.5）。
     public IFlashAudio? Audio { get; set; }
 
@@ -206,6 +209,30 @@ public sealed class FlashEnvironment
 
     public int __as3_PendingCompletions => _pendingCompletions.Count;
 
+    // ---- 通信の口の要求（番号 → 送った URLLoader。plan「オンラインサーバ Phase 0」§1.1）。URLLoader.load が足し、close と __as3_CompleteNet が外す。
+    private readonly Dictionary<int, URLLoader> _netRequests = new();
+
+    internal int SendNet(URLLoader loader, FlashNetRequest request)
+    {
+        var net = Net ?? throw new AsNotImplementedException("通信の口（FlashEnvironment.Net）が未設定");
+        int id = net.Send(request);
+        _netRequests.Add(id, loader);
+        return id;
+    }
+
+    internal void CancelNet(int id)
+    {
+        _netRequests.Remove(id);
+        Net!.Cancel(id);
+    }
+
+    // ホストが着いた応答を渡す（フレームの Idle の段。データの口の完了と同じ段の考え）。送った URLLoader へ配る。close でやめた要求と、配った後の
+    // 同じ番号は配らない。
+    public void __as3_CompleteNet(FlashNetResponse response)
+    {
+        if (_netRequests.Remove(response.Id, out var loader)) loader.Receive(response);
+    }
+
     // AS3 の Error を、捕まえられなかった Error として口へ渡す。口が無ければ false（呼び手が外へ出す）。
     internal bool ReportUncaught(Exception exception, string context)
     {
@@ -249,6 +276,20 @@ public interface IFlashData
 {
     byte[]? Read(string url);
 }
+
+// 通信の口（URLLoader.load のデータ付きの POST。plan「オンラインサーバ Phase 0」§1.1）。応答は、ホストが FlashEnvironment.__as3_CompleteNet で返す
+// （フレームの Idle の段）。
+public interface IFlashNet
+{
+    int Send(FlashNetRequest request);   // 送る。戻りは要求の番号（ホストが決める）
+    void Cancel(int id);                 // 送っている要求をやめる（後で着いた応答はホストが捨てる）
+}
+
+// 送る要求。Url は URLRequest.url のまま、Body は本文の byte 列。
+public sealed record FlashNetRequest(string Url, string Method, string ContentType, byte[] Body);
+
+// 着いた応答。Status は HTTP の状態、Body が null は通信の失敗（つながらない・途中で切れた）。
+public sealed record FlashNetResponse(int Id, int Status, byte[]? Body);
 
 // 音の口（§3 の契約 2。Godot での起動の設計 §4.5）。口は鳴らすことと音の長さだけを持つ。再生の終わり（SOUND_COMPLETE）と位置は、Runtime が
 // 音の長さと時計の口（Timer。Host はフレームから決める）から決める（実時間の再生に依らず、入力の列だけで配るフレームが決まる）。

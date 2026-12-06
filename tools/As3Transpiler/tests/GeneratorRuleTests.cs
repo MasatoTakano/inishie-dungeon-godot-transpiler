@@ -612,6 +612,27 @@ public sealed class GeneratorRuleTests
         Assert.Contains("return @doc.@length();", code);
     }
 
+    // ---- 通信の型（plan 2026-12-06-online-server-phase0 §1.1）: URLLoaderDataFormat・dataFormat・4 つの事象を生成物が引き、偽の通信の口で
+    // POST の本文・応答の decode・失敗・close が届く（規則の値は NetPortTests）。
+    [Fact]
+    public void 通信の型とメンバーを生成物が引きPOSTの応答と失敗とcloseが届く()
+    {
+        var net = new FakeNet();
+        var environment = new FlashEnvironment { Net = net };
+        var wire = GeneratorCorpus.New(environment, "Wire");
+        AsOps.Call(wire, "send", "http://127.0.0.1:8080/", "ping");
+        var sent = Assert.Single(net.Sent);
+        Assert.Equal(("http://127.0.0.1:8080/wire.cgi", "POST", "kind=ping&note=a%20b"), (sent.Url, sent.Method, System.Text.Encoding.UTF8.GetString(sent.Body)));
+        environment.__as3_CompleteNet(new FlashNetResponse(101, 200, System.Text.Encoding.UTF8.GetBytes("kind=ping&reply=%E3%81%8A")));
+        AsOps.Call(wire, "send", "http://127.0.0.1:8080/", "again");
+        environment.__as3_CompleteNet(new FlashNetResponse(102, 0, null));
+        AsOps.Call(wire, "send", "http://127.0.0.1:8080/", "late");
+        AsOps.Call(wire, "stop");
+        environment.__as3_CompleteNet(new FlashNetResponse(103, 200, System.Text.Encoding.UTF8.GetBytes("kind=late")));
+        Assert.Equal(new object?[] { "open", "done ping お", "fail" }, GeneratorCorpus.Elements(AsOps.Get(wire, "seen")));
+        Assert.Equal(new[] { 103 }, net.Cancelled);
+    }
+
     // ---- 生成物の形（設計 §4.5）
     [Fact]
     public void 生成物はprivate以外をpublicにしメソッドをvirtualとoverrideにする()

@@ -77,6 +77,14 @@ public class AsArgumentError : AsError
     public AsArgumentError(string message = "", int id = 0) : base(message, id) => name = "ArgumentError";
 }
 
+// flash.errors.IOError（URLLoader.close の Error #2029。name は Ruffle f442d833 core/src/avm2/globals/flash/errors/IOError.as:2-3 の dynamic・"IOError"）。
+[As3Package("flash.errors")]
+[As3Dynamic]
+public class IOError : AsError
+{
+    public IOError(string message = "", int id = 0) : base(message, id) => name = "IOError";
+}
+
 // Runtime が投げる AS3 のエラーの組立て。番号は AS3 の実行時エラーの一覧のもの。
 internal static class AsErrors
 {
