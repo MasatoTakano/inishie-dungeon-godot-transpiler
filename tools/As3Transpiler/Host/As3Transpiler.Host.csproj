@@ -2,7 +2,7 @@
   <!-- Flash Player の役（Godot での起動の設計 §3。plan §3 の契約 1）。Runtime だけを参照する純粋 .NET（Godot 非依存）。
        生成物は静的に参照しない（文書クラスは Type で受け取る）。ヘッドレスの実行のコマンドは Run/（別のプロジェクト）。 -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>As3Transpiler.Host</RootNamespace>

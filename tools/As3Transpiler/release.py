@@ -159,7 +159,7 @@ def require_code_signature(path):
     if data[:4] != MH_MAGIC_64:
         fail(f"64 bit の Mach-O でありません: {path}")
     if LC_CODE_SIGNATURE not in {command for command, _ in load_commands(data)}:
-        fail(f"macOS の extract に署名（Mach-O の LC_CODE_SIGNATURE）がありません: {path}（.NET SDK 10 で publish してください）")
+        fail(f"macOS の extract に署名（Mach-O の LC_CODE_SIGNATURE）がありません: {path}（.NET SDK 11 で publish してください）")
 
 
 def load_commands(piece):
@@ -296,7 +296,7 @@ def release(target, name, godot, dotnet, rcodesign, licenses, env):
             fail(f"書き出しの出力がありません: {output}（Godot のログの ERROR を見てください）")
 
     add_documents(stage, licenses)
-    # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract も同じ net10.0 の自己完結）のランタイムパックの物。
+    # .NET は同梱したランタイム（書き出しの runtimeconfig の includedFrameworks の版。extract も同じ net11.0 の自己完結）のランタイムパックの物。
     runtime = json.loads((folder / target.data / f"{ASSEMBLY}.runtimeconfig.json").read_text(encoding="utf-8"))
     runtime_version = next(framework["version"] for framework in runtime["runtimeOptions"]["includedFrameworks"]
                            if framework["name"] == "Microsoft.NETCore.App")

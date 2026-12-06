@@ -2,7 +2,7 @@
   <!-- 追跡生成物（MTrandom.g.cs。py tools/As3Transpiler/regenerate.py check が fresh 再生成との一致を確かめる）だけを、Runtime を参照する別のアセンブリへ。
        生成コードは暗黙usingに依存しない。 -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>As3Transpiler.Generated</RootNamespace>

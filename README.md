@@ -78,11 +78,11 @@ flowchart TB
 | Python（`py`） | 3.13 | スクリプトとテスト。追加パッケージは不要 |
 | JDK（`java`・`javac` に PATH を通す） | 25 | 生成: 原作の AS3 の構文解析（Royale の構文解析器を呼ぶブリッジをコンパイルして実行） |
 | FFDec（JPEXS Free Flash Decompiler） | 21.0.5 | 生成: 原作の AS3 の書き出し |
-| .NET SDK | 10.0.100 以上 | すべてのプロジェクト（対象は net10.0。ルートの `global.json` で SDK 10 を選択） |
+| .NET SDK | 11.0.100 以上 | すべてのプロジェクト（対象は net11.0。ルートの `global.json` で SDK 11 を選択） |
 | Godot .NET 版 | 4.7.2-stable mono | GodotHost。`godot` というコマンド名で呼べるようにする |
 | rcodesign（apple-codesign） | 0.29.0 | 配布 zip の作成時のみ（「[配布 zip の作成](#配布-zip-の作成)」） |
 
-- テストと Godot は、SDK 10 に含まれる .NET 10 ランタイムで動きます。
+- テストと Godot は、SDK 11 に含まれる .NET 11 ランタイムで動きます。
 - `godot` で呼べるようにするには、たとえば Godot の console 版の exe を呼び出す `godot.cmd` を、PATH の通った場所に置きます（`run.cmd` も `godot` を呼びます）。
 - 初回はネットワーク接続が必要です。frontend が Maven Central から JAR を 7 個ダウンロードして SHA256 で検証し（`tools/As3Transpiler/frontend/dependencies.json`。キャッシュは `%TEMP%\opencode\as3-transpiler-poc`）、NuGet が nuget.org から Godot.NET.Sdk などを取得します。
 - 文字は、原作と同じＭＳ ゴシック（Windows の `MS Gothic`）で描画します。ない場合は Godot の既定フォントで描画します。
@@ -142,7 +142,7 @@ py tools/As3Transpiler/release.py --rcodesign C:\tools\rcodesign\rcodesign.exe
 
 次のものは不要です。
 
-- macOS 版 `extract` の ad-hoc 署名のためのツール（.NET SDK 10 が Windows 上で署名します）。
+- macOS 版 `extract` の ad-hoc 署名のためのツール（.NET SDK 11 が Windows 上で署名します）。
 - exe のアイコンと製品名を書き込むツール（rcedit など。Godot 4.7.2 がエクスポート時に書き込みます）。
 
 処理の流れ:
@@ -207,7 +207,7 @@ del inishie.swf
 | `run.cmd`・`run-movie.cmd` | 開発版の起動用バッチ（「[開発版の動作確認](#開発版の動作確認)」） |
 | `LICENSE` | このリポジトリのライセンス（「[ライセンス](#ライセンス)」） |
 | `AGENTS.md` | 作業ルール |
-| `global.json` | .NET SDK 10 を選択する設定 |
+| `global.json` | .NET SDK 11 を選択する設定 |
 
 ## ライセンス
 

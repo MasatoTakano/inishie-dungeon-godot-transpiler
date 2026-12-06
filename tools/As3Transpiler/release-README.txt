@@ -140,6 +140,6 @@ Mac のキーボードでは、F9〜F12 は fn キーを押しながら押しま
 licenses フォルダに、同梱している物のライセンスの表記があります。
 
 - Godot-LICENSE.txt・Godot-COPYRIGHT.txt   Godot Engine と、Godot が含む物
-- dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 10 のランタイム（ゲームと extract が同梱）
+- dotnet-LICENSE.txt・dotnet-THIRD-PARTY-NOTICES.txt   .NET 11 のランタイム（ゲームと extract が同梱）
 - Ruffle-LICENSE.txt   Ruffle（MIT）。ゲームの As3Transpiler.Runtime.dll（Windows・Linux は data_As3Transpiler.GodotHost_… フォルダ、
                        macOS は InishieDungeon.app の中）が含む、Ruffle から写した表

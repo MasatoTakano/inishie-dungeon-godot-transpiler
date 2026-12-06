@@ -35,7 +35,7 @@
 
 ## 環境
 
-Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 10（対象 net10.0。リポジトリのルートの `global.json` が SDK 10 を選ぶ）。Python の追加パッケージ・Maven は不要。Godot（4.7.2 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発」の「必要なツールの導入」・「必要なファイルの配置」）。コマンドはリポジトリ（worktree）のルートで実行する。
+Windows、OpenJDK / javac 25、Python 3.13、.NET SDK 11（対象 net11.0。リポジトリのルートの `global.json` が SDK 11 を選ぶ）。Python の追加パッケージ・Maven は不要。Godot（4.7.2 .NET）は GodotHost の起動にだけ要る。道具の一覧と素材の置き方は、リポジトリのルートの `README.md`（「素材の扱い」と「開発」の「必要なツールの導入」・「必要なファイルの配置」）。コマンドはリポジトリ（worktree）のルートで実行する。
 
 ```powershell
 $env:PYTHONIOENCODING = 'utf-8'
@@ -477,7 +477,7 @@ godot --path tools/As3Transpiler/GodotHost -- --interpolate=off                 
 - **原作に無い形は規則を置いていない**（診断）。入力を原作のほかの AS3 へ広げると診断になる形がある（「生成の規則」の末尾・設計 §4.8 の表）。
 - **avmplus の手順を移していない所**（Number の文字列化〔1e21 以上は 15 桁までで切り捨て、末尾の 0 を残す・ちょうど中間の最後の桁は切り上げ〕・16 桁以上か 10 の 23 乗以上の指数の文字列の数値化・整数の指数の `Math.pow`〔`powInt`〕・2^32 以上の deleteCount の `splice`〔部分の印〕・RegExp の split・replace の結果の対にならないサロゲート〔avmplus は U+FFFD〕）は、印の無い所も含めて、Runtime の結果が Flash Player と違いうる。読んだ avmplus の行と違いうる形は plan §6 の「Task 5 修正ラウンド1」の記録（「観測でなく、読めば決まるもの」）。移すのは段2。
 - **根拠が Flash Player の観測に依る所**（`Math.sin`・`cos` と整数でない指数の `Math.pow` の最下位の桁・エラーの文言・`deflate` のバイト列・イベントのリスナーの中の例外ほか）は、仕様か avmplus・Ruffle の実装で決めていて、観測していない。一覧は plan §6 の「Task 5」の記録の観測の表。
-- `ByteArray.deflate` のバイト列は、実行する .NET の `System.IO.Compression` が使う zlib の実装に依る（Runtime の対象は net10.0。手元の .NET 8.0.34 と 10.0.15〔Windows〕の `DeflateStream`〔`SmallestSize`〕は、3 つの入力で zlib 1.3.1 の `compressobj(9, DEFLATED, -15, 8)` と同じバイト列だった。10.0.15 の `System.IO.Compression.Native.dll` は zlib-ng 2.2.5 を持つ）。原作は結果を inflate するだけで、ゲームの挙動はバイト列に依らない。
+- `ByteArray.deflate` のバイト列は、実行する .NET の `System.IO.Compression` が使う zlib の実装に依る（Runtime の対象は net11.0。手元の .NET 11.0.0〔Windows〕の `DeflateStream`〔`SmallestSize`〕は、3 つの入力で zlib 1.3.1 の `compressobj(9, DEFLATED, -15, 8)` と同じバイト列だった。11.0.0 の `System.IO.Compression.Native.dll` は zlib-ng 2.2.5 を持つ。空の入力には .NET 11 の `DeflateStream` も zlib と同じ最終ブロック `03 00` を書くが、`ByteArray.deflate` は空の中身では何もしない）。原作は結果を inflate するだけで、ゲームの挙動はバイト列に依らない。
 - 入力は FFDec の逆コンパイルの文で、原作 SWF の命令と違う文がある。見つけた 15 か所（値を使う複合代入を 2 回出す 13 か所と `EndingImage.sepiaTone` の宣言の型〔段1 plan §6 の「Task 5 修正ラウンド1」・段2 の入口の未決 6〕と、`PlayScreen.mainFunc` の `while(true)` の本体の終わりの `return` の落ち〔Godot での起動の設計 §5。原作のほかの `while(true)` 3 つは同じ落ちでない〕）は、入力の差分の一覧で原作の命令の意味に直して解析する。値を使わない代入・増減ほか、ほかの形に FFDec の文が命令と違う所があるかは調べていない（調べるには、FFDec の文と p-code を全クラスで突き合わせる道具が要る）。生成器は入力の文を AS3 として訳すので、そういう所の生成物は原作と違う結果になる。
 - 反射の経路では `Object` と `*` を区別できない（設計 §4.2）。関数の値の追加の名前（`Function` の dynamic）、受け手なしで呼んだ匿名関数の `this`（グローバルオブジェクト）は未対応（原作の露出は 0。設計 §4.4・§4.5）。
 - 生成物のヘッダは Runtime の公開面の指紋を持たない（同じ AST でも Runtime が変わると生成物が変わりうる。進捗表の指紋は Runtime のソースの指紋を持つ）。

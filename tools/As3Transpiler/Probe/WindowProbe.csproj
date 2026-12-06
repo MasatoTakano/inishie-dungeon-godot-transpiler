@@ -2,7 +2,7 @@
   <!-- 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰）。Runtime だけを参照する純粋 .NET（Godot 非依存）。
        生成物は静的に参照しない（WindowProbeOptions.WindowClass で受け取る）。テストと Godot Preview が同じホストを使う。 -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net11.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <RootNamespace>As3Transpiler.Probe</RootNamespace>
