@@ -738,3 +738,31 @@ intent LocateItemSlot.as:205
 根拠: ユーザーの決定（plan 2026-12-05-server-release-wide-fixes の D6・E7・§3.3）: 属性の絵の if の閉じの後（:204 は if の中で、属性の無い品では通らない）に画面の印（:195 の上の世界の印を戻す。呼ぶ行 PlayScreen.as:2113 の後の描画は画面）
 - }
 + } if(myparent.Main.view_level != 0) { img.fillRect(new Rectangle(0,0,0,0),0xF90010 + myparent.Main.view_level); }
+
+# オンラインの経路の意図差分（plan docs/superpowers/plans/2026-12-06-online-server-phase0.md の P1・P2・§1.3。Task 3。設計
+# docs/superpowers/specs/2026-12-06-online-server-design.md の S2・S4・§2.2・§2.4・§5.1）。起動の引数（FlashVars）の server（例
+# http://127.0.0.1:8080/。末尾の / まで）があれば、要求を <server>inishie.cgi へ POST し、応答（URL エンコードの欄。VARIABLES で decode）を
+# オフライン版の SWF に残る受け手（AccessClass.as:1739-1816: loaderOpenFunc・loaderCompleteFunc・URLLoaderIOErrorFunc・loaderSecurityErrorFunc・
+# 30 秒の時間切れの loadEnterFrameFunc〔1 回目は close して送り直す〕と、それらを外す remove）で受ける。server が無ければ今の疑似サーバ
+# （data\ の XML）のまま。url（Main.as:27）は 8 か所が読む（AccessClass.as:41・HomeIcon.as:100・MesDialog.as:224・:454・PlayData.as:75・
+# PlaylogWindow.as:507-509・Sounds.as:623・TwitterButton.as:123）ので書き替えず、別の欄 server_url に持つ。AccessClass は flash.net.*・
+# flash.events.*・getTimer を import 済み（AccessClass.as:3-6）。
+intent Main.as:27
+根拠: ユーザーの決定（2026-12-06。設計 S2・S4・§2.4・§5.1 の 1。plan 2026-12-06-online-server-phase0 §1.3）: サーバの URL の欄 server_url（String。起動のとき ""）を、url の宣言の行に同じ行で足す（行の数は変えない）
+- public var url:String = "http://inishie-dungeon.com/";
++ public var url:String = "http://inishie-dungeon.com/"; public var server_url:String = "";
+
+intent Main.as:252
+根拠: ユーザーの決定（2026-12-06。設計 S4・§5.1 の 2。plan 2026-12-06-online-server-phase0 §1.3）: firstSet が FlashVars（loaderInfo.parameters）の myid を読む行の後に、server が undefined でなければ server_url へ入れる文を同じ行で足す
+- this.myID = _loc1_["myid"];
++ this.myID = _loc1_["myid"]; if(_loc1_["server"] != undefined) { this.server_url = _loc1_["server"]; }
+
+intent AccessClass.as:41
+根拠: ユーザーの決定（2026-12-06。設計 S2・§2.4・§5.1 の 3。plan 2026-12-06-online-server-phase0 §1.3）: 要求の URL を server_url + "inishie.cgi" にする（_loc2_ を読むのは :333 の送る経路だけで、オフラインの経路は読まない）
+- var _loc2_:URLRequest = new URLRequest(this.main.url + "inishie.cgi");
++ var _loc2_:URLRequest = new URLRequest(this.main.server_url + "inishie.cgi");
+
+intent AccessClass.as:333
+根拠: ユーザーの決定（2026-12-06。設計 S2・S4・§2.2・§5.1 の 4。plan 2026-12-06-online-server-phase0 §1.3）: server_url が "" でなければ、オフライン版の SWF から消えた送る行（設計 §2.2）を戻して返る: loader の dataFormat を VARIABLES（受け手 :1743-1753 が loader.data の mode・error を欄として読む）にし、loader へ open・complete・ioError・securityError の受け手（:1739-1770）を、自分へ ENTER_FRAME の loadEnterFrameFunc（:1777-1800）を足し（外すのは remove :1807-1816）、access_time（:17。オフライン版の SWF に書き手が無い）を getTimer() / 1000 にして load する。消えた行の順は SWF に残っていないが、成功・失敗で起きる事象は 1 つだけなので順は挙動に出ない。"" なら原作の疑似サーバ（data\ の XML）のまま
+- var save_path:* = "data\\";
++ if(this.main.server_url != "") { this.loader.dataFormat = URLLoaderDataFormat.VARIABLES; this.loader.addEventListener(Event.OPEN,this.loaderOpenFunc); this.loader.addEventListener(Event.COMPLETE,this.loaderCompleteFunc); this.loader.addEventListener(IOErrorEvent.IO_ERROR,this.URLLoaderIOErrorFunc); this.loader.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.loaderSecurityErrorFunc); addEventListener(Event.ENTER_FRAME,this.loadEnterFrameFunc); this.access_time = getTimer() / 1000; this.loader.load(_loc2_); return; } var save_path:* = "data\\";
