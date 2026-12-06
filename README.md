@@ -120,6 +120,8 @@ flowchart TB
 
 初めて環境を作るときは、次の 1〜3 を順に行ってください。コマンドは cmd で、リポジトリのルートで実行します。ツールの構成・コマンド・検証方法の詳細は [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) にあります。
 
+オンライン機能のためのサーバ（開発中で、手元で動かして確かめるためのものです）の起動の仕方と設定は、[`server/README.md`](server/README.md) にあります。
+
 ### 1. 必要なツールの導入
 
 | ツール | バージョン | 用途 |

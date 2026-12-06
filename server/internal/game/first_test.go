@@ -138,7 +138,7 @@ func TestLoadFirstMissingFile(t *testing.T) {
 	}
 }
 
-// 種は 0 以上 2147483647 未満（疑似サーバの seedAC と同じ範囲）。
+// 種は 0 以上 2147483647 未満（疑似サーバの種〔AccessClass.as:358〕と同じ範囲）。
 func TestSeedRange(t *testing.T) {
 	if s := Seed(); s < 0 || s == 2147483647 {
 		t.Errorf("種 %d", s)
