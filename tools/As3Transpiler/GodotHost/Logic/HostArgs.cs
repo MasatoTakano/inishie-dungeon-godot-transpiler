@@ -11,8 +11,8 @@ namespace As3Transpiler.GodotHost;
 //   --seed=N       Math.random の種（1〜4294967295。既定は起動の時刻: 設計 §4.2 の R4。0 は Runtime の部分の印）。
 //   --save-dir=D   SharedObject の保存の場所（既定 user://save）。
 //   --record=D     遊びの記録の場所（PlayRecord。plan「実機プレイで B10 まで」§3）。無いか空のディレクトリ（中身があれば誤り）。
-//   --interpolate=off  表示の補間（設計 §6「表示の補間（GodotHost の分）」）を切る（中間の絵を作らない。記録の口は付けたままで、広い絵は出る）。
-//                  既定は補間あり。off のほかの値は誤り。
+//   --interpolate=off  表示の補間（設計 §6「表示の補間（GodotHost の分）」）を切で始める（ホストの設定の値に依らない。F8 で入り切りでき、F8 で
+//                  変えれば設定へ書く）。無ければ設定の値。off のほかの値は誤り。
 public sealed record HostArgs(int? QuitAt, int? ShotAt, string? ShotPath, uint? Seed, string? SaveDir, string? Record, bool Interpolate = true)
 {
     public static HostArgs Parse(IEnumerable<string> args)

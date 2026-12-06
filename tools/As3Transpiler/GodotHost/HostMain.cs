@@ -10,10 +10,10 @@ namespace As3Transpiler.GodotHost;
 // 機械変換の生成物（原作の全クラス）を Godot で動かすホスト（Godot での起動の設計 §6・plan の Task 7）。Flash Player の役（文書クラスの構築・
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
-// 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る。マップの表示範囲の段が 0 で
+// 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。F8 と --interpolate=off で切る。マップの表示範囲の段が 0 で
 // ない Tick は、広い絵の世界の層と画面の層と上の世界の層を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
-// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
-// 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11 と F12・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
+// 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（表示の補間の
+// 入り切り F8・マップの表示範囲の段 F9・窓の大きさ F10・fps の表示 F11 と F12・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
 // 参照しない（GeneratedAll をプロジェクトで参照し、Main を名前で引く。生成物が無いときは空のアセンブリで、起動で案内して止まる）。
 public partial class HostMain : Control
@@ -28,9 +28,13 @@ public partial class HostMain : Control
     private FlashHost _host = null!;
     private PlayRecord? _record;
     private HostTick _tick = null!;
-    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」。--interpolate=off は中間の絵を作らない形）と、描画ごとの選び方・最後の Tick・Texture へ
-    // 写した絵（ComposedStage か WideStage。同じ物かで比べる: WideStage は列を使い回す record で、別の Tick の物が値として等しい）。
+    // 表示の補間（設計 §6「表示の補間（GodotHost の分）」）と、描画ごとの選び方・最後の Tick・Texture へ写した絵（ComposedStage か WideStage。
+    // 同じ物かで比べる: WideStage は列を使い回す record で、別の Tick の物が値として等しい）。
     private DisplayInterpolation _interpolation = null!;
+    // 補間の入り切り（F8。plan「補間の F8 の切り替えと AOT の検討」§2）: 今の状態（Tick の前に _interpolation へ渡す: Step）と、設定へ書く値
+    // （設定の値か、F8 で変えた後の状態。--interpolate=off で始めても、F8 を押すまでは設定の値のまま書く）。
+    private bool _interpolate = true;
+    private bool _interpolateSetting = true;
     private DisplayPacing _pacing = null!;
     private TickOutput? _last;
     private object? _shown;
@@ -53,6 +57,12 @@ public partial class HostMain : Control
     private Label _notice = null!;
     private Label _fps = null!;
     private int _fpsShown = -1;
+    // 入り切りの表示（plan「補間の F8 の切り替えと AOT の検討」§2 の 6）: fps の数（1 秒に新しい絵を Texture へ写した回数）と、F8 の状態の字
+    // （ステージの上の中央に 2 秒。CenterContainer で中央に置く）。
+    private readonly PictureRate _rate = new();
+    private readonly InterpolationNotice _toggleNotice = new();
+    private CenterContainer _toggleBox = null!;
+    private Label _toggle = null!;
     private Image _image = null!;
     private ImageTexture _texture = null!;
     private StageView _view = StageView.Fit(StageView.Width, StageView.Height);
@@ -133,15 +143,22 @@ public partial class HostMain : Control
             ? $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）→ {fontName}（{fontPath}）"
             : $"[起動] フォント: SWF のフォント 6（ＭＳ ゴシック）の {fontName} が見つからない（Godot の SystemFont の既定のフォントで描く）");
 
-        // 表示の補間は記録の口（Host）と HostTick へ渡す（補間なしは中間の絵だけ作らない。広い絵は同じ記録から作るので、記録の口はいつも付ける）。
-        // リフレッシュレートは起動のときに 1 回読む（取れなければ -1 で、60Hz とみなす）。
-        _interpolation = new DisplayInterpolation(Log, intermediate: _args.Interpolate);
+        // ホストの設定（設計 §6「ホストの設定」）を読む（表示がヘッドレスのときは読まない・書かない）。窓・fps の表示・段は画面を作った後に戻す（下）。
+        _settingsPath = DisplayServer.GetName() != "headless" ? ProjectSettings.GlobalizePath("user://host-settings.json") : null;
+        var settings = _settingsPath is null ? null : HostSettings.Load(_settingsPath);
+
+        // 表示の補間は記録の口（Host）と HostTick へ渡す（広い絵は同じ記録から作るので、記録の口は入り切りによらず付ける）。起動のときの入り切りは、
+        // --interpolate=off があれば切、無ければ設定の値（ヘッドレスは設定を読まないので入）。リフレッシュレートは起動のときに 1 回読む（取れなければ
+        // -1 で、60Hz とみなす）。
+        _interpolateSetting = settings?.Interpolate ?? true;
+        _interpolate = _args.Interpolate && _interpolateSetting;
+        _interpolation = new DisplayInterpolation(Log) { Interpolate = _interpolate };
         float refreshRate = DisplayServer.ScreenGetRefreshRate();
         _pacing = new DisplayPacing(refreshRate);
         string rate = refreshRate > 0 ? refreshRate.ToString("0.###", CultureInfo.InvariantCulture) + " Hz" : "取れない（60 Hz とみなす）";
-        Log(_args.Interpolate
-            ? $"[起動] 表示の補間 あり・リフレッシュレート {rate}（Tick の後の最初の {_pacing.IntermediateDraws} 回の描画は中間の絵）"
-            : $"[起動] 表示の補間 なし（--interpolate=off。中間の絵を作らない。広い絵は出す）・リフレッシュレート {rate}");
+        string decidedBy = !_args.Interpolate ? "引数 --interpolate=off" : settings is null ? "既定。ヘッドレスは設定を読まない" : "設定";
+        Log($"[起動] 表示の補間 {OnOff(_interpolate)}（{decidedBy}）・リフレッシュレート {rate}（入のときは Tick の後の最初の "
+            + $"{_pacing.IntermediateDraws} 回の描画が中間の絵）");
 
         BuildScreen();
 
@@ -169,13 +186,11 @@ public partial class HostMain : Control
             + (_args.Record is { } recordDir ? $"・記録 {Path.GetFullPath(recordDir)}" : ""));
 
         var window = GetWindow();
-        // ホストの設定を戻す（窓の倍率 → 全画面 → fps の表示 → 好みの段。段をゲームへ送るのは 2 フレーム目から: Step）。
-        if (DisplayServer.GetName() != "headless")
+        // ホストの設定を戻す（窓の倍率 → 全画面 → fps の表示 → 好みの段。段をゲームへ送るのは 2 フレーム目から: Step。補間は上で戻した）。
+        if (settings is not null)
         {
-            _settingsPath = ProjectSettings.GlobalizePath("user://host-settings.json");
-            var settings = HostSettings.Load(_settingsPath);
             Log($"[起動] ホストの設定 {_settingsPath}（窓 {settings.WindowScale} 倍・{(settings.Fullscreen ? "全画面" : "窓")}・マップの表示範囲の段 "
-                + $"{settings.ViewLevel}・fps の表示 {(settings.ShowFps ? "あり" : "なし")}）");
+                + $"{settings.ViewLevel}・fps の表示 {(settings.ShowFps ? "あり" : "なし")}・表示の補間 {OnOff(settings.Interpolate)}）");
             ResizeWindow(settings.WindowScale);
             if (settings.Fullscreen) window.Mode = Window.ModeEnum.ExclusiveFullscreen;
             _fps.Visible = settings.ShowFps;
@@ -194,7 +209,7 @@ public partial class HostMain : Control
     {
         MouseFilter = MouseFilterEnum.Ignore;
         // 下から: 世界の層（広い絵のときだけ）→ 画面（今の合成か、広い絵の画面の層）→ 上の世界の層（広い絵で上の世界の手順のある Tick だけ。
-        // 世界の層と同じ置き場・倍率・フィルタ）→ 文字 → 止まった所 → fps。
+        // 世界の層と同じ置き場・倍率・フィルタ）→ 文字 → 止まった所 → fps → F8 の状態の字。
         _world = new TextureRect
         {
             Texture = _worldTexture,
@@ -243,10 +258,22 @@ public partial class HostMain : Control
         _notice.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0.5f, 0, 0, 0.85f) });
         AddChild(_notice);
         // fps の表示（F11・F12。起動のときは出さない）。ステージの左上に置く（Layout）。
-        _fps = new Label { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
-        _fps.AddThemeColorOverride("font_color", Colors.White);
-        _fps.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.6f) });
+        _fps = OverlayLabel();
         AddChild(_fps);
+        // F8 の状態の字（押してから 2 秒）。ステージの上の幅の CenterContainer の中で、上の中央に置く（Layout）。
+        _toggle = OverlayLabel();
+        _toggleBox = new CenterContainer { MouseFilter = MouseFilterEnum.Ignore };
+        _toggleBox.AddChild(_toggle);
+        AddChild(_toggleBox);
+    }
+
+    // fps の表示と F8 の状態の字の Label（白い字・黒の半透明の地。初めは隠す）。
+    private static Label OverlayLabel()
+    {
+        var label = new Label { Visible = false, MouseFilter = MouseFilterEnum.Ignore };
+        label.AddThemeColorOverride("font_color", Colors.White);
+        label.AddThemeStyleboxOverride("normal", new StyleBoxFlat { BgColor = new Color(0, 0, 0, 0.6f) });
+        return label;
     }
 
     // 窓の大きさから整数倍の拡大と置き場を決める（StageView）。
@@ -262,6 +289,8 @@ public partial class HostMain : Control
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
         _notice.Size = new Vector2(size.X - 16, 0);
         _fps.Position = origin;
+        _toggleBox.Position = origin;
+        _toggleBox.Size = new Vector2(StageView.Width * _view.Scale, 0);
         // 窓の倍率が変わると（F10・Alt+Enter）、選べる段が変わる（ゲームへ送るのは次の Step の頭）。
         _levels.Fit(_view.Scale);
     }
@@ -300,7 +329,7 @@ public partial class HostMain : Control
         window.Mode = window.Mode == Window.ModeEnum.Windowed ? Window.ModeEnum.ExclusiveFullscreen : Window.ModeEnum.Windowed;
     }
 
-    // ホストの設定を書く（F9・F10・F11・F12・Alt+Enter のたび。ヘッドレスでは書かない）。
+    // ホストの設定を書く（F8・F9・F10・F11・F12・Alt+Enter のたび。ヘッドレスでは書かない）。
     private void SaveSettings()
     {
         if (_settingsPath is null) return;
@@ -310,10 +339,22 @@ public partial class HostMain : Control
             Fullscreen = GetWindow().Mode != Window.ModeEnum.Windowed,
             ViewLevel = _levels.Preferred,
             ShowFps = _fps.Visible,
+            Interpolate = _interpolateSetting,
         }.Save(_settingsPath);
     }
 
-    // ホストのキー（F9・F10・F11・F12・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ（原作のリプレイの再生中は効かない）。ほかの入力は届いた順に溜め（InputQueue）、
+    // F8: 表示の補間の入り切り（次の Tick の前に _interpolation へ渡す: Step）。設定へ書く値もこの状態にし、ステージの上の中央に状態を 2 秒出し、
+    // ログに新しい状態で回す最初の Tick と状態を書く。
+    private void ToggleInterpolation()
+    {
+        _interpolate = _interpolateSetting = !_interpolate;
+        _toggleNotice.Toggled(_interpolate, (long)Time.GetTicksMsec());
+        Log($"[ホスト] F{_host.Frame + 1} 表示の補間 {OnOff(_interpolate)}（F8）");
+    }
+
+    private static string OnOff(bool on) => on ? "入" : "切";
+
+    // ホストのキー（F8・F9・F10・F11・F12・Alt+Enter）はホストが取り、Host へ渡さない（止まった後も効く）。F9 は今の窓の倍率で選べる次の段へ（原作のリプレイの再生中は効かない）。ほかの入力は届いた順に溜め（InputQueue）、
     // 次の RunFrame の Idle の段で Host が配る（設計 §4.1「入力のイベント」）。
     public override void _Input(InputEvent @event)
     {
@@ -321,6 +362,7 @@ public partial class HostMain : Control
         if (@event is InputEventKey hostKey)
         {
             var taken = _hostKeys.Key(hostKey.Keycode.ToString(), hostKey.Pressed, hostKey.Echo, hostKey.AltPressed);
+            if (taken == HostKey.ToggleInterpolation) ToggleInterpolation();
             if (taken == HostKey.NextViewRange) _levels.Next(_view.Scale, ViewLevelControl.Read(_host.Document!).Replaying);
             if (taken == HostKey.NextScale) NextWindowScale();
             if (taken == HostKey.ToggleFps) _fps.Visible = !_fps.Visible;
@@ -362,13 +404,15 @@ public partial class HostMain : Control
         }
     }
 
-    // 1 フレーム: 段のキー → 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成 → 中間の絵）→ 音の再生 → カーソル →
-    // 文字 → 写し → 終わり。画素の Texture は描画（_Process）で写す。
+    // 1 フレーム: 補間の入り切り → 段のキー → 記録（入力）→ HostTick（RunFrame → ログ → 音の口の更新 → カーソル → 合成 → 中間の絵）→ 音の再生 →
+    // カーソル → 文字 → 写し → 終わり。画素の Texture は描画（_Process）で写す。
     private void Step()
     {
         int frame = _host.Frame + 1;
         try
         {
+            // 補間の入り切り（F8）は Tick の前に渡し、この Tick から効く。
+            _interpolation.Interpolate = _interpolate;
             // ゲームの段が今の段と違えば、段のキーを入力の列へ足す（2 フレーム目から。原作のリプレイの再生中は足さない: ViewLevelControl.KeyAt）。
             // 同じ RunFrame の入力の段で Main.view_level が変わり、遊びの記録にも key の行で残る。
             if (_levels.KeyAt(frame, ViewLevelControl.Read(_host.Document!)) is int level) _inputs.ViewLevel(level);
@@ -399,17 +443,25 @@ public partial class HostMain : Control
         _pacing.Tick();
     }
 
-    // 描画の 1 回（その前の物理の後）: 最後の Tick の今の絵か中間の絵を選び（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）、前に写した
-    // 絵と違う物のときだけ Texture へ写す（補わない Tick は中間の絵が今の絵と同じ物で、1 回）。広い絵のある Tick は、広い絵の今か中間（世界の層と
-    // 画面の層と、あれば上の世界の層）を、無い Tick は今までの 480×360 の 1 枚を出す。
+    // 描画の 1 回（その前の物理の後）: 絵 → fps の数と表示 → F8 の状態の字。
     public override void _Process(double delta)
     {
+        long now = (long)Time.GetTicksMsec();
+        _rate.Draw(now, ShowPicture());
         ShowFps();
-        if (_last is not { } tick) return;
+        ShowToggle(now);
+    }
+
+    // 最後の Tick の今の絵か中間の絵を選び（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）、前に写した絵と違う物のときだけ Texture へ写す
+    // （補わない Tick は中間の絵が今の絵と同じ物で、1 回）。広い絵のある Tick は、広い絵の今か中間（世界の層と画面の層と、あれば上の世界の層）を、
+    // 無い Tick は今までの 480×360 の 1 枚を出す。新しい絵を写したら true（fps の数: PictureRate）。
+    private bool ShowPicture()
+    {
+        if (_last is not { } tick) return false;
         bool intermediate = _pacing.Draw();
         object picture = tick.Wide is { } wide ? intermediate ? tick.WideIntermediate ?? wide : wide
             : intermediate ? tick.Intermediate ?? tick.Stage : tick.Stage;
-        if (ReferenceEquals(picture, _shown)) return;
+        if (ReferenceEquals(picture, _shown)) return false;
         _shown = picture;
         var layers = picture as WideStage;
         if (layers is not null) ShowWorld(layers);
@@ -418,6 +470,7 @@ public partial class HostMain : Control
         StageOutput.ToRgba8(layers?.Screen ?? ((ComposedStage)picture).Pixels, _rgba);
         _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
         _texture.Update(_image);
+        return true;
     }
 
     // 広い絵の W×H の層（世界の層。不透明。上の世界の層があれば、それも。乗算済み）を Texture へ写す。
@@ -456,14 +509,22 @@ public partial class HostMain : Control
     private void FilterWorld() =>
         _world.TextureFilter = _upper.TextureFilter = ViewRange.IsCrisp(_wideLevel, _view.Scale) ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
 
-    // fps の表示: Godot の描画の回数（1 秒ごとの値）。値が変わったときだけ字を書き換える。
+    // fps の表示: 1 秒に新しい絵を Texture へ写した回数（PictureRate。1 秒の区切りごとの値）。値が変わったときだけ字を書き換える。
     private void ShowFps()
     {
         if (!_fps.Visible) return;
-        int fps = (int)Engine.GetFramesPerSecond();
+        int fps = _rate.Value;
         if (fps == _fpsShown) return;
         _fpsShown = fps;
         _fps.Text = $" {fps} fps ";
+    }
+
+    // F8 の状態の字（InterpolationNotice。押してから 2 秒だけ出す）。
+    private void ShowToggle(long now)
+    {
+        string? text = _toggleNotice.Text(now);
+        _toggle.Visible = text is not null;
+        if (text is not null) _toggle.Text = $" {text} ";
     }
 
     // 今の絵の合成の画素を PNG に書く（Godot の描画を通さない。中間の絵でない。文字は入らないので、文字の一覧をログに書く）。

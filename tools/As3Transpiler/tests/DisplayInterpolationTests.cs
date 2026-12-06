@@ -88,7 +88,7 @@ public sealed class DisplayInterpolationTests
         public ComposedStage Compose(IReadOnlyDictionary<BitmapData, uint[]>? replacements) =>
             DisplayComposition.ComposeStageWithTexts(Environment.Stage, Width, Height, 0x222222, replacements);
 
-        // 1 Tick: 画面へ描く → 今の絵の合成 → Tick の終わり。Shown は補間が返した絵（補間なしなら今の絵）。
+        // 1 Tick: 画面へ描く → 今の絵の合成 → Tick の終わり。Shown は補間が返した絵（記録の口が無ければ今の絵。補間が切の Tick は null）。
         public (ComposedStage Current, ComposedStage Shown) Tick(Action<BitmapData> draw)
         {
             draw(Screen);
@@ -410,6 +410,51 @@ public sealed class DisplayInterpolationTests
         Assert.Equal(without.Prints, with.Prints);
     }
 
+    // ---- 入り切り（plan「補間の F8 の切り替えと AOT の検討」§2 の 3・4） ----
+    // Tick の間に Interpolate を変えると、次の Tick から効く。切の Tick は中間の絵を作らず（null）、層の印の無い間（段 0）は記録しない。
+
+    [Fact]
+    public void 入から切から入へ変えると中間の絵は切のTickだけ無く入に戻した最初のTickは手順なし()
+    {
+        var scene = new Scene();
+        var interpolation = scene.Interpolation!;
+        scene.Tick(img => scene.Full(img, 10, 4));
+        scene.Tick(img => scene.Full(img, 10, 4));
+        var shown = scene.Tick(img => scene.Full(img, 13, 7)).Shown;
+        Assert.Equal(scene.Expected(img => scene.Full(img, 11, 5)), shown.Pixels);
+        interpolation.Interpolate = false;
+        Assert.Null(scene.Tick(img => scene.Full(img, 16, 10)).Shown);
+        Assert.Null(scene.Tick(img => scene.Full(img, 19, 13)).Shown);
+        interpolation.Interpolate = true;
+        var (current, first) = scene.Tick(img => scene.Full(img, 22, 16));
+        Assert.Same(current, first);
+        // 入の 2 回目から補う: 中間の原点 (⌊47/2⌋, ⌊35/2⌋) = (23, 17)。
+        shown = scene.Tick(img => scene.Full(img, 25, 19)).Shown;
+        Assert.Equal(scene.Expected(img => scene.Full(img, 23, 17)), shown.Pixels);
+        Assert.Equal((2, 5, 0, 0), scene.Counts());
+        Assert.StartsWith("[補間] 補った Tick 2・今の絵で代えた Tick 5（手順なし 5・原点の跳び 0・検算 0）・補間の 1 Tick の平均 ", interpolation.Summary());
+        Assert.Empty(scene.Log);
+    }
+
+    // 切の印の無い Tick は copyPixels・fillRect を記録しない（写しを取らない）ので、記録の手順では作れない書込み（区切りの後の setPixel。入なら
+    // 検算が合わない: 区切りの後のsetPixelは検算で外れて… のテスト）があっても検算しない（手順なし。検算のログも無い）。
+    [Fact]
+    public void 切で印の無いTickは記録しないので記録の手順で作れない書込みがあっても検算にならない()
+    {
+        var scene = new Scene();
+        scene.Interpolation!.Interpolate = false;
+        scene.Tick(img => scene.Full(img, 10, 4));
+        scene.Tick(img => scene.Full(img, 10, 4));
+        var shown = scene.Tick(img =>
+        {
+            scene.Full(img, 13, 7);
+            img.setPixel(1, 1, 0xFF00FF);
+        }).Shown;
+        Assert.Null(shown);
+        Assert.Equal((0, 3, 0, 0), scene.Counts());
+        Assert.Empty(scene.Log);
+    }
+
     // ---- 広い絵（plan 2026-12-03-wide-map-view §1.5。Task 3。覆い・上の世界は plan 2026-12-05-server-release-wide-fixes §3.1・§3.3） ----
     // ステージ 480×360・マップ 1296×1296（ViewRange の式の大きさ）の場面を Runtime の BitmapData で描き、世界の層を「手で計算した表示の左上と
     // 置き場所で、同じ copyPixels・fillRect を W×H の画像へ直接描いた絵」と、画面の層・上の世界の層を手で計算した画素と比べる。層の印は空の矩形の
@@ -420,7 +465,7 @@ public sealed class DisplayInterpolationTests
         public const int Width = 480, Height = 360, MapSize = 1296;
         private int _frame;
 
-        public WideScene(bool intermediate = true)
+        public WideScene(bool interpolate = true)
         {
             Environment = new FlashEnvironment { RandomSeed = 7 };
             Environment.Stage.quality = StageQuality.LOW;
@@ -444,7 +489,7 @@ public sealed class DisplayInterpolationTests
             // 暗転の代わり（透過の 480×360。原作 FadeIn.as:17・DeadEffect.as:26 の形）: 半透明の黒に、並べた位置が画素に出るよう左上と右下の点。
             Veil = BitmapData.FromEmbeddedSymbol(Environment, Width, Height, Enumerable.Range(0, Width * Height).Select(i =>
                 i == 0 ? 0xFF00FF00u : i == Width * Height - 1 ? 0xFFFF0000u : 0x80000000u).ToArray());
-            Interpolation = new DisplayInterpolation(Log.Add, intermediate);
+            Interpolation = new DisplayInterpolation(Log.Add) { Interpolate = interpolate };
             Environment.DrawRecorder = Interpolation;
         }
 
@@ -1029,9 +1074,9 @@ public sealed class DisplayInterpolationTests
     }
 
     [Fact]
-    public void 中間の絵を作らない形は広い絵の今だけを返す()
+    public void 補間の切は広い絵の今だけを返す()
     {
-        var scene = new WideScene(intermediate: false);
+        var scene = new WideScene(interpolate: false);
         void Draw(BitmapData img, int fx, int fy)
         {
             scene.Head(img, 3, fx, fy);
@@ -1052,6 +1097,48 @@ public sealed class DisplayInterpolationTests
         }), moved.Wide!.World, 960);
         Assert.Equal(0, scene.Interpolation.Count(InterpolationOutcome.Interpolated));
         Assert.Equal(0, scene.Interpolation.Count(InterpolationOutcome.Mismatch));
+    }
+
+    // 切の印のある Tick（段 1〜3）は、印の後を入と同じく記録して検算し、広い絵の今（世界・画面・上の世界の層）が入と同じ（印より前の全体を覆う
+    // fillRect は、入では区切りの前で記録に残らず、切では記録しない）。入に戻した最初の Tick は、切の Tick の手順を前の手順にせず補わない。
+    [Fact]
+    public void 切で印のあるTickは広い絵の今が入と同じで入に戻した最初のTickは補わない()
+    {
+        var on = new WideScene();
+        var off = new WideScene(interpolate: false);
+        void Draw(WideScene scene, BitmapData img, int fx)
+        {
+            img.fillRect(new Rectangle(0, 0, WideScene.Width, WideScene.Height), 0xFF102030);
+            scene.Head(img, 3, fx, 200);
+            scene.Thing(img, 500 - fx, 100);
+            WideScene.Ui(img, 3);
+            scene.Pane(img, 2, 2);
+            WideScene.Upper(img, 3);
+            img.copyPixels(scene.Text, scene.Text.rect, new Point(120, 70));
+        }
+        for (int fx = 300; fx <= 306; fx += 2)
+        {
+            var now = on.Tick(img => Draw(on, img, fx));
+            var only = off.Tick(img => Draw(off, img, fx));
+            Assert.Null(only.Intermediate);
+            Assert.Null(only.WideIntermediate);
+            Assert.Equal(now.Wide is null, only.Wide is null);
+            if (now.Wide is not { } wide) continue;
+            Assert.Equal((wide.Level, wide.Width, wide.Height), (only.Wide!.Level, only.Wide.Width, only.Wide.Height));
+            AssertPixels(wide.World, only.Wide.World, wide.Width);
+            AssertPixels(wide.Screen, only.Wide.Screen, WideScene.Width);
+            AssertPixels(wide.Upper!, only.Wide.Upper!, wide.Width);
+        }
+        Assert.Equal(2, on.Interpolation.Count(InterpolationOutcome.Interpolated));
+        Assert.Equal((0, 4, 0, 0), (off.Interpolation.Count(InterpolationOutcome.Interpolated), off.Interpolation.Count(InterpolationOutcome.NoProcedure),
+            off.Interpolation.Count(InterpolationOutcome.OriginJump), off.Interpolation.Count(InterpolationOutcome.Mismatch)));
+        off.Interpolation.Interpolate = true;
+        var first = off.Tick(img => Draw(off, img, 308));
+        Assert.NotNull(first.Wide);
+        Assert.Null(first.WideIntermediate);
+        Assert.NotNull(off.Tick(img => Draw(off, img, 310)).WideIntermediate);
+        Assert.Equal((1, 5), (off.Interpolation.Count(InterpolationOutcome.Interpolated), off.Interpolation.Count(InterpolationOutcome.NoProcedure)));
+        Assert.Empty(off.Log);
     }
 
     [Fact]

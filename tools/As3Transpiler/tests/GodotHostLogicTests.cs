@@ -48,7 +48,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal((stageX, stageY), new StageView(scale, offsetX, offsetY).ToStage(x, y));
     }
 
-    // ---- ホストのキー（F9・F10・F11・F12・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
+    // ---- ホストのキー（F8・F9・F10・F11・F12・Alt+Enter。設計 §6「窓の拡大」「ホストのキー」）
 
     // 引数は、画面の使える範囲から窓の枠を引いた大きさ。1904×993 は 1920×1032（1080p からタスクバー 48）から枠 16×39 を引いた例で、
     // 1904 / 480 = 3、993 / 360 = 2 → 最大 2 倍。
@@ -69,11 +69,12 @@ public sealed class GodotHostLogicTests
     }
 
     [Theory]
+    [InlineData("F8", HostKey.ToggleInterpolation)]   // plan「補間の F8 の切り替えと AOT の検討」§2 の 1
     [InlineData("F9", HostKey.NextViewRange)]
     [InlineData("F10", HostKey.NextScale)]
     [InlineData("F11", HostKey.ToggleFps)]
     [InlineData("F12", HostKey.ToggleFps)]   // macOS は F11 が「デスクトップを表示」に取られる（plan「Linux・macOS 対応」M9）
-    public void F9とF10とF11とF12は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
+    public void F8からF12は押しで働きリピートと離しもHostへ渡さない(string key, HostKey command)
     {
         var keys = new HostKeys();
         Assert.Equal(command, keys.Key(key, pressed: true, echo: false, alt: false));
@@ -109,7 +110,7 @@ public sealed class GodotHostLogicTests
         Assert.Equal(HostKey.Pass, keys.Key("Enter", pressed: true, echo: true, alt: true));
         Assert.Equal(HostKey.Pass, keys.Key("Enter", pressed: false, echo: false, alt: true));
         Assert.Equal(HostKey.Pass, keys.Key("F4", pressed: true, echo: false, alt: true));
-        Assert.Equal(HostKey.Pass, keys.Key("F8", pressed: true, echo: false, alt: false));
+        Assert.Equal(HostKey.Pass, keys.Key("F7", pressed: true, echo: false, alt: false));
         Assert.Equal(HostKey.Pass, keys.Key("Space", pressed: false, echo: false, alt: false));
     }
 
@@ -693,7 +694,7 @@ public sealed class GodotHostLogicTests
     }
 
     // 表示の補間（設計 §6「表示の補間（GodotHost の分）」）の小さい場面: 不透明な背景を 1 Tick に 2px ずつ横へ送って、画面の画像へ全体を覆って写す
-    // （区切り。原作 PlayScreen.as:1469 の形）。記録の口を付けて HostTick へも渡す（HostMain と同じ。補間なしは intermediate: false で作った物）。
+    // （区切り。原作 PlayScreen.as:1469 の形）。記録の口を付けて HostTick へも渡す（HostMain と同じ。補間の切は Interpolate を偽にした物）。
     private static (HostTick Tick, FlashHost Host, BitmapData Screen, BitmapData Back) Scrolling(DisplayInterpolation interpolation)
     {
         var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
@@ -711,10 +712,10 @@ public sealed class GodotHostLogicTests
     }
 
     [Fact]
-    public void 補間ありは今の絵と中間の絵を返し補間なしは記録の口を付けたまま中間の絵を作らない()
+    public void 補間が入は今の絵と中間の絵を返し切は記録の口を付けたまま中間の絵を作らない()
     {
         var interpolation = new DisplayInterpolation(null);
-        var none = new DisplayInterpolation(null, intermediate: false);
+        var none = new DisplayInterpolation(null) { Interpolate = false };
         var (on, onHost, screen, back) = Scrolling(interpolation);
         var (off, offHost, _, _) = Scrolling(none);
         Assert.Same(none, offHost.Environment.DrawRecorder);
@@ -722,7 +723,7 @@ public sealed class GodotHostLogicTests
         {
             var with = on.Run([]);
             var without = off.Run([]);
-            // 今の絵は補間の有無で変わらない。補間なしは中間の絵が無い。
+            // 今の絵は補間の入り切りで変わらない。切は中間の絵が無い。
             Assert.Equal(without.Stage.Pixels, with.Stage.Pixels);
             Assert.Null(without.Intermediate);
             // 1 回目は記録する画像が無く（前の合成が無い）、2 回目は前の手順が無いので、中間の絵は今の絵と同じ物。3 回目から補う。
@@ -761,10 +762,10 @@ public sealed class GodotHostLogicTests
     }
 
     [Fact]
-    public void TickOutputは広い絵の今と中間を通し補間なしは広い絵の今だけを出す()
+    public void TickOutputは広い絵の今と中間を通し補間の切は広い絵の今だけを出す()
     {
         var on = Widening(new DisplayInterpolation(null));
-        var off = Widening(new DisplayInterpolation(null, intermediate: false));
+        var off = Widening(new DisplayInterpolation(null) { Interpolate = false });
         // 1 回目は記録する画像が無い。2 回目は前の手順が無いので今だけ。
         Assert.Null(on.Run([]).Wide);
         var second = on.Run([]);
@@ -774,7 +775,7 @@ public sealed class GodotHostLogicTests
         var third = on.Run([]);
         Assert.Equal(0xFF000000u | 66 << 8 | 20, third.Wide!.World[0]);
         Assert.Equal(0xFF000000u | 65 << 8 | 20, third.WideIntermediate!.World[0]);
-        // 補間なし（--interpolate=off）: 広い絵の今は補間ありと同じ Tick から出て、中間（今までの物も広い絵の物も）は無い。
+        // 補間の切（F8・--interpolate=off。印のある Tick は記録する）: 広い絵の今は入と同じ Tick から出て、中間（今までの物も広い絵の物も）は無い。
         for (int frame = 1; frame <= 3; frame++)
         {
             var only = off.Run([]);
@@ -844,6 +845,72 @@ public sealed class GodotHostLogicTests
         pacing.Tick();
         Assert.True(pacing.Draw());
         Assert.False(pacing.Draw());
+    }
+
+    // ---- 補間の入り切りの表示（plan「補間の F8 の切り替えと AOT の検討」§2 の 6。K3）
+
+    // fps の表示の数: 描画ごとに、新しい絵を Texture へ写したかを渡す。最初の描画から 1 秒（1000 ms）の区切りごとに、その区切りの新しい絵の数を
+    // 値にする（最初の区切りが終わるまでは 0）。同じ絵を続けて出した描画は数えない。
+    [Fact]
+    public void fpsの数は1秒の区切りごとの新しい絵の数で同じ絵を続けて出しても数えない()
+    {
+        var rate = new PictureRate();
+        // 0〜990 ms: 10 ms ごとの描画 100 回のうち、新しい絵は 1 回おき（補間の切の形）。
+        for (int i = 0; i < 100; i++)
+        {
+            rate.Draw(i * 10, fresh: i % 2 == 0);
+            Assert.Equal(0, rate.Value);
+        }
+        // 1000〜1990 ms: 全部が新しい絵。1000 ms の描画で前の区切りの数（50）になる。
+        for (int i = 100; i < 200; i++)
+        {
+            rate.Draw(i * 10, fresh: true);
+            Assert.Equal(50, rate.Value);
+        }
+        rate.Draw(2000, fresh: false);
+        Assert.Equal(100, rate.Value);
+    }
+
+    // 区切りは最初の描画からの 1 秒ごとの格子で、区切りを過ぎた最初の描画で数え直す（その描画は次の区切りに入る）。描画の無い間が 1 秒を超えても、
+    // 区切りは格子のまま。
+    [Fact]
+    public void fpsの数の区切りは最初の描画から1秒ごとの格子で区切りを過ぎた描画は次の区切りに入る()
+    {
+        var rate = new PictureRate();
+        rate.Draw(500, fresh: true);     // 区切り [500, 1500)
+        rate.Draw(900, fresh: true);
+        rate.Draw(1200, fresh: false);
+        rate.Draw(1600, fresh: true);    // [1500, 2500) の 1 回目。前の区切りの新しい絵は 2 回
+        Assert.Equal(2, rate.Value);
+        rate.Draw(2000, fresh: true);
+        rate.Draw(2499, fresh: true);
+        Assert.Equal(2, rate.Value);
+        rate.Draw(2500, fresh: false);   // [2500, 3500)。前の区切りは 1600・2000・2499 の 3 回
+        Assert.Equal(3, rate.Value);
+        rate.Draw(4700, fresh: true);    // [4500, 5500)。前の数は 2500 からの 0 回
+        Assert.Equal(0, rate.Value);
+        rate.Draw(5499, fresh: true);
+        Assert.Equal(0, rate.Value);
+        rate.Draw(5500, fresh: false);
+        Assert.Equal(2, rate.Value);
+    }
+
+    // F8 の状態の字: 押してから 2 秒（2000 ms）だけ出し、続けて押すと最後の状態を出し直して 2 秒。押す前は出さない。
+    [Fact]
+    public void F8の状態の字は押してから2秒だけ出て続けて押すと最後の状態を出し直す()
+    {
+        var notice = new InterpolationNotice();
+        Assert.Null(notice.Text(0));
+        notice.Toggled(interpolate: false, now: 5000);
+        Assert.Equal("補間 切", notice.Text(5000));
+        Assert.Equal("補間 切", notice.Text(6999));
+        Assert.Null(notice.Text(7000));
+        notice.Toggled(interpolate: true, now: 8000);
+        Assert.Equal("補間 入", notice.Text(9000));
+        notice.Toggled(interpolate: false, now: 9500);
+        Assert.Equal("補間 切", notice.Text(10000));   // 前に押した 8000 からの 2 秒を過ぎても出す
+        Assert.Equal("補間 切", notice.Text(11499));
+        Assert.Null(notice.Text(11500));
     }
 
     // ---- 入力の列（InputQueue）
@@ -986,8 +1053,8 @@ public sealed class GodotHostLogicTests
     public void ホストの設定は無ければ既定で書いた値を読み戻す()
     {
         string path = Path.Combine(TempDirectory(), "host-settings.json");   // 無いディレクトリ
-        Assert.Equal(new HostSettings { WindowScale = 2, Fullscreen = false, ViewLevel = 0, ShowFps = false }, HostSettings.Load(path));
-        var settings = new HostSettings { WindowScale = 3, Fullscreen = true, ViewLevel = 2, ShowFps = true };
+        Assert.Equal(new HostSettings { WindowScale = 2, Fullscreen = false, ViewLevel = 0, ShowFps = false, Interpolate = true }, HostSettings.Load(path));
+        var settings = new HostSettings { WindowScale = 3, Fullscreen = true, ViewLevel = 2, ShowFps = true, Interpolate = false };
         settings.Save(path);
         Assert.Equal(settings, HostSettings.Load(path));
         // 書き直すと前の値が残らない。
@@ -995,19 +1062,20 @@ public sealed class GodotHostLogicTests
         Assert.Equal(new HostSettings { WindowScale = 1 }, HostSettings.Load(path));
     }
 
-    // 手で書き換えたファイルの範囲の外の値: 窓の倍率は 1 以上、段は 0〜3 へ寄せる。書いていない項目は既定。
+    // 手で書き換えたファイルの範囲の外の値: 窓の倍率は 1 以上、段は 0〜3 へ寄せる。書いていない項目は既定（補間は入）。
     [Theory]
-    [InlineData("""{"WindowScale":0,"ViewLevel":9}""", 1, 3)]
-    [InlineData("""{"WindowScale":-2,"ViewLevel":-1}""", 1, 0)]
-    [InlineData("""{"ViewLevel":3}""", 2, 3)]
-    [InlineData("""{}""", 2, 0)]
-    public void ホストの設定は範囲の外の値を寄せ書いていない項目は既定にする(string json, int windowScale, int viewLevel)
+    [InlineData("""{"WindowScale":0,"ViewLevel":9}""", 1, 3, true)]
+    [InlineData("""{"WindowScale":-2,"ViewLevel":-1}""", 1, 0, true)]
+    [InlineData("""{"ViewLevel":3}""", 2, 3, true)]
+    [InlineData("""{}""", 2, 0, true)]
+    [InlineData("""{"Interpolate":false}""", 2, 0, false)]
+    public void ホストの設定は範囲の外の値を寄せ書いていない項目は既定にする(string json, int windowScale, int viewLevel, bool interpolate)
     {
         string directory = TempDirectory();
         Directory.CreateDirectory(directory);
         string path = Path.Combine(directory, "host-settings.json");
         File.WriteAllText(path, json);
-        Assert.Equal(new HostSettings { WindowScale = windowScale, ViewLevel = viewLevel }, HostSettings.Load(path));
+        Assert.Equal(new HostSettings { WindowScale = windowScale, ViewLevel = viewLevel, Interpolate = interpolate }, HostSettings.Load(path));
     }
 
     // ---- 遊びの記録（PlayRecord。plan「実機プレイで B10 まで」§3）

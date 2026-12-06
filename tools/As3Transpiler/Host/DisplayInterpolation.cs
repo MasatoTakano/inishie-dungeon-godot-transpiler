@@ -20,7 +20,7 @@ public enum InterpolationOutcome
 // 使い回す（次の EndTick まで有効）。
 public sealed record WideStage(int Level, int Width, int Height, uint[] World, uint[] Screen, uint[]? Upper);
 
-// Tick の終わりの結果。Intermediate は前と今の Tick の中間の絵（補わない Tick は今の絵そのもの。中間の絵を作らない形は null）。Wide・WideIntermediate は
+// Tick の終わりの結果。Intermediate は前と今の Tick の中間の絵（補わない Tick は今の絵そのもの。補間が切の Tick は null）。Wide・WideIntermediate は
 // 広い絵の今と中間（作らない Tick は null）。
 public sealed record TickDisplay(ComposedStage? Intermediate, WideStage? Wide, WideStage? WideIntermediate);
 
@@ -29,9 +29,17 @@ public sealed record TickDisplay(ComposedStage? Intermediate, WideStage? Wide, W
 // 中間の置き場所で今の手順を描き直した絵を合成する。生成物を呼ばず、Runtime の状態（BitmapData の Id の払出し・中身・Records・乱数）を変えない:
 // 描き直しは写した画素と自分の列へ Runtime の画素の手順（BitmapPixels）で行い、中間の絵は合成の差し替えで出す。
 // 広い絵（plan 2026-12-03-wide-map-view §1.5）: 層の印（意図差分の空の矩形の fillRect）で手順を世界・画面・覆い・上の世界に分け、同じ手順を広い
-// キャンバスへ描き直す（Widen）。intermediate が偽なら中間の絵（今までの物も広い絵の中間も）を作らない（広い絵の今は作る）。
-public sealed class DisplayInterpolation(Action<string>? log, bool intermediate = true) : IFlashDrawRecorder
+// キャンバスへ描き直す（Widen）。
+// 入り切り（Interpolate。plan「補間の F8 の切り替えと AOT の検討」§2 の 3・4）: Tick の間（EndTick の後、次の Tick の描画の前）に変え、次の Tick から
+// 効く。切の Tick は、中間の絵（今までの物も広い絵の中間も）を作らず、層の印を読む前（段 0 の Tick の全部。印は view_level != 0 のときだけで、区間の
+// 頭では背景の写しより前に置かれる: source-fixes.txt の層の印の意図差分）の copyPixels・fillRect を記録しない（写しを取らない。記録の無い画像は
+// 検算もしない）。印の後（段 1〜3）は入と同じく記録して検算し、広い絵の今を作る。切の Tick の手順は次の Tick の前の手順にしない（入に戻した最初の
+// Tick は手順なし）。
+public sealed class DisplayInterpolation(Action<string>? log) : IFlashDrawRecorder
 {
+    // 補間の入り切り（既定は入）。
+    public bool Interpolate { get; set; } = true;
+
     // T（補う動きの上限。px。plan §2）。
     public const int Limit = 32;
 
@@ -82,7 +90,7 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
     public void CopyPixels(BitmapData target, BitmapData source, PixelRegion sourceRect, int destX, int destY, BitmapData? alpha, int alphaX, int alphaY,
         bool mergeAlpha)
     {
-        if (!_watched.Contains(target)) return;
+        if (!_watched.Contains(target) || !Recording) return;
         long start = Stopwatch.GetTimestamp();
         long width = (long)sourceRect.XMax - sourceRect.XMin, height = (long)sourceRect.YMax - sourceRect.YMin;
         // 先へ実際に書く範囲（元の画像の寸法で縮むことがある: Task 1 のレビューの M-1）。
@@ -117,10 +125,10 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
     {
         if (!_watched.Contains(target)) return;
         long start = Stopwatch.GetTimestamp();
-        // 層の印（空の矩形 (0, 0, 0, 0) で、色の上位が印の色）: 今の層と段を変えるだけで、手順には入れない。区切りを越えて持ち越す。
+        // 層の印（空の矩形 (0, 0, 0, 0) で、色の上位が印の色）: 今の層と段を変えるだけで、手順には入れない。区切りを越えて持ち越す。切でも読む。
         if (rect == default && (color & MarkMask) == MarkColor)
             _mark = new Mark((color & 0xF0) switch { 0x10 => Layer.Screen, 0x20 => Layer.Cover, 0x30 => Layer.Upper, _ => Layer.World }, (int)(color & 0xF));
-        else
+        else if (Recording)
         {
             if (rect.XMin <= 0 && rect.YMin <= 0 && rect.XMax >= target.width && rect.YMax >= target.height) Restart(target);
             if (_recording.TryGetValue(target, out var steps)) steps.Add(new FillStep(rect, color, _mark));
@@ -129,7 +137,7 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
     }
 
     // Tick の終わり（RunFrame と今の絵の合成の後）。表示した画像ごとに検算し、前の手順と突き合わせて中間の絵を描き直し、補った画像を差し替えて合成し直した
-    // 絵を返す（補わなかった Tick は今の絵の合成そのもの）。compose は、差し替えを受けて今の絵と同じ設定で合成する関数。
+    // 絵を返す（補わなかった Tick は今の絵の合成そのもの。切の Tick は返さない）。compose は、差し替えを受けて今の絵と同じ設定で合成する関数。
     // 広い絵を作る Tick（plan 2026-12-03-wide-map-view §1.5）: 表示した画像が 1 枚で、その区切りが広げる写し（CopyStep.Wide）で、検算が合う。
     // 広い絵の中間は、そのうち補った Tick だけ。
     public TickDisplay EndTick(int frame, ComposedStage current, Func<IReadOnlyDictionary<BitmapData, uint[]>, ComposedStage> compose)
@@ -154,7 +162,7 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
             if (widen) wide = Widen(ref _wide, image, steps, null);
             InterpolationOutcome result;
             if (!same) result = InterpolationOutcome.Mismatch;
-            else if (!intermediate || !_previous.TryGetValue(image, out var before)) result = InterpolationOutcome.NoProcedure;
+            else if (!Interpolate || !_previous.TryGetValue(image, out var before)) result = InterpolationOutcome.NoProcedure;
             else if (InterpolationMatching.Distance(Origin(steps[0]), Origin(before[0])) > Limit) result = InterpolationOutcome.OriginJump;
             else
             {
@@ -171,11 +179,11 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
             _matched = now;
             log?.Invoke($"[補間] F{frame} 検算が{(now ? "合う" : "合わない")}");
         }
-        var shown = !intermediate ? null : outcome == InterpolationOutcome.Interpolated ? compose(intermediates) : current;
+        var shown = !Interpolate ? null : outcome == InterpolationOutcome.Interpolated ? compose(intermediates) : current;
         _counts[(int)outcome]++;
         foreach (var steps in _recording.Values) Return(steps);
         _recording.Clear();
-        _previous = procedures;
+        _previous = Interpolate ? procedures : new();
         _buffers = buffers;
         _watched = current.Bitmaps.ToHashSet();
         _mark = default;
@@ -184,6 +192,9 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
     }
 
     public int Count(InterpolationOutcome outcome) => _counts[(int)outcome];
+
+    // 記録するか: 入か、この Tick に層の印を読んだ後（切の段 0 は記録しない）。
+    private bool Recording => Interpolate || _mark.Layer != Layer.None;
 
     // 終わりのログの行（plan §2 の 8）。平均の時間は、記録の口の写しと EndTick（検算・描き直し・合成し直し）の時間の和 ÷ Tick（EndTick の回数）。
     public string Summary()
