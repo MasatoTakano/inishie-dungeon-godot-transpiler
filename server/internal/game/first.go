@@ -47,8 +47,8 @@ func (f *First) Respond(map[string]string) []form.Field {
 	return set(fields, "seed", strconv.FormatInt(int64(f.seed()), 10))
 }
 
-// set は名前の一致する欄の値を替え、無ければ末尾に足す（疑似サーバの xmlF.seed = seedAC は、E4X の要素への代入で末尾に要素を足す:
-// tools/As3Transpiler/Runtime/Xml.cs の XML.SetNamed。avmplus XMLObject.cpp:723-746）。
+// set は名前の一致する欄の値を替え、無ければ末尾に足す（疑似サーバの種の要素への代入〔AccessClass.as:368〕は、E4X の要素への代入で
+// 末尾に要素を足す: tools/As3Transpiler/Runtime/Xml.cs の XML.SetNamed。avmplus XMLObject.cpp:723-746）。
 func set(fields []form.Field, name, value string) []form.Field {
 	for i := range fields {
 		if fields[i].Name == name {
@@ -59,8 +59,7 @@ func set(fields []form.Field, name, value string) []form.Field {
 	return append(fields, form.Field{Name: name, Value: value})
 }
 
-// Seed は種: crypto/rand の 0 以上 2147483647 未満の整数（疑似サーバの seedAC = Math.floor(Math.random() × 2147483647) の範囲:
-// AccessClass.as:358）。
+// Seed は種: crypto/rand の 0 以上 2147483647 未満の整数（疑似サーバの種〔AccessClass.as:358〕と同じ範囲）。
 func Seed() int32 {
 	v, err := rand.Int(rand.Reader, big.NewInt(2147483647))
 	if err != nil {
