@@ -1,3 +1,5 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
 using As3Transpiler.Runtime;
 
 namespace As3Transpiler.GodotHost;
@@ -7,15 +9,24 @@ public static class StageOutput
 {
     // 画素（乗算済み ARGB・行優先）→ Godot の Rgba8 のバイト列（値は変えない）。合成の結果（plan §3 の契約 4）と広い絵の世界の層は不透明なので、
     // 乗算済みの値がそのまま非乗算の値になる。広い絵の画面の層は乗算済みのまま並べ、HostMain が乗算済みの α の重ね方（PremultAlpha）で出す。
+    // 語 p（A << 24 | R << 16 | G << 8 | B）を語 q（A << 24 | B << 16 | G << 8 | R。リトルエンディアンのバイトが R・G・B・A）にして語のまま書く。
     public static void ToRgba8(uint[] argb, byte[] rgba)
     {
-        for (int i = 0; i < argb.Length; i++)
+        Span<uint> target = MemoryMarshal.Cast<byte, uint>(rgba.AsSpan(0, argb.Length * 4));
+        ref uint from = ref MemoryMarshal.GetArrayDataReference(argb);
+        ref uint to = ref MemoryMarshal.GetReference(target);
+        var keep = new Vector<uint>(0xFF00FF00);
+        var low = new Vector<uint>(0xFF);
+        int at = 0;
+        for (; at + Vector<uint>.Count <= argb.Length; at += Vector<uint>.Count)
         {
-            uint pixel = argb[i];
-            rgba[i * 4] = (byte)(pixel >> 16);
-            rgba[i * 4 + 1] = (byte)(pixel >> 8);
-            rgba[i * 4 + 2] = (byte)pixel;
-            rgba[i * 4 + 3] = (byte)(pixel >> 24);
+            var p = Vector.LoadUnsafe(ref from, (nuint)at);
+            ((p & keep) | ((p >> 16) & low) | ((p & low) << 16)).StoreUnsafe(ref to, (nuint)at);
+        }
+        for (; at < argb.Length; at++)
+        {
+            uint p = argb[at];
+            target[at] = (p & 0xFF00FF00) | ((p >> 16) & 0xFF) | ((p & 0xFF) << 16);
         }
     }
 

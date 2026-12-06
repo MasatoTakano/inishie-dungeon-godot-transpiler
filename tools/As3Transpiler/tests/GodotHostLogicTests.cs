@@ -1204,6 +1204,30 @@ public sealed class GodotHostLogicTests
         Assert.Equal(new byte[] { 0x40, 0x20, 0x10, 0x80, 0xFF, 0x80, 0x00, 0xFF, 0x00, 0x00, 0x00, 0x00 }, rgba);
     }
 
+    // ベクトルの幅（Vector<uint>.Count 語。機械で変わる）ずつの部分と、残りの 1 語ずつの部分をまたぐ長さ（0 語から幅の 2 倍 + 3 語まで）。
+    // 決まった種の乱数の語で、各画素の 4 バイトが (p >> 16, p >> 8, p, p >> 24) の下位 8 bit。
+    [Fact]
+    public void ベクトルの幅をまたぐ長さでも画素を値を変えずにRgba8へ並べる()
+    {
+        var random = new Random(20261206);
+        for (int length = 0; length <= System.Numerics.Vector<uint>.Count * 2 + 3; length++)
+        {
+            var argb = new uint[length];
+            for (int i = 0; i < length; i++) argb[i] = (uint)random.NextInt64(1L << 32);
+            var expected = new byte[length * 4];
+            for (int i = 0; i < length; i++)
+            {
+                expected[i * 4] = (byte)(argb[i] >> 16);
+                expected[i * 4 + 1] = (byte)(argb[i] >> 8);
+                expected[i * 4 + 2] = (byte)argb[i];
+                expected[i * 4 + 3] = (byte)(argb[i] >> 24);
+            }
+            var rgba = new byte[length * 4];
+            StageOutput.ToRgba8(argb, rgba);
+            Assert.Equal(expected, rgba);
+        }
+    }
+
     [Fact]
     public void 文字の色とフォントと改行()
     {
