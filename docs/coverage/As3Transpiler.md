@@ -6,7 +6,7 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `2f275fd87b89cabbf7102a11a775023b4b107d819dc38c5a8e374cdb11b0b969` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `ce04360a9928240129da45a7a62b3db34c5fa669cbaee440dfd9761abd18fd15` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `ea43a486fb1aa1e885db474e4d9b8193818f6ec77ca651599d210ca39a2ed409` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `f2e6f70c23d74eac5d5d90ad8902b565d580c6916fe0b9c39d37bd20f195a5c2` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `2480f256bc61812bb0db1665226608fc6aceede55df4c7f48c0acb768debc720` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `f9b8b32aee0105e0f87b75812975101b3e080678cf050b2e08e15c809677e779` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -189,7 +189,6 @@ Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは
 | `intent` | `PlayerChara.as` | 149 |
 | `intent` | `ThrowItem.as` | 87-88 |
 | `intent` | `ThrowItem.as` | 92-93 |
-| `intent` | `PlayScreen.as` | 1650 |
 | `intent` | `PlayScreen.as` | 1868 |
 | `intent` | `PlayScreen.as` | 1872 |
 | `intent` | `FadeIn.as` | 27 |
@@ -244,6 +243,11 @@ Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは
 | `intent` | `PlayScreen.as` | 616 |
 | `intent` | `PlayScreen.as` | 677 |
 | `intent` | `PlayScreen.as` | 704 |
+| `intent` | `DeadEffect.as` | 61 |
+| `intent` | `DeadEffect.as` | 72 |
+| `intent` | `DeadEffect.as` | 76 |
+| `intent` | `DeadEffect.as` | 93 |
+| `intent` | `DeadEffect.as` | 114 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 

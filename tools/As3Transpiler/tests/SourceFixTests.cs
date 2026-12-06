@@ -15,7 +15,8 @@ namespace As3Transpiler.Tests;
 // 値は括弧の中）。意図差分は、初期化の後の quest（AccessClass.as:439。期待値は当てた原作の行から）と、アカウントの疑似サーバ（AccessClass.as
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
-// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27。同 plan §1.5・§1.6）と、
+// （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27・DeadEffect.as。同 plan §1.5・§1.6、
+// plan 2026-12-05-server-release-wide-fixes §3.1）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
@@ -39,7 +40,7 @@ public sealed class SourceFixTests
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
           "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
-          "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as" };
+          "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as", "DeadEffect.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -997,7 +998,7 @@ public sealed class SourceFixTests
             }
             """,
         // PlayScreen の代わり: 当てた宣言の行（:211。足した変数と viewMouse を含む）〜 :217（mouse_y・field_x・field_y）と、当てた行
-        // （:1327-1328・:1355-1358・:1468・:1494・:1650・:1846・:1868・:1872・:2315）と、当てた slotOverCheck。HUD のスロットは 4 つ
+        // （:1327-1328・:1355-1358・:1468・:1494・:1846・:1868・:1872・:2315。:1650 は原作の行）と、当てた slotOverCheck。HUD のスロットは 4 つ
         // （272 + 32i, 320）、床の枠は (100, 100)、雇用窓の枠は (40, 200)、袋の枠は (400, 60)。どれも 30×30。画面の絵は ImgSpy。
         ["ViewMouseProbe.as"] = $$"""
             package
@@ -1137,6 +1138,118 @@ public sealed class SourceFixTests
                   public function moveAction() : Boolean
                   {
             {{Lines("FadeIn.as", 23, 34)}}
+                  }
+               }
+            }
+            """,
+        // DeadEffect の代わり（plan 2026-12-05-server-release-wide-fixes §3.1）: 当てた moveAction の本体（:48-115。:61・:72・:76・:93・:114 が
+        // 当てた行）。色の表は場面の値（3 個）。effect_img も ImgSpy。倒れた物（myMc）は PC の位置 (300, 250)・24×30、文字の絵は 60×12。
+        // die_effect は null（倒れた物の絵 :112 を描く）。親は DeadParentSpy。
+        ["DeadProbe.as"] = $$"""
+            package
+            {
+               import flash.geom.*;
+
+               public class DeadProbe
+               {
+                  public var myparent:*;
+                  public var myMc:*;
+                  public var img:*;
+                  public var effect_img:*;
+                  public var count:int;
+                  public var move_mode:int;
+                  public var over_flag:Boolean = false;
+                  public var xx:int;
+                  public var yy:int;
+                  public var field_x:int;
+                  public var field_y:int;
+                  private var color_list:*;
+                  private var text_img:*;
+                  private var ok_button:SelectText;
+                  private var die_effect:*;
+
+                  public function DeadProbe(param1:*, param2:int)
+                  {
+                     this.color_list = [11,22,33];
+                     this.myparent = param1;
+                     this.myMc = new Object();
+                     this.myMc.myImage = "倒れた物";
+                     this.myMc.rect_width = 24;
+                     this.myMc.rect_height = 30;
+                     this.myMc.xx = 300;
+                     this.myMc.yy = 250;
+                     img = param1.img;
+                     effect_img = new ImgSpy();
+                     this.text_img = new Object();
+                     this.text_img.width = 60;
+                     this.text_img.height = 12;
+                     xx = 216;
+                     yy = 80;
+                     count = 1;
+                     move_mode = param2;
+                  }
+
+                  public function moveAction() : Boolean
+                  {
+            {{Lines("DeadEffect.as", 48, 115)}}
+                  }
+               }
+            }
+            """,
+        // DeadEffect の親（PlayScreen）と Main を兼ねる係: 画面の絵（ImgSpy）・段・accessCheck（いつも偽: 応答を受けた後）・practice_flag・
+        // replay_flag・load_flag（OK を出す: DeadEffect.as:78-89）・カメラ (240, 120)。
+        ["DeadParentSpy.as"] = """
+            package
+            {
+               public class DeadParentSpy
+               {
+                  public var img:ImgSpy;
+                  public var Main:*;
+                  public var view_level:int;
+                  public var practice_flag:Boolean = false;
+                  public var replay_flag:Boolean = false;
+                  public var load_flag:Boolean = true;
+                  public var field_x:int = 240;
+                  public var field_y:int = 120;
+
+                  public function DeadParentSpy(param1:int)
+                  {
+                     this.img = new ImgSpy();
+                     this.Main = this;
+                     this.view_level = param1;
+                  }
+
+                  public function accessCheck() : Boolean
+                  {
+                     return false;
+                  }
+
+                  public function endAction() : void
+                  {
+                  }
+               }
+            }
+            """,
+        // SelectText の代わり（DeadEffect の OK。:68-70・:91-94 が読む物）: 40×16 の絵、押されていない。
+        ["SelectText.as"] = """
+            package
+            {
+               public class SelectText
+               {
+                  public var x:int;
+                  public var y:int;
+                  public var rect_width:int = 40;
+                  public var rect_height:int = 16;
+                  public var over_flag:Boolean = false;
+                  public var click_flag:Boolean = false;
+                  public var text_use_img:* = "OK の絵";
+
+                  public function SelectText(param1:*, param2:String)
+                  {
+                  }
+
+                  public function moveAction() : void
+                  {
                   }
                }
             }
@@ -2555,8 +2668,9 @@ public sealed class SourceFixTests
         Assert.Equal((200d, 100d), Pair(next, "pc_ui_x", "pc_ui_y"));
     }
 
-    // ---- 層の印（intent PlayScreen.as:1468・:1494・:1650・:1846・:1868・:1872・:2315・FadeIn.as:27。plan 2026-12-03-wide-map-view §1.5・§1.6） ----
-    // 印 = 空の矩形の fillRect。色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面）。
+    // ---- 層の印（intent PlayScreen.as:1468・:1846・:1868・:1872・:2315・FadeIn.as:27・DeadEffect.as:61・:72・:76・:93・:114。plan 2026-12-03-wide-map-view
+    // §1.5・§1.6、plan 2026-12-05-server-release-wide-fixes §3.1） ----
+    // 印 = 空の矩形の fillRect。色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面、2 = 覆い）。
 
     private static object?[] Drawn(object? holder) => GeneratorCorpus.Elements(Path3(holder, "img", "calls"));
 
@@ -2586,7 +2700,7 @@ public sealed class SourceFixTests
     }
 
     [Fact]
-    public void 段3では区間の頭とHPバーとフェードと死亡画面へ層の印を置く()
+    public void 段3では区間の頭とHPバーとフェードへ層の印を置き死亡画面を呼ぶ行には置かない()
     {
         object?[] world = Mark(0, 3), screen = Mark(1, 3);
         // :1468 世界の区間の頭は世界、:1846 UI の区間の頭は画面。
@@ -2601,24 +2715,66 @@ public sealed class SourceFixTests
         probe = ViewMouse(3);
         AsOps.Call(probe, "hpBar", 12);
         Assert.Equal([.. world, .. copies[..7], .. screen, .. world, .. copies[7..], .. screen], Drawn(probe));
-        // :1494 死亡画面（move_mode が 0 でない）と :1650（0 のフェード）: 前に画面、後に世界（続く金貨と世界の区間の残りは世界）。
+        // :1494 死亡画面（move_mode が 0 でない）と :1650（0 のフェード）: 印を置かない（印は DeadEffect.moveAction の中。世界の区間のまま呼ぶ）。
         probe = ViewMouse(3);
         AsOps.Call(probe, "dead");
-        Assert.Equal([.. screen, "move", .. world], Drawn(probe));
+        Assert.Equal(["move"], Drawn(probe));
         probe = ViewMouse(3);
         AsOps.Call(probe, "fading");
-        Assert.Equal([.. screen, "move", .. world], Drawn(probe));
+        Assert.Equal(["move"], Drawn(probe));
         // :2315 deadAction の soulView の前で画面。
         probe = ViewMouse(3);
         AsOps.Call(probe, "soul");
         Assert.Equal([.. screen, "move"], Drawn(probe));
-        // FadeIn.as:27 階の頭のフェード（世界の区間の effects の中）: 前に画面、後に世界。段は myparent.Main.view_level（段 1 でも見る）。
+        // FadeIn.as:27 階の頭のフェード（世界の区間の effects の中）: 前に覆い、後に世界。段は myparent.Main.view_level（段 1 でも見る）。
         foreach (int level in new[] { 1, 3 })
         {
             var fade = New("FadeProbe", ViewMouse(level));
             Assert.Equal(true, AsOps.Call(fade, "moveAction"));
-            Assert.Equal([.. Mark(1, level), "copy", 0d, 0d, 480d, 360d, 0d, 0d, .. Mark(0, level)], Drawn(fade));
+            Assert.Equal([.. Mark(2, level), "copy", 0d, 0d, 480d, 360d, 0d, 0d, .. Mark(0, level)], Drawn(fade));
             Assert.Equal(new object?[] { "fill", 0d, 0d, 480d, 360d, 11d }, GeneratorCorpus.Elements(Path3(fade, "effect_img", "calls")));
+        }
+    }
+
+    // DeadEffect.moveAction を mode 0 の 1 回と、mode 1 の 1 回（OK を作って mode 2 へ）・続く mode 2 の 1 回で回し、画面の絵への描画の列を返す。
+    private static (object?[] Fade, object?[] Dark, object?[] Ok, object?[] FadeFill) DeadDrawn(int level)
+    {
+        var fade = New("DeadProbe", New("DeadParentSpy", level), 0);
+        Assert.Equal(true, AsOps.Call(fade, "moveAction"));
+        var dark = New("DeadProbe", New("DeadParentSpy", level), 1);
+        Assert.Equal(true, AsOps.Call(dark, "moveAction"));
+        var first = Drawn(dark);
+        Assert.Equal(2d, AsOps.Get(dark, "move_mode"));
+        Assert.Equal(true, AsOps.Call(dark, "moveAction"));
+        return (Drawn(fade), first, Drawn(dark)[first.Length..], GeneratorCorpus.Elements(Path3(fade, "effect_img", "calls")));
+    }
+
+    [Fact]
+    public void DeadEffectは段0では層の印を置かず画面の絵への描画は原作の文だけ()
+    {
+        // 暗転は 480×360 を (0, 0) へ。倒れた物は (288, 0) から 24×30 を PC の位置 (300, 250) − カメラ (240, 120) = (60, 130) へ。文字は 60×12 を
+        // (216, yy) へ（yy は呼ぶたびに 1 増える: :102-105）。OK は 40×16 を (240 − 40 / 2, 220) = (220, 220) へ（:69-70・:93）。
+        var (fade, dark, ok, fill) = DeadDrawn(0);
+        Assert.Equal(new object?[] { "fill", 0d, 0d, 480d, 360d, 22d }, fill);
+        object?[] veil = ["copy", 0d, 0d, 480d, 360d, 0d, 0d], body = ["copy", 288d, 0d, 24d, 30d, 60d, 130d];
+        Assert.Equal([.. veil, .. body, "copy", 0d, 0d, 60d, 12d, 216d, 81d], fade);
+        Assert.Equal([.. veil, .. body, "copy", 0d, 0d, 60d, 12d, 216d, 81d], dark);
+        Assert.Equal([.. veil, "copy", 0d, 0d, 40d, 16d, 220d, 220d, .. body, "copy", 0d, 0d, 60d, 12d, 216d, 82d], ok);
+    }
+
+    [Fact]
+    public void DeadEffectは段3で暗転の前に覆いとOKと文字の前に画面の印を置き後に世界へ戻す()
+    {
+        // 暗転（:61・:72・:76）は覆い、OK（:93）と文字（:114）は画面、倒れた物（:112）は世界。写しの引数は段 0 と同じ。段 1 でも見る。
+        var (fade0, dark0, ok0, fill0) = DeadDrawn(0);
+        foreach (int level in new[] { 1, 3 })
+        {
+            object?[] world = Mark(0, level), screen = Mark(1, level), cover = Mark(2, level);
+            var (fade, dark, ok, fill) = DeadDrawn(level);
+            Assert.Equal(fill0, fill);
+            Assert.Equal([.. cover, .. fade0[..7], .. world, .. fade0[7..14], .. screen, .. fade0[14..], .. world], fade);
+            Assert.Equal([.. cover, .. dark0[..7], .. world, .. dark0[7..14], .. screen, .. dark0[14..], .. world], dark);
+            Assert.Equal([.. cover, .. ok0[..7], .. world, .. screen, .. ok0[7..14], .. world, .. ok0[14..21], .. screen, .. ok0[21..], .. world], ok);
         }
     }
 
