@@ -6,7 +6,7 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `9183da76d9c1789c45e2c07ab2c9e3b93dd8cfb36183c016bd502d1a89dabaff` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `87132dd334ef0e89741ad7c298adcfe84a6d66a439912135acba4e12483da0ae` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
@@ -14,7 +14,7 @@
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `1a6492ea8a841fbda743e5ea6763e349225ce7abc35a93b4130c0a230556ddd3` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `f2e6f70c23d74eac5d5d90ad8902b565d580c6916fe0b9c39d37bd20f195a5c2` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `a569de0958b4e60d689ae121da5645699c0f93732b1737d572bea2b8d1f774ec` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `d50ffe7a3811fc2bbd925973f0a78245d40f1b96d1e4ab42a45c0c8aaadb6532` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -254,6 +254,10 @@ Runtime の未実装の印は 12 個（8 型）。印の付いたメンバーは
 | `intent` | `LocateItemSlot.as` | 195 |
 | `intent` | `LocateItemSlot.as` | 200-201 |
 | `intent` | `LocateItemSlot.as` | 205 |
+| `intent` | `Main.as` | 27 |
+| `intent` | `Main.as` | 252 |
+| `intent` | `AccessClass.as` | 41 |
+| `intent` | `AccessClass.as` | 333 |
 
 - FFDec の文が原作 SWF の命令と違う所（`fix`。直した文は命令の意味）と、ユーザーが決めた意図差分（`intent`）を、解析の前に入力の写しへ当てた（入力 `ffdec_export` は変えない）。一覧は `tools/As3Transpiler/source-fixes.txt`（根拠と直した文はそこ）。当てた行の生成物は、入力の文と違う。当てる文が入力に無い・一覧の形の誤りは、解析の前に入力の誤りで止まり、この表は作られない（Godot での起動の設計 §5）。
 

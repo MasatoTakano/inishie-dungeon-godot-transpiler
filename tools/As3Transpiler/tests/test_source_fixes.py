@@ -4,11 +4,11 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 88 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 92 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 24 件〔ほかにマウスの切り替えの
   3 行へ印を足す〕と HUD へ飛ぶ効果の始点の 2 件とドラッグ中の品の絵の 3 件・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
   milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
-  チャレンジの savelog の 1 件・街のログの 5 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  チャレンジの savelog の 1 件・街のログの 5 件・オンラインの経路の 4 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと88件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと92件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -238,7 +238,8 @@ class SourceFixTests(unittest.TestCase):
                           ("DeadEffect.as", 61, 61), ("DeadEffect.as", 72, 72), ("DeadEffect.as", 76, 76), ("DeadEffect.as", 93, 93),
                           ("DeadEffect.as", 114, 114),
                           ("MagicKompas.as", 13, 14), ("MagicKompas.as", 36, 36), ("BagGet.as", 13, 14), ("BagGet.as", 36, 36),
-                          ("LocateItemSlot.as", 195, 195), ("LocateItemSlot.as", 200, 201), ("LocateItemSlot.as", 205, 205)],
+                          ("LocateItemSlot.as", 195, 195), ("LocateItemSlot.as", 200, 201), ("LocateItemSlot.as", 205, 205),
+                          ("Main.as", 27, 27), ("Main.as", 252, 252), ("AccessClass.as", 41, 41), ("AccessClass.as", 333, 333)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -489,6 +490,25 @@ class SourceFixTests(unittest.TestCase):
                                fix.after[0])
             self.assertEqual(marks.get((fix.source, fix.line), ""), "".join("世画覆上"[int(layer)] for layer in found), f"{fix.source}:{fix.line}")
             self.assertEqual(len(found), fix.after[0].count("fillRect"), f"{fix.source}:{fix.line}")
+        # オンラインの経路の意図差分（plan 2026-12-06-online-server-phase0 §1.3）: url の宣言の行（Main.as:27）に server_url を、FlashVars の myid を
+        # 読む行（:252）に server を読む文を足し（原作の文は行の頭に残る）、要求の URL（AccessClass.as:41）は server_url から作り、:333 の頭で
+        # server_url があれば受け手を足して送り、返る（原作の文は行の終わりに残る）。
+        online = {(f.source, f.line): f for f in fixes if "plan 2026-12-06-online-server-phase0" in f.basis}
+        self.assertEqual({("Main.as", 27), ("Main.as", 252), ("AccessClass.as", 41), ("AccessClass.as", 333)}, set(online))
+        main = (ORIGINALS / "Main.as").read_text(encoding="utf-8").split("\n")
+        for (name, number), fix in online.items():
+            original = (access if name == "AccessClass.as" else main)[number - 1].rstrip("\r")
+            self.assertEqual(original[:len(original) - len(original.lstrip())] + fix.after[0], line(name, number).rstrip("\r"))
+        self.assertEqual((main[26].strip() + ' public var server_url:String = "";',), online[("Main.as", 27)].after)
+        self.assertEqual((main[251].strip() + ' if(_loc1_["server"] != undefined) { this.server_url = _loc1_["server"]; }',), online[("Main.as", 252)].after)
+        self.assertEqual((access[40].strip().replace("this.main.url + ", "this.main.server_url + "),), online[("AccessClass.as", 41)].after)
+        self.assertNotEqual(access[40].strip(), online[("AccessClass.as", 41)].after[0])
+        self.assertEqual(('if(this.main.server_url != "") { this.loader.dataFormat = URLLoaderDataFormat.VARIABLES; '
+                          'this.loader.addEventListener(Event.OPEN,this.loaderOpenFunc); this.loader.addEventListener(Event.COMPLETE,this.loaderCompleteFunc); '
+                          'this.loader.addEventListener(IOErrorEvent.IO_ERROR,this.URLLoaderIOErrorFunc); '
+                          'this.loader.addEventListener(SecurityErrorEvent.SECURITY_ERROR,this.loaderSecurityErrorFunc); '
+                          'addEventListener(Event.ENTER_FRAME,this.loadEnterFrameFunc); this.access_time = getTimer() / 1000; this.loader.load(_loc2_); return; } '
+                          + access[332].strip(),), online[("AccessClass.as", 333)].after)
         # 差分の無いファイルと、当てたファイルの行の数は変わらない。
         self.assertEqual((ORIGINALS / "CodeWindow.as").read_bytes(), (output / "CodeWindow.as").read_bytes())
         for name in {f.source for f in fixes}:

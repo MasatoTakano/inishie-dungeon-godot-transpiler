@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Reflection;
+using System.Text;
 using As3Transpiler.Host;
 using As3Transpiler.Runtime;
 using As3Transpiler.Translation;
@@ -34,7 +35,9 @@ namespace As3Transpiler.Tests;
 // コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）と、練習とチャレンジの
 // ログ（AccessClass.as:393・:449。同 plan §1.2。要求ごとの mso・応答・InishieReplayLog と、loadlog の応答を置き場の原作の PlayData の読み方で
 // 読んだ値）と、街のログ（AccessClass.as:779・:1089・:1182・:1440 と PlayScreen.as:8・:616・:677・:704。同 plan §1.3。ザイーガの品の列と
-// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）をここで確かめる。
+// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）と、オンラインの経路（Main.as:27・:252 と
+// AccessClass.as:41・:333。plan 2026-12-06-online-server-phase0 §1.3。偽の通信の口で、送る要求・応答の受け手・時間切れの送り直しと、server_url が
+// 空なら今の疑似サーバのまま）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -2249,6 +2252,91 @@ public sealed class SourceFixTests
                }
             }
             """,
+        // ---- オンラインの経路（intent Main.as:27・:252 と AccessClass.as:41・:333。plan 2026-12-06-online-server-phase0 §1.3） ----
+        // Main の代わり: 当てた url の宣言の行（:27）と FlashVars を読む行（:252。_loc1_ は loaderInfo.parameters の代わりの引数）、access が
+        // 読む欄、accessEnd と accessError の記録（[モード, 欄か文]）。
+        ["NetMainProbe.as"] = $$"""
+            package
+            {
+               public class NetMainProbe
+               {
+            {{Lines("Main.as", 27, 27)}}
+                  public var myID:String = "";
+                  public var language_no:int = 0;
+                  public var trial_flag:Boolean = false;
+                  public var version:String = "9.99999";
+                  public var ends:Array;
+                  public var errors:Array;
+
+                  public function NetMainProbe()
+                  {
+                     this.ends = [];
+                     this.errors = [];
+                  }
+
+                  public function flashVars(param1:Object) : void
+                  {
+                     var _loc1_:Object = param1;
+            {{Lines("Main.as", 252, 252)}}
+                  }
+
+                  public function accessEnd(param1:String, param2:*) : void
+                  {
+                     this.ends.push([param1,param2]);
+                  }
+
+                  public function accessError(param1:String, param2:String) : void
+                  {
+                     this.errors.push([param1,param2]);
+                  }
+               }
+            }
+            """,
+        // AccessClass の代わり: 欄の宣言（:11-27）・当てた access（:36-354）・応答の受け手と後片付け（:1739-1816。オフライン版の SWF に残る関数）。
+        // 疑似サーバの 3 つの完了（access の xmlLoader のリスナー）は、読んだ文字列を reads へ残す代わり。
+        ["NetAccessProbe.as"] = $$"""
+            package
+            {
+               import flash.display.*;
+               import flash.events.*;
+               import flash.net.*;
+               import flash.utils.getTimer;
+
+               public class NetAccessProbe extends Sprite
+               {
+            {{Lines("AccessClass.as", 11, 27)}}
+
+                  public var reads:Array;
+
+                  public function NetAccessProbe(param1:*)
+                  {
+                     super();
+                     this.local_para = [];
+                     this.reads = [];
+                     this.main = param1;
+                  }
+
+            {{Function("AccessClass.as", "public function access(")}}
+
+                  private function newFirstLCFunc(param1:Event) : *
+                  {
+                     this.reads.push(param1.target.data);
+                  }
+
+                  private function loaderComp_mapload(param1:Event) : *
+                  {
+                     this.reads.push(param1.target.data);
+                  }
+
+                  private function newloaderCompleteFunc(param1:Event) : *
+                  {
+                     this.reads.push(param1.target.data);
+                  }
+
+            {{Lines("AccessClass.as", 1739, 1816)}}
+               }
+            }
+            """,
     };
 
     private static readonly Lazy<Assembly> Compiled = new(() =>
@@ -4445,5 +4533,145 @@ public sealed class SourceFixTests
         // 消える 1 秒前（最後の 1 日）は 0（int は 0 の方へ切る）。
         time.Now = (GiftSecond + 30 * Day - 1) * 1000d;
         Assert.Equal((0d, (object?)"1/3 03:07"), Row());
+    }
+
+    // ---- オンラインの経路（intent Main.as:27・:252 と AccessClass.as:41・:333。plan 2026-12-06-online-server-phase0 §1.3） ----
+
+    private const string Server = "http://127.0.0.1:8080/";
+
+    // データの口の代わり（読んだ URL を残し、空の XML を返す）。
+    private sealed class NetData : IFlashData
+    {
+        public readonly List<string> Urls = new();
+
+        public byte[]? Read(string url)
+        {
+            Urls.Add(url);
+            return Encoding.UTF8.GetBytes("<data></data>");
+        }
+    }
+
+    private sealed record NetSetup(FlashEnvironment Environment, FakeNet Net, NetData Data, object Main, object Access);
+
+    private static object NewNet(string className, FlashEnvironment environment, params object?[] arguments) =>
+        AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated." + className, throwOnError: true)!), environment, arguments)!;
+
+    // Main の代わりの server_url を server にして、当てた access で first を送る（account は Main.as:265 の形）。
+    private static NetSetup SendFirst(string server, Func<int> timer)
+    {
+        var net = new FakeNet();
+        var data = new NetData();
+        var environment = new FlashEnvironment { Net = net, Data = data, Timer = timer };
+        var main = NewNet("NetMainProbe", environment);
+        AsOps.Set(main, "server_url", server);
+        var access = NewNet("NetAccessProbe", environment, main);
+        AsOps.Call(access, "access", AsArray.Of("first", "1<>id<>pw"));
+        return new NetSetup(environment, net, data, main, access);
+    }
+
+    // Main の代わりの記録（accessEnd・accessError の [モード, 欄か文]）。
+    private static (object? Mode, object? Value)[] NetCalls(object main, string name) =>
+        GeneratorCorpus.Elements(AsOps.Get(main, name)).Select(call => GeneratorCorpus.Elements(call)).Select(pair => (pair[0], pair[1])).ToArray();
+
+    // 受け手の関数の最初の文字列（language_no 0 の文。置き場の原作から読み、テストへ写さない）。
+    private static string FirstText(string header) => Function("AccessClass.as", header).Split('"')[1];
+
+    [Fact]
+    public void server_urlがあるとdataのXMLを読まずにinishie_cgiへmodeとaccountとtrialとversionをPOSTする()
+    {
+        var setup = SendFirst(Server, () => 1000);
+        var sent = Assert.Single(setup.Net.Sent);
+        Assert.Equal((Server + "inishie.cgi", "POST"), (sent.Url, sent.Method));
+        var fields = new URLVariables(Encoding.UTF8.GetString(sent.Body));
+        Assert.Equal(new object?[] { "mode", "account", "trial", "version" }, AsOps.ForInKeys(fields));
+        Assert.Equal(new object?[] { "first", "1<>id<>pw", "", "9.99999" }, AsOps.ForInKeys(fields).Select(name => AsOps.Get(fields, (string)name!)));
+        Assert.Empty(setup.Data.Urls);
+        Assert.Equal(0, setup.Environment.__as3_PendingCompletions);
+        Assert.Empty(NetCalls(setup.Main, "ends"));
+    }
+
+    [Fact]
+    public void 応答のerrorが無いか空ならaccessEndへ応答のモードと欄を渡しerrorがあればaccessErrorへ文を渡す()
+    {
+        // loaderCompleteFunc（AccessClass.as:1743-1753）。応答は VARIABLES で decode した欄。
+        foreach (string body in new[] { "mode=first&time=86400", "mode=first&error=&time=86400" })
+        {
+            var setup = SendFirst(Server, () => 1000);
+            setup.Environment.__as3_CompleteNet(new FlashNetResponse(101, 200, Encoding.UTF8.GetBytes(body)));
+            var end = Assert.Single(NetCalls(setup.Main, "ends"));
+            Assert.Equal(("first", "86400"), (end.Mode, AsOps.Get(end.Value, "time")));
+            Assert.Empty(NetCalls(setup.Main, "errors"));
+        }
+        var failed = SendFirst(Server, () => 1000);
+        failed.Environment.__as3_CompleteNet(new FlashNetResponse(101, 200,
+            Encoding.UTF8.GetBytes("mode=first&error=" + AsGlobal.escapeMultiByte("テストの もんだい"))));
+        Assert.Equal(new[] { ((object?)"first", (object?)"テストの もんだい") }, NetCalls(failed.Main, "errors"));
+        Assert.Empty(NetCalls(failed.Main, "ends"));
+    }
+
+    [Fact]
+    public void 通信の失敗は送ったモードと原作の文でaccessErrorを呼ぶ()
+    {
+        // URLLoaderIOErrorFunc（AccessClass.as:1755-1765）。
+        var setup = SendFirst(Server, () => 1000);
+        setup.Environment.__as3_CompleteNet(new FlashNetResponse(101, 0, null));
+        Assert.Equal(new[] { ((object?)"first", (object?)FirstText("private function URLLoaderIOErrorFunc")) }, NetCalls(setup.Main, "errors"));
+        Assert.Empty(NetCalls(setup.Main, "ends"));
+    }
+
+    [Fact]
+    public void 応答が無いまま30秒を過ぎると1回目はやめて同じ要求を送り直し2回目はタイムアウトのaccessErrorを呼ぶ()
+    {
+        // loadEnterFrameFunc（AccessClass.as:1777-1800）: int(getTimer() / 1000) が access_time + 30 を超えたフレームで数える。access_time は
+        // 送ったときの int(getTimer() / 1000)（:333 の意図差分）。送り直しは access（:36）からで、access_time も入れ直す。
+        int now = 1000;
+        var setup = SendFirst(Server, () => now);
+        void Frame(int milliseconds)
+        {
+            now = milliseconds;
+            FrameLifecycle.RunAllPhases(setup.Environment);
+        }
+        Frame(31999);
+        Assert.Equal((1, 0), (setup.Net.Sent.Count, setup.Net.Cancelled.Count));
+        Frame(32000);
+        Assert.Equal(new[] { 101 }, setup.Net.Cancelled);
+        Assert.Equal(2, setup.Net.Sent.Count);
+        Assert.Equal((setup.Net.Sent[0].Url, Encoding.UTF8.GetString(setup.Net.Sent[0].Body)),
+            (setup.Net.Sent[1].Url, Encoding.UTF8.GetString(setup.Net.Sent[1].Body)));
+        Frame(62999);
+        Assert.Empty(NetCalls(setup.Main, "errors"));
+        Frame(63000);
+        Assert.Equal(new[] { ((object?)"first", (object?)FirstText("private function loadEnterFrameFunc")) }, NetCalls(setup.Main, "errors"));
+        Assert.Equal((2, 1), (setup.Net.Sent.Count, setup.Net.Cancelled.Count));
+        Assert.Empty(NetCalls(setup.Main, "ends"));
+    }
+
+    [Fact]
+    public void server_urlが空ならdataのXMLを読み送らず時間切れも数えない()
+    {
+        int now = 1000;
+        var setup = SendFirst("", () => now);
+        Assert.Empty(setup.Net.Sent);
+        Assert.Equal(new[] { "data\\inishieFirst.xml" }, setup.Data.Urls);
+        Assert.Equal(1, setup.Environment.__as3_DeliverCompletions());
+        Assert.Equal(new object?[] { "<data></data>" }, GeneratorCorpus.Elements(AsOps.Get(setup.Access, "reads")));
+        now = 63000;
+        FrameLifecycle.RunAllPhases(setup.Environment);
+        Assert.Empty(setup.Net.Sent);
+        Assert.Empty(NetCalls(setup.Main, "errors"));
+    }
+
+    [Fact]
+    public void FlashVarsのserverがあればserver_urlへ入れ無ければ空のまま()
+    {
+        foreach (var (server, expected) in new[] { ((object?)Server, Server), (null, "") })
+        {
+            var main = NewNet("NetMainProbe", new FlashEnvironment());
+            var parameters = new AsObject();
+            parameters["myid"] = "7";
+            if (server is not null) parameters["server"] = server;
+            AsOps.Call(main, "flashVars", parameters);
+            Assert.Equal(("7", expected), (AsOps.Get(main, "myID"), AsOps.Get(main, "server_url")));
+        }
     }
 }
