@@ -4,9 +4,9 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 85 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 88 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 24 件〔ほかにマウスの切り替えの
-  3 行へ印を足す〕と HUD へ飛ぶ効果の始点の 2 件・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
+  3 行へ印を足す〕と HUD へ飛ぶ効果の始点の 2 件とドラッグ中の品の絵の 3 件・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
   milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
   チャレンジの savelog の 1 件・街のログの 5 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと85件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと88件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -237,7 +237,8 @@ class SourceFixTests(unittest.TestCase):
                           ("PlayScreen.as", 704, 704),
                           ("DeadEffect.as", 61, 61), ("DeadEffect.as", 72, 72), ("DeadEffect.as", 76, 76), ("DeadEffect.as", 93, 93),
                           ("DeadEffect.as", 114, 114),
-                          ("MagicKompas.as", 13, 14), ("MagicKompas.as", 36, 36), ("BagGet.as", 13, 14), ("BagGet.as", 36, 36)],
+                          ("MagicKompas.as", 13, 14), ("MagicKompas.as", 36, 36), ("BagGet.as", 13, 14), ("BagGet.as", 36, 36),
+                          ("LocateItemSlot.as", 195, 195), ("LocateItemSlot.as", 200, 201), ("LocateItemSlot.as", 205, 205)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -445,12 +446,12 @@ class SourceFixTests(unittest.TestCase):
             self.assertIn(original.strip(), letter.after[0], number)
             self.assertIn("view_level" if number != 17 else 'level_word:String = "wxyz"', letter.after[0], number)
             self.assertIn("plan 2026-12-05-original-replay", letter.basis)
-        # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6。覆いは plan 2026-12-05-server-release-wide-fixes の D6・E6・§3.1）の
+        # マウスの切り替え（同 plan の W4・§1.4）と層の印（§1.5・§1.6。覆いと上の世界は plan 2026-12-05-server-release-wide-fixes の D6・E6・E7・§3.1・§3.3）の
         # 意図差分: 当てた行は、原作の行の字下げ + 一覧の + の行。原作の変数に効く文と印は段の関門（view_level）の中。文を足すだけの行
         # （区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中にそのまま残る。
         mouse = [f for f in fixes if f.kind == "intent" and f.source != "Main.as"
                  and ("plan 2026-12-03-wide-map-view の W4" in f.basis or "plan 2026-12-05-server-release-wide-fixes の D6" in f.basis)]
-        self.assertEqual(41, len(mouse))
+        self.assertEqual(44, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")
             for offset, after in enumerate(fix.after):
@@ -464,15 +465,17 @@ class SourceFixTests(unittest.TestCase):
         for name in ("ui_mx", "ui_my", "fm_x", "fm_y", "pc_ui_x", "pc_ui_y", "function viewMouse(p:int, f:int, half:int) : int",
                      "function viewUi(q:int, f:int, half:int) : int"):
             self.assertIn(name, declared)
-        # 層の印（plan §1.5・§1.6）: 空の矩形の fillRect。色は 0xF90000（世界）・0xF90010（画面）・0xF90020（覆い）+ 段。行ごとの印の順
-        # （世 = 世界、画 = 画面、覆 = 覆い）。死亡画面を呼ぶ行（PlayScreen.as:1494）には置かない（印は DeadEffect の中）。
+        # 層の印（plan §1.5・§1.6）: 空の矩形の fillRect。色は 0xF90000（世界）・0xF90010（画面）・0xF90020（覆い）・0xF90030（上の世界）+ 段。
+        # 行ごとの印の順（世 = 世界、画 = 画面、覆 = 覆い、上 = 上の世界）。死亡画面を呼ぶ行（PlayScreen.as:1494）には置かない（印は DeadEffect の中）。
         marks = {("PlayScreen.as", 1468): "世", ("PlayScreen.as", 1846): "画",
                  ("PlayScreen.as", 1868): "世画", ("PlayScreen.as", 1872): "世画", ("PlayScreen.as", 2315): "画",
                  # 暗転（階の頭のフェード・死亡画面）は前に覆い・後に世界。死亡画面の OK と文字は前に画面・後に世界。
                  ("FadeIn.as", 27): "覆世", ("DeadEffect.as", 61): "覆世", ("DeadEffect.as", 72): "覆世", ("DeadEffect.as", 76): "覆世",
                  ("DeadEffect.as", 93): "画世", ("DeadEffect.as", 114): "画世",
-                 # 床の品に乗せたときの白枠と品の絵（tipView）と、ドラッグ中の床の品の白枠（UI の区間にある世界の位置の描画）。
-                 ("LocateItemSlot.as", 180): "世", ("LocateItemSlot.as", 188): "画", ("PlayScreen.as", 2106): "世画",
+                 # 床の品に乗せたときの白枠と品の絵（tipView）と、ドラッグ中の床の品の白枠とカーソルに付く品の絵（dragView。属性の絵の if の
+                 # 閉じ :205 の後に画面）。UI の区間にある世界の位置の描画で、HUD の上に出す上の世界（plan 2026-12-05-server-release-wide-fixes の E7・§3.3）。
+                 ("LocateItemSlot.as", 180): "上", ("LocateItemSlot.as", 188): "画", ("PlayScreen.as", 2106): "上画",
+                 ("LocateItemSlot.as", 195): "上", ("LocateItemSlot.as", 205): "画",
                  # 状態異常の画面の縁（世界の区間にある画面の位置の描画）: 描画の前に画面、後に世界。
                  ("PoisonEffectBall.as", 72): "画世", ("StunEffect.as", 47): "画", ("StunEffect.as", 63): "世",
                  ("ColdEffect.as", 74): "画", ("ColdEffect.as", 90): "世", ("FreezeEffect.as", 74): "画", ("FreezeEffect.as", 90): "世",
@@ -482,9 +485,9 @@ class SourceFixTests(unittest.TestCase):
         for fix in mouse:
             owner = "this.Main" if fix.source == "PlayScreen.as" else "myparent.Main"
             image = "this.img" if fix.source == "PlayScreen.as" else "img"
-            found = re.findall(re.escape(image + ".fillRect(new Rectangle(0,0,0,0),0xF900") + "([012])" + re.escape("0 + " + owner + ".view_level);"),
+            found = re.findall(re.escape(image + ".fillRect(new Rectangle(0,0,0,0),0xF900") + "([0123])" + re.escape("0 + " + owner + ".view_level);"),
                                fix.after[0])
-            self.assertEqual(marks.get((fix.source, fix.line), ""), "".join("世画覆"[int(layer)] for layer in found), f"{fix.source}:{fix.line}")
+            self.assertEqual(marks.get((fix.source, fix.line), ""), "".join("世画覆上"[int(layer)] for layer in found), f"{fix.source}:{fix.line}")
             self.assertEqual(len(found), fix.after[0].count("fillRect"), f"{fix.source}:{fix.line}")
         # 差分の無いファイルと、当てたファイルの行の数は変わらない。
         self.assertEqual((ORIGINALS / "CodeWindow.as").read_bytes(), (output / "CodeWindow.as").read_bytes())

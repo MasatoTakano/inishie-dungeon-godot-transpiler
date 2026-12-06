@@ -15,9 +15,10 @@ public enum InterpolationOutcome
 }
 
 // 広い絵（マップの表示範囲の段が 0 でない Tick の表示。plan 2026-12-03-wide-map-view §1.5）: 世界の層（Width × Height = ViewRange.VisibleSize(Level)。
-// 不透明の ARGB。行優先）と、その上に重ねる画面の層（画面の画像の大きさ = ステージ 480×360。乗算済み ARGB）。列は DisplayInterpolation が
+// 不透明の ARGB。行優先）と、その上に重ねる画面の層（画面の画像の大きさ = ステージ 480×360。乗算済み ARGB）と、さらにその上に重ねる上の世界の層
+// （Width × Height。乗算済み ARGB。上の世界の札の手順の無い Tick は null: plan 2026-12-05-server-release-wide-fixes §3.3）。列は DisplayInterpolation が
 // 使い回す（次の EndTick まで有効）。
-public sealed record WideStage(int Level, int Width, int Height, uint[] World, uint[] Screen);
+public sealed record WideStage(int Level, int Width, int Height, uint[] World, uint[] Screen, uint[]? Upper);
 
 // Tick の終わりの結果。Intermediate は前と今の Tick の中間の絵（補わない Tick は今の絵そのもの。中間の絵を作らない形は null）。Wide・WideIntermediate は
 // 広い絵の今と中間（作らない Tick は null）。
@@ -27,14 +28,14 @@ public sealed record TickDisplay(ComposedStage? Intermediate, WideStage? Wide, W
 // 合成が表示した画像への copyPixels・fillRect を区切りから記録し、Tick の終わり（EndTick）に前と今の手順を突き合わせて（InterpolationMatching）、
 // 中間の置き場所で今の手順を描き直した絵を合成する。生成物を呼ばず、Runtime の状態（BitmapData の Id の払出し・中身・Records・乱数）を変えない:
 // 描き直しは写した画素と自分の列へ Runtime の画素の手順（BitmapPixels）で行い、中間の絵は合成の差し替えで出す。
-// 広い絵（plan 2026-12-03-wide-map-view §1.5）: 層の印（意図差分の空の矩形の fillRect）で手順を世界・画面・覆いに分け、同じ手順を広いキャンバスへ
-// 描き直す（Widen）。intermediate が偽なら中間の絵（今までの物も広い絵の中間も）を作らない（広い絵の今は作る）。
+// 広い絵（plan 2026-12-03-wide-map-view §1.5）: 層の印（意図差分の空の矩形の fillRect）で手順を世界・画面・覆い・上の世界に分け、同じ手順を広い
+// キャンバスへ描き直す（Widen）。intermediate が偽なら中間の絵（今までの物も広い絵の中間も）を作らない（広い絵の今は作る）。
 public sealed class DisplayInterpolation(Action<string>? log, bool intermediate = true) : IFlashDrawRecorder
 {
     // T（補う動きの上限。px。plan §2）。
     public const int Limit = 32;
 
-    // 層の印の色（下の 8 bit は 層 × 16 + 段。層 0 = 世界、1 = 画面、2 = 覆い）と、印を見分ける桁。
+    // 層の印の色（下の 8 bit は 層 × 16 + 段。層 0 = 世界、1 = 画面、2 = 覆い、3 = 上の世界）と、印を見分ける桁。
     private const uint MarkColor = 0xF90000, MarkMask = 0xFFFF00;
 
     private readonly int[] _counts = new int[4];
@@ -49,17 +50,18 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
     private long _elapsed;
     // 今の層の札（最後に読んだ層の印。Tick の終わりで無しへ戻す）。
     private Mark _mark;
-    // 広い絵の列（今・中間）と、画面の層の α を出す黒と白の下地。
-    private (uint[]? World, uint[]? Screen) _wide, _wideIntermediate;
-    private uint[]? _black, _white;
+    // 広い絵の列（今・中間）と、透過の層（画面の層・上の世界の層）の α を出す黒と白の下地。
+    private (uint[]? World, uint[]? Screen, uint[]? Upper) _wide, _wideIntermediate;
+    private (uint[]? Black, uint[]? White) _screenBase, _upperBase;
 
     // 写した画素（元の画像の (X, Y) からの矩形を、画像の範囲で切った物）。列は ArrayPool から借り（寸法より長いことがある。BitmapPixels は寸法の
     // 範囲だけを読む）、Tick の終わりか区切りのやり直しで返す。
     private readonly record struct Snapshot(PixelSurface Surface, int X, int Y);
 
     // 広い絵の層。None は印の無い Tick の手順。Cover（覆い。plan 2026-12-05-server-release-wide-fixes §3.1）は世界の層の全体へ並べる暗転
-    // （原作の暗転はどれも 1 色: FadeIn.as:23・DeadEffect.as:54・:59。並べても原作の 1 枚と同じ色）。
-    private enum Layer { None, World, Screen, Cover }
+    // （原作の暗転はどれも 1 色: FadeIn.as:23・DeadEffect.as:54・:59。並べても原作の 1 枚と同じ色）。Upper（上の世界。同 plan §3.3）は世界の位置の
+    // 物を画面の層の上へ出す層（床の品のドラッグ中の絵・乗せた絵・白枠）。
+    private enum Layer { None, World, Screen, Cover, Upper }
 
     // 層の札（手順を記録したときの今の層と段）。
     private readonly record struct Mark(Layer Layer, int Level);
@@ -117,7 +119,7 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
         long start = Stopwatch.GetTimestamp();
         // 層の印（空の矩形 (0, 0, 0, 0) で、色の上位が印の色）: 今の層と段を変えるだけで、手順には入れない。区切りを越えて持ち越す。
         if (rect == default && (color & MarkMask) == MarkColor)
-            _mark = new Mark((color & 0xF0) switch { 0x10 => Layer.Screen, 0x20 => Layer.Cover, _ => Layer.World }, (int)(color & 0xF));
+            _mark = new Mark((color & 0xF0) switch { 0x10 => Layer.Screen, 0x20 => Layer.Cover, 0x30 => Layer.Upper, _ => Layer.World }, (int)(color & 0xF));
         else
         {
             if (rect.XMin <= 0 && rect.YMin <= 0 && rect.XMax >= target.width && rect.YMax >= target.height) Restart(target);
@@ -239,45 +241,60 @@ public sealed class DisplayInterpolation(Action<string>? log, bool intermediate 
 
     // 広い絵（plan 2026-12-03-wide-map-view §1.5）を、手順の描き直しで作る（placements が null なら今、あれば中間）。原点 F = 区切りの元の矩形の
     // 左上（中間なら中間の値）、表示の左上 = ViewRange.DisplayTopLeft(F, 段)。
-    //  - 世界の層: 画面の札でない手順を、見える大きさの不透明の面へ描く（広げる写しは表示の左上から、ほかは置き場所に F − 表示の左上 を足す。
-    //    覆いの札の手順は、それを画面の大きさずつずらして全体へ並べる）。
-    //  - 画面の層: 画面の札の手順を、黒と白の不透明の下地へ同じ順で描き（不透明の先への描き方は画面の画像と同じ）、画素ごとに
-    //    α = 255 − (白の G − 黒の G)、色 = 黒の下地の RGB（乗算済み）にする。
-    private WideStage Widen(ref (uint[]? World, uint[]? Screen) buffers, BitmapData image, List<Step> steps, MatchPlacement?[]? placements)
+    //  - 世界の層: 画面の札・上の世界の札でない手順を、見える大きさの不透明の面へ描く（広げる写しは表示の左上から、ほかは置き場所に
+    //    F − 表示の左上 を足す。覆いの札の手順は、それを画面の大きさずつずらして全体へ並べる）。
+    //  - 画面の層: 画面の札の手順を、画面の画像の大きさの透過の層へ置き場所のまま描く（Transparent）。
+    //  - 上の世界の層（plan 2026-12-05-server-release-wide-fixes §3.3）: 上の世界の札の手順を、見える大きさの透過の層へ、置き場所に F − 表示の左上 を
+    //    足して描く（Transparent）。上の世界の札の手順が無ければ作らない（null）。
+    private WideStage Widen(ref (uint[]? World, uint[]? Screen, uint[]? Upper) buffers, BitmapData image, List<Step> steps, MatchPlacement?[]? placements)
     {
         var boundary = (CopyStep)steps[0];
         int level = boundary.Mark.Level;
         var (width, height) = ViewRange.VisibleSize(level);
         var (fx, fy) = placements?[0] is { } middle ? (middle.SourceX, middle.SourceY) : (boundary.SourceRect.XMin, boundary.SourceRect.YMin);
         var (left, top) = ViewRange.DisplayTopLeft(fx, fy, level);
+        var view = new View(left, top, width, height, fx - left, fy - top, image.width, image.height);
 
         uint[] world = Sized(ref buffers.World, width * height);
         Array.Fill(world, 0xFF000000);
-        Draw(new PixelSurface(world, width, height, false), steps, placements, Layer.World,
-            new View(left, top, width, height, fx - left, fy - top, image.width, image.height));
+        Draw(new PixelSurface(world, width, height, false), steps, placements, Layer.World, view);
+        uint[] screen = Transparent(ref buffers.Screen, ref _screenBase, image.width, image.height, steps, placements, Layer.Screen, default);
+        uint[]? upper = steps.Exists(step => step.Mark.Layer == Layer.Upper)
+            ? Transparent(ref buffers.Upper, ref _upperBase, width, height, steps, placements, Layer.Upper, view)
+            : null;
+        return new WideStage(level, width, height, world, screen, upper);
+    }
 
-        int count = image.width * image.height;
-        uint[] screen = Sized(ref buffers.Screen, count), black = Sized(ref _black, count), white = Sized(ref _white, count);
+    // 透過の層（乗算済み ARGB）: layer の札の手順を、黒と白の不透明の下地へ同じ順で描き（不透明の先への描き方は画面の画像と同じ）、画素ごとに
+    // α = 255 − (白の G − 黒の G)、色 = 黒の下地の RGB（乗算済み）にする。
+    private static uint[] Transparent(ref uint[]? buffer, ref (uint[]? Black, uint[]? White) bases, int width, int height, List<Step> steps,
+        MatchPlacement?[]? placements, Layer layer, View view)
+    {
+        int count = width * height;
+        uint[] result = Sized(ref buffer, count), black = Sized(ref bases.Black, count), white = Sized(ref bases.White, count);
         Array.Fill(black, 0xFF000000);
         Array.Fill(white, 0xFFFFFFFF);
-        Draw(new PixelSurface(black, image.width, image.height, false), steps, placements, Layer.Screen);
-        Draw(new PixelSurface(white, image.width, image.height, false), steps, placements, Layer.Screen);
-        for (int i = 0; i < count; i++) screen[i] = (255 - ((white[i] >> 8 & 0xFF) - (black[i] >> 8 & 0xFF))) << 24 | black[i] & 0xFFFFFF;
-        return new WideStage(level, width, height, world, screen);
+        Draw(new PixelSurface(black, width, height, false), steps, placements, layer, view);
+        Draw(new PixelSurface(white, width, height, false), steps, placements, layer, view);
+        for (int i = 0; i < count; i++) result[i] = (255 - ((white[i] >> 8 & 0xFF) - (black[i] >> 8 & 0xFF))) << 24 | black[i] & 0xFFFFFF;
+        return result;
     }
 
     private static uint[] Sized(ref uint[]? buffer, int length) => buffer is { } sized && sized.Length == length ? sized : buffer = new uint[length];
 
+    // 手順を描く広い絵の層: 画面の札は画面の層、上の世界の札は上の世界の層、ほか（世界・覆い）は世界の層。
+    private static Layer Into(Layer mark) => mark is Layer.Screen or Layer.Upper ? mark : Layer.World;
+
     // 手順を写した画素で面へ描く（placements が null なら記録した置き場所）。元の矩形は写しの座標へ移す（写しは元の画像の範囲で切ってあり、中間の
     // 左上の元の矩形と広げた矩形も写しの中にあるので、範囲の外へ出る所の扱いは元の画像で描くのと同じ）。layer が None なら全部の手順を置き場所の
-    // まま（検算と中間の絵）、World なら画面の札でない手順を view で広げて・ずらして（覆いの札の手順は、画面の (0, 0) が (ShiftX, ShiftY) に来る並びで
-    // 画面の大きさずつずらして、世界の層に掛かる所の全部へ）、Screen なら画面の札の手順を置き場所のまま描く。
+    // まま（検算と中間の絵）、ほかは Into がその層の手順を、置き場所を (ShiftX, ShiftY) ずらして描く（World は view で広げる写しを広げ、覆いの札の
+    // 手順は、画面の (0, 0) が (ShiftX, ShiftY) に来る並びで画面の大きさずつずらして、世界の層に掛かる所の全部へ。Screen は view が既定でずらさない）。
     private static void Draw(PixelSurface target, List<Step> steps, MatchPlacement?[]? placements, Layer layer = Layer.None, View view = default)
     {
         for (int index = 0; index < steps.Count; index++)
         {
             var step = steps[index];
-            if (layer != Layer.None && (step.Mark.Layer == Layer.Screen) != (layer == Layer.Screen)) continue;
+            if (layer != Layer.None && Into(step.Mark.Layer) != layer) continue;
             var placement = placements?[index];
             if (layer == Layer.World && step.Mark.Layer == Layer.Cover)
             {

@@ -740,8 +740,9 @@ public sealed class GodotHostLogicTests
     }
 
     // 広い絵（plan 2026-12-03-wide-map-view §1.5）の小さい場面: ステージ 480×360 の画面の画像へ、世界の層の印（段 3。空の矩形の fillRect）の後に、
-    // マップの絵（1296×1296。画素 (x, y) は 0xFF000000 | x << 8 | y）から全体を覆って写す。原点は (300 + フレーム × 2, 200)。
-    private static HostTick Widening(DisplayInterpolation interpolation)
+    // マップの絵（1296×1296。画素 (x, y) は 0xFF000000 | x << 8 | y）から全体を覆って写す。原点は (300 + フレーム × 2, 200)。more は、その後に
+    // 画面の画像へ描く物（引数はフレーム）。
+    private static HostTick Widening(DisplayInterpolation interpolation, Action<BitmapData, int>? more = null)
     {
         var host = new FlashHost(new FlashHostOptions { DrawRecorder = interpolation });
         var environment = host.Environment;
@@ -754,6 +755,7 @@ public sealed class GodotHostLogicTests
         {
             screen.fillRect(new Rectangle(0, 0, 0, 0), 0xF90003);
             screen.copyPixels(back, new Rectangle(300 + host.Frame * 2, 200, 480, 360), new Point(0, 0));
+            more?.Invoke(screen, host.Frame);
         }));
         return new HostTick(host, new AudioSchedule(() => host.Environment.Timer!(), Root.Value), _ => { }, interpolation);
     }
@@ -780,6 +782,33 @@ public sealed class GodotHostLogicTests
             Assert.Null(only.WideIntermediate);
             Assert.Equal(frame >= 2, only.Wide is not null);
             if (frame == 3) Assert.Equal((3, 960, 720, 0xFF000000u | 66 << 8 | 20), (only.Wide!.Level, only.Wide.Width, only.Wide.Height, only.Wide.World[0]));
+        }
+    }
+
+    [Fact]
+    public void TickOutputは上の世界の札の手順のあるTickだけ広い絵の3枚目を世界の層と同じずらす量で出す()
+    {
+        // 上の世界（plan 2026-12-05-server-release-wide-fixes §3.3。印 0xF90033）は 3 回目の Tick から: 画面の (10, 20) に不透明の 1 画素。
+        // 3 回目の原点 (306, 200)・表示の左上 (66, 20) で、ずらす量は (240, 180)。中間の原点 (305, 200)・左上 (65, 20) でも同じ。
+        var tick = Widening(new DisplayInterpolation(null), (screen, frame) =>
+        {
+            if (frame < 3) return;
+            screen.fillRect(new Rectangle(0, 0, 0, 0), 0xF90033);
+            screen.fillRect(new Rectangle(10, 20, 1, 1), 0xFF00FF00);
+        });
+        tick.Run([]);
+        var second = tick.Run([]);
+        Assert.NotNull(second.Wide);
+        Assert.Null(second.Wide!.Upper);
+        var third = tick.Run([]);
+        // 世界の層と画面の層には入らない: 同じ所の世界の層はマップの絵（今は (66 + 250, 20 + 200)、中間は (65 + 250, 20 + 200)）、画面の層は描いていない。
+        foreach (var (wide, mapX) in new[] { (third.Wide!, 316), (third.WideIntermediate!, 315) })
+        {
+            Assert.Equal(960 * 720, wide.Upper!.Length);
+            Assert.Equal(0xFF00FF00u, wide.Upper[200 * 960 + 250]);
+            Assert.Equal(1, wide.Upper.Count(pixel => pixel != 0));
+            Assert.Equal(0xFF000000u | (uint)mapX << 8 | 220, wide.World[200 * 960 + 250]);
+            Assert.True(wide.Screen.All(pixel => pixel == 0));
         }
     }
 

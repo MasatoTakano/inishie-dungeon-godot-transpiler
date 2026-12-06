@@ -17,7 +17,9 @@ namespace As3Transpiler.Tests;
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27・DeadEffect.as。同 plan §1.5・§1.6、
 // plan 2026-12-05-server-release-wide-fixes §3.1）と、HUD へ飛ぶ効果（MagicKompas.as・BagGet.as の :13-14・:36 と PlayScreen.as:211 の viewUi。
-// 同 plan §3.2。置き場の原作のクラスを当てて生成し、始点を Host の ViewRange の式と、画面の絵への描画を描画の記録の口で比べる）と、
+// 同 plan §3.2。置き場の原作のクラスを当てて生成し、始点を Host の ViewRange の式と、画面の絵への描画を描画の記録の口で比べる）と、ドラッグ中の
+// 品の絵と床の品の乗せた絵・白枠（LocateItemSlot.as:180・:188・:195・:200-201・:205 と PlayScreen.as:2106。同 plan §3.3・E7。品の絵の位置を Host の
+// ViewRange の式と、印の順を当てた行で比べる）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
@@ -42,7 +44,7 @@ public sealed class SourceFixTests
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
           "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
           "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as", "DeadEffect.as",
-          "MagicKompas.as", "BagGet.as" };
+          "MagicKompas.as", "BagGet.as", "LocateItemSlot.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1023,6 +1025,8 @@ public sealed class SourceFixTests
                   public var dragItem:*;
                   public var deadEffect:MouseSpy;
                   public var soulView:MouseSpy;
+                  public var talkDialog:* = null;
+                  public var itemInfoImg:* = "品の説明";
             {{Lines("PlayScreen.as", 211, 217)}}
 
                   public function ViewMouseProbe(param1:int)
@@ -1108,6 +1112,13 @@ public sealed class SourceFixTests
                   public function soul() : void
                   {
             {{Lines("PlayScreen.as", 2315, 2315)}}
+                  }
+
+                  public function dragFrame() : void
+                  {
+                     var imgs:* = this.Main.imgs;
+                     var n:* = this.dragItem;
+            {{Lines("PlayScreen.as", 2106, 2106)}}
                   }
 
             {{Function("PlayScreen.as", "public function slotOverCheck(")}}
@@ -1305,6 +1316,76 @@ public sealed class SourceFixTests
                   public function cardCheck() : void
                   {
                      this.cards++;
+                  }
+               }
+            }
+            """,
+        // ---- ドラッグ中の品の絵と床の品の乗せた絵（LocateItemSlot.as の intent。plan 2026-12-05-server-release-wide-fixes §3.3・E7） ----
+        // LocateItemSlot の代わり: 当てた tipView の本体（:169-188。:180・:188 が当てた行）と dragView の本体（:193-205。:195・:200-201・:205 が
+        // 当てた行）。床の品の xx・yy は (37, 41)、乗せた枠の矩形は (296, 0, 38, 38)、品の説明は 50×20。属性の数は param2（brandView は描く位置と
+        // その時の xx・yy を画面の絵の代わり〔ImgSpy〕へ控える）。親は ViewMouseProbe（talkDialog は null）。
+        ["DragProbe.as"] = $$"""
+            package
+            {
+               import flash.geom.*;
+
+               public class DragProbe
+               {
+                  public var myparent:*;
+                  public var myMc:*;
+                  public var img:*;
+                  public var interfaceimg:* = "枠";
+                  public var myItem_img:* = "品";
+                  public var slot_use_rect:Rectangle;
+                  public var drag_flag:Boolean = false;
+                  public var tip_width:int = 50;
+                  public var tip_height:int = 20;
+                  public var xx:int = 37;
+                  public var yy:int = 41;
+
+                  public function DragProbe(param1:*, param2:int)
+                  {
+                     this.myparent = param1;
+                     img = param1.img;
+                     this.slot_use_rect = new Rectangle(296,0,38,38);
+                     this.myMc = new Object();
+                     this.myMc.myItemInfo = new Object();
+                     this.myMc.myItemInfo.brand = new BrandProbe(param2);
+                  }
+
+                  public function tipView() : void
+                  {
+            {{Lines("LocateItemSlot.as", 169, 188)}}
+                  }
+
+                  public function dragView() : void
+                  {
+            {{Lines("LocateItemSlot.as", 193, 205)}}
+                  }
+
+                  protected function brandView(param1:int, param2:int) : void
+                  {
+                     img.calls.push("brand",param1,param2,xx,yy);
+                  }
+               }
+            }
+            """,
+        // 品の属性（ItemBrand）の代わり: 属性の数だけを返す。
+        ["BrandProbe.as"] = """
+            package
+            {
+               public class BrandProbe
+               {
+                  private var count:int;
+
+                  public function BrandProbe(param1:int)
+                  {
+                     this.count = param1;
+                  }
+
+                  public function brandNum() : int
+                  {
+                     return this.count;
                   }
                }
             }
@@ -2725,7 +2806,7 @@ public sealed class SourceFixTests
 
     // ---- 層の印（intent PlayScreen.as:1468・:1846・:1868・:1872・:2315・FadeIn.as:27・DeadEffect.as:61・:72・:76・:93・:114。plan 2026-12-03-wide-map-view
     // §1.5・§1.6、plan 2026-12-05-server-release-wide-fixes §3.1） ----
-    // 印 = 空の矩形の fillRect。色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面、2 = 覆い）。
+    // 印 = 空の矩形の fillRect。色 = 0xF90000 + 層 × 16 + 段（層 0 = 世界、1 = 画面、2 = 覆い、3 = 上の世界）。
 
     private static object?[] Drawn(object? holder) => GeneratorCorpus.Elements(Path3(holder, "img", "calls"));
 
@@ -2952,6 +3033,74 @@ public sealed class SourceFixTests
         Assert.Equal((50, 40), UiPosition(100, 80, 0, 0, 3));
         var (_, ends) = Fly(effect, 3, (400, 500), (600, 650), 42);
         Assert.Equal(effect == "MagicKompas" ? 40 : 42, ends.TakeWhile(frame => Equals(frame.Alive, true)).Count());
+    }
+
+    // ---- ドラッグ中の品の絵と床の品の乗せた絵・白枠（intent LocateItemSlot.as:180・:188・:195・:200-201・:205 と PlayScreen.as:2106。
+    // plan 2026-12-05-server-release-wide-fixes §3.3・E7） ----
+    // 床の品の枠（DragProbe。xx・yy は (37, 41)）を ViewMouse(level) の親（カメラ (240, 120)・UI 用のマウス (200, 100)）で描く。期待値は Host の式
+    // （ViewRange.FieldMouse）と、手で計算した値。
+
+    private static object Drag(int level, int brands) => New("DragProbe", ViewMouse(level), brands);
+
+    // tipView の段 0 の描画: 品の説明（xx が 240 未満なので右下 (480 − 50, 321 − 20 − 16)）→ 白枠（38×38 を (37 + (24 − 38) / 2, 41 − 7)）→
+    // 品の絵 (37, 41) → 属性の絵（その時の xx・yy は (37, 41)）。
+    private static object?[] TipDrawn() =>
+        ["copy", 0d, 0d, 50d, 20d, 430d, 285d, "copy", 296d, 0d, 38d, 38d, 30d, 34d, "copy", 0d, 0d, 24d, 24d, 37d, 41d, "brand", 37d, 41d, 37d, 41d];
+
+    [Fact]
+    public void ドラッグ中の品の絵と乗せた絵と白枠は段0では層の印を置かず描画は原作の文だけ()
+    {
+        // dragView: 品の絵は UI 用のマウス − 12 = (188, 88) へ。属性の絵も同じ所で、描く間だけ xx・yy をそこへ置き、後で (37, 41) へ戻す（:198-204）。
+        foreach (int brands in new[] { 0, 1 })
+        {
+            var slot = Drag(0, brands);
+            AsOps.Call(slot, "dragView");
+            object?[] brand = brands == 0 ? [] : ["brand", 188d, 88d, 188d, 88d];
+            Assert.Equal(["copy", 0d, 0d, 24d, 24d, 188d, 88d, .. brand], Drawn(slot));
+            Assert.Equal((37d, 41d), Pair(slot, "xx", "yy"));
+        }
+        var tip = Drag(0, 1);
+        AsOps.Call(tip, "tipView");
+        Assert.Equal(TipDrawn(), Drawn(tip));
+        // PlayScreen.as:2106 ドラッグ中の床の品の白枠: 38×38 を (30, 34) へ。
+        var probe = ViewMouse(0);
+        Put(probe, ("dragItem", Drag(0, 0)));
+        AsOps.Call(probe, "dragFrame");
+        Assert.Equal(new object?[] { "copy", 296d, 0d, 38d, 38d, 30d, 34d }, Drawn(probe));
+    }
+
+    [Fact]
+    public void ドラッグ中の品の絵は段1と3でマップ用のマウスの所へ上の世界の層で描き乗せた絵と白枠も上の世界の層()
+    {
+        // 品の絵と属性の絵の位置は fm − 12（fm は :1327 の viewMouse。Host の ViewRange.FieldMouse と同じ値）。段 3 の fm は (160, 80)、段 1 は
+        // (160 + int(200 × 4 / 3) − 240, 60 + int(100 × 4 / 3) − 120) = (186, 73)。
+        Assert.Equal((160, 80), ViewRange.FieldMouse(200, 100, 240, 120, 3));
+        Assert.Equal((186, 73), ViewRange.FieldMouse(200, 100, 240, 120, 1));
+        foreach (int level in new[] { 1, 3 })
+        {
+            object?[] upper = Mark(3, level), screen = Mark(1, level);
+            var (fx, fy) = ViewRange.FieldMouse(200, 100, 240, 120, level);
+            double x = fx - 12, y = fy - 12;
+            // dragView: 前に上の世界、属性の絵の if の閉じの後に画面。xx・yy は (37, 41) へ戻る。
+            foreach (int brands in new[] { 0, 1 })
+            {
+                var slot = Drag(level, brands);
+                AsOps.Call(slot, "dragView");
+                object?[] brand = brands == 0 ? [] : ["brand", x, y, x, y];
+                Assert.Equal([.. upper, "copy", 0d, 0d, 24d, 24d, x, y, .. brand, .. screen], Drawn(slot));
+                Assert.Equal((37d, 41d), Pair(slot, "xx", "yy"));
+            }
+            // tipView: 品の説明は画面の層のまま、白枠・品の絵・属性の絵の前に上の世界、後に画面。置き場所は段 0 と同じ。
+            var tip = Drag(level, 1);
+            AsOps.Call(tip, "tipView");
+            var plain = TipDrawn();
+            Assert.Equal([.. plain[..7], .. upper, .. plain[7..], .. screen], Drawn(tip));
+            // PlayScreen.as:2106: 前に上の世界、後に画面。
+            var probe = ViewMouse(level);
+            Put(probe, ("dragItem", Drag(level, 0)));
+            AsOps.Call(probe, "dragFrame");
+            Assert.Equal([.. upper, "copy", 296d, 0d, 38d, 38d, 30d, 34d, .. screen], Drawn(probe));
+        }
     }
 
     // slotOverCheck を呼び、当たった枠の slot_no（無ければ null）を返す。呼ぶ前の mouse_x・mouse_y が終わりに戻っていることも見る。

@@ -410,10 +410,10 @@ public sealed class DisplayInterpolationTests
         Assert.Equal(without.Prints, with.Prints);
     }
 
-    // ---- 広い絵（plan 2026-12-03-wide-map-view §1.5。Task 3。覆いは plan 2026-12-05-server-release-wide-fixes §3.1） ----
+    // ---- 広い絵（plan 2026-12-03-wide-map-view §1.5。Task 3。覆い・上の世界は plan 2026-12-05-server-release-wide-fixes §3.1・§3.3） ----
     // ステージ 480×360・マップ 1296×1296（ViewRange の式の大きさ）の場面を Runtime の BitmapData で描き、世界の層を「手で計算した表示の左上と
-    // 置き場所で、同じ copyPixels・fillRect を W×H の画像へ直接描いた絵」と、画面の層を手で計算した画素と比べる。層の印は空の矩形の fillRect
-    // （色 = 0xF90000 + 層 × 16 + 段。層 0 = 世界、1 = 画面、2 = 覆い）。1 回目の Tick は記録する画像が無いので、広い絵は 2 回目から。
+    // 置き場所で、同じ copyPixels・fillRect を W×H の画像へ直接描いた絵」と、画面の層・上の世界の層を手で計算した画素と比べる。層の印は空の矩形の
+    // fillRect（色 = 0xF90000 + 層 × 16 + 段。層 0 = 世界、1 = 画面、2 = 覆い、3 = 上の世界）。1 回目の Tick は記録する画像が無いので、広い絵は 2 回目から。
 
     private sealed class WideScene
     {
@@ -463,12 +463,14 @@ public sealed class DisplayInterpolationTests
         public DisplayInterpolation Interpolation { get; }
         public List<string> Log { get; } = new();
 
-        // 層の印（世界・画面・覆い）。
+        // 層の印（世界・画面・覆い・上の世界）。
         public static void World(BitmapData img, int level) => img.fillRect(new Rectangle(0, 0, 0, 0), (uint)(0xF90000 + level));
 
         public static void Ui(BitmapData img, int level) => img.fillRect(new Rectangle(0, 0, 0, 0), (uint)(0xF90010 + level));
 
         public static void Cover(BitmapData img, int level) => img.fillRect(new Rectangle(0, 0, 0, 0), (uint)(0xF90020 + level));
+
+        public static void Upper(BitmapData img, int level) => img.fillRect(new Rectangle(0, 0, 0, 0), (uint)(0xF90030 + level));
 
         // マップの絵と地図の層の写し（原作 PlayScreen.as:1469・:1489 の形）。元の矩形は (x, y) から先の大きさ（画面なら 480×360、期待値の画像なら W×H）。
         public void Ground(BitmapData img, int x, int y)
@@ -544,8 +546,9 @@ public sealed class DisplayInterpolationTests
             scene.Thing(img, 340, 230);
             img.fillRect(new Rectangle(250, 200, 30, 4), 0xFF20C040);
         }), wide.World, 960);
-        // 画面の札の手順が無いので、画面の層は全部 α 0。
+        // 画面の札の手順が無いので、画面の層は全部 α 0。上の世界の札の手順が無いので、3 枚目は無い。
         AssertPixels(ScreenLayer(), wide.Screen, WideScene.Width);
+        Assert.Null(wide.Upper);
         Assert.Empty(scene.Log);
     }
 
@@ -692,10 +695,23 @@ public sealed class DisplayInterpolationTests
     private static uint[] PaneLayer(int x, int y)
     {
         var layer = ScreenLayer();
+        PaneAt(layer, WideScene.Width, x, y);
+        return layer;
+    }
+
+    // 透過の層（幅 width）の (x, y) へ、不透明の窓（6×4。左上だけ白）の画素を置く。
+    private static void PaneAt(uint[] layer, int width, int x, int y)
+    {
         for (int row = 0; row < 4; row++)
             for (int column = 0; column < 6; column++)
-                layer[(y + row) * WideScene.Width + x + column] = column == 0 && row == 0 ? 0xFFFFFFFF : 0xFF3060A0;
-        return layer;
+                layer[(y + row) * width + x + column] = column == 0 && row == 0 ? 0xFFFFFFFF : 0xFF3060A0;
+    }
+
+    // 透過の層（幅 width）の (x, y) へ、透過の文字（4×2）を不透明の先へ合成して黒と白の下地の差から戻した画素を置く: 乗算済みの値のまま
+    // （不透明は α 255・半透明は元の値・α 0 は描かない〔0〕。画面の層は黒と白の下地の差からαを作る のテストと同じ値）。
+    private static void TextAt(uint[] layer, int width, int x, int y)
+    {
+        for (int i = 0; i < WideScene.TextPixels.Length; i++) layer[(y + i / 4) * width + x + i % 4] = WideScene.TextPixels[i];
     }
 
     // 覆い（plan 2026-12-05-server-release-wide-fixes §3.1）: 覆いの札の手順は、世界の層の全体へ、画面の (0, 0) が世界の層の (ずらす量) に来る
@@ -789,6 +805,109 @@ public sealed class DisplayInterpolationTests
                     img.copyPixels(scene.Veil, scene.Veil.rect, new Point(x, y));
             scene.Thing(img, 100, 50);
         }), marked.WideIntermediate!.World, 960);
+    }
+
+    // 上の世界（plan 2026-12-05-server-release-wide-fixes §3.3）: 上の世界の札の手順は、W×H の黒と白の下地へ世界の層と同じずらす量で描き、
+    // 画面の層と同じ式で α を作る（広い絵の 3 枚目。世界の層・画面の層には入らない）。上の世界の札の手順の無い Tick は 3 枚目が無い。
+    [Theory]
+    // 段 3・原点 (300, 200): 左上 (60, 20)・ずらす量 (240, 180)。
+    [InlineData(3, 300, 200, 960, 720, 60, 20)]
+    // 段 1（640×480）・原点 (300, 200): 左上 (220, 140)・ずらす量 (80, 60)。
+    [InlineData(1, 300, 200, 640, 480, 220, 140)]
+    // マップの端（段 3・原点 (816, 936)）: 左上 (336, 576)・ずらす量 (480, 360)。
+    [InlineData(3, 816, 936, 960, 720, 336, 576)]
+    public void 上の世界の札の手順は世界のずらす量で透過の3枚目へ描き世界の層と画面の層に入らない(int level, int fx, int fy, int width, int height,
+        int left, int top)
+    {
+        var scene = new WideScene();
+        // 世界 → 物 → 画面 → 窓 A → 上の世界 → 文字（透過の元の 3 引数の copyPixels）・塗り（24 bit の色）・窓 B（不透明の元）→ 画面 → 窓 C
+        // （原作の UI の区間のドラッグの白枠 PlayScreen.as:2106 とカーソルに付く品の絵 LocateItemSlot.as:195 の形）。
+        void Draw(BitmapData img)
+        {
+            scene.Head(img, level, fx, fy);
+            scene.Thing(img, 100, 50);
+            WideScene.Ui(img, level);
+            scene.Pane(img, 2, 2);
+            WideScene.Upper(img, level);
+            img.copyPixels(scene.Text, scene.Text.rect, new Point(120, 70));
+            img.fillRect(new Rectangle(10, 20, 2, 1), 0x20C040);
+            scene.Pane(img, 30, 40);
+            WideScene.Ui(img, level);
+            scene.Pane(img, 200, 100);
+        }
+        scene.Tick(Draw);
+        var wide = scene.Tick(Draw).Wide!;
+        Assert.Equal((level, width, height), (wide.Level, wide.Width, wide.Height));
+        int shiftX = fx - left, shiftY = fy - top;
+        AssertPixels(scene.Direct(width, height, img =>
+        {
+            scene.Ground(img, left, top);
+            scene.Thing(img, 100 + shiftX, 50 + shiftY);
+        }), wide.World, width);
+        var screen = PaneLayer(2, 2);
+        PaneAt(screen, WideScene.Width, 200, 100);
+        AssertPixels(screen, wide.Screen, WideScene.Width);
+        // 上の世界の層（W×H）: 文字・塗り・窓 B を、置き場所 + ずらす量へ。塗りは不透明（24 bit の色も α 255）。
+        var upper = new uint[width * height];
+        TextAt(upper, width, 120 + shiftX, 70 + shiftY);
+        upper[(20 + shiftY) * width + 10 + shiftX] = upper[(20 + shiftY) * width + 11 + shiftX] = 0xFF20C040;
+        PaneAt(upper, width, 30 + shiftX, 40 + shiftY);
+        AssertPixels(upper, wide.Upper!, width);
+        Assert.Equal(0, scene.Interpolation.Count(InterpolationOutcome.Mismatch));
+        // 上の世界の札の手順の無い Tick は 3 枚目が無い（世界の層と画面の層はある）。
+        Assert.Null(scene.Tick(img =>
+        {
+            scene.Head(img, level, fx, fy);
+            WideScene.Ui(img, level);
+            scene.Pane(img, 2, 2);
+        }).Wide!.Upper);
+    }
+
+    [Fact]
+    public void 上の世界は検算と今までの中間の絵を変えず広い絵の中間は中間のずらす量で描く()
+    {
+        // マップの端（段 3）: 原点 (0, 0) → (10, 0)。表示の左上は (0, 0) のままで、ずらす量は今 (10, 0)・中間 (5, 0)。世界の (100, 50) に止まった物と、
+        // 画面の (200, 100) に止まる上の世界の文字（カーソルに付く品の絵の形）。
+        TickDisplay Run(bool marks)
+        {
+            var scene = new WideScene();
+            void Draw(BitmapData img, int fx)
+            {
+                if (marks) WideScene.World(img, 3);
+                scene.Ground(img, fx, 0);
+                scene.Thing(img, 100 - fx, 50);
+                if (marks) WideScene.Upper(img, 3);
+                img.copyPixels(scene.Text, scene.Text.rect, new Point(200, 100));
+                if (marks) WideScene.Ui(img, 3);
+            }
+            scene.Tick(img => Draw(img, 0));
+            scene.Tick(img => Draw(img, 0));
+            var moved = scene.Tick(img => Draw(img, 10));
+            Assert.Equal((1, 2, 0, 0), (scene.Interpolation.Count(InterpolationOutcome.Interpolated), scene.Interpolation.Count(InterpolationOutcome.NoProcedure),
+                scene.Interpolation.Count(InterpolationOutcome.OriginJump), scene.Interpolation.Count(InterpolationOutcome.Mismatch)));
+            return moved;
+        }
+        var plain = Run(false);
+        var marked = Run(true);
+        Assert.Null(plain.Wide);
+        // 今までの中間の絵（480×360）は印の無い場面と同じ。
+        Assert.Equal(plain.Intermediate!.Pixels, marked.Intermediate!.Pixels);
+        // 世界の層は、今も中間も世界の (100, 50) に止まった物だけ（文字は入らない）。
+        var scene = new WideScene();
+        var world = scene.Direct(960, 720, img =>
+        {
+            scene.Ground(img, 0, 0);
+            scene.Thing(img, 100, 50);
+        });
+        AssertPixels(world, marked.Wide!.World, 960);
+        AssertPixels(world, marked.WideIntermediate!.World, 960);
+        // 上の世界の層: 文字は今 (200 + 10, 100)、中間 (200 + 5, 100)。
+        var now = new uint[960 * 720];
+        TextAt(now, 960, 210, 100);
+        AssertPixels(now, marked.Wide.Upper!, 960);
+        var middle = new uint[960 * 720];
+        TextAt(middle, 960, 205, 100);
+        AssertPixels(middle, marked.WideIntermediate.Upper!, 960);
     }
 
     [Fact]

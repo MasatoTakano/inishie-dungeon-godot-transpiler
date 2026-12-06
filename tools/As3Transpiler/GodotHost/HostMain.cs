@@ -11,7 +11,7 @@ namespace As3Transpiler.GodotHost;
 // フレームの進行・入力のイベント・非同期の完了・表示リストの合成）は Host（FlashHost。純粋 .NET）が持ち、この Node は次だけを持つ:
 // 時計（物理 30Hz の 1 回 = RunFrame 1 回。AS3 の式へ delta を掛けない）、入力の取り込み（HostInput の列）、画面（合成した画素の Texture と
 // 文字・カーソル・止まった所。Texture は描画ごとに今の絵か中間の絵を選ぶ: 表示の補間。--interpolate=off で切る。マップの表示範囲の段が 0 で
-// ない Tick は、広い絵の世界の層と画面の層の 2 枚を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
+// ない Tick は、広い絵の世界の層と画面の層と上の世界の層を重ねる: ShowWorld・SetWideLevel）、音（GodotAudio）、
 // 保存の場所（user://）、資産・データの場所、終わり方（--quit-at・--shot-at）、遊びの記録（--record。PlayRecord）、ホストのキー（マップの
 // 表示範囲の段 F9・窓の大きさ F10・fps の表示 F11 と F12・全画面 Alt+Enter。HostKeys）と、その設定の保存（HostSettings）。
 // Godot に依らない部分（入力の列 InputQueue・毎 Tick の順 HostTick ほか）は Logic/（tests でも同じソースをコンパイルする）。生成物は静的に
@@ -35,12 +35,17 @@ public partial class HostMain : Control
     private TickOutput? _last;
     private object? _shown;
     private GodotAudio _audio = null!;
-    // 広い絵（plan 2026-12-03-wide-map-view §1.5）の世界の層（_screen の下。広い絵のときだけ見せる）と、画面の層を乗算済みの α で重ねる材質、
-    // 今出している広い絵の段（広い絵でなければ 0）。
+    // 広い絵（plan 2026-12-03-wide-map-view §1.5）の世界の層（_screen の下。広い絵のときだけ見せる）と上の世界の層（_screen の上・文字の下。
+    // 広い絵で上の世界の手順のある Tick だけ見せる: plan 2026-12-05-server-release-wide-fixes §3.3）、画面の層と上の世界の層を乗算済みの α で
+    // 重ねる材質、今出している広い絵の段（広い絵でなければ 0）。
     private TextureRect _world = null!;
     private readonly Image _worldImage = new();
     private readonly ImageTexture _worldTexture = new();
     private byte[] _worldRgba = [];
+    private TextureRect _upper = null!;
+    private readonly Image _upperImage = new();
+    private readonly ImageTexture _upperTexture = new();
+    private byte[] _upperRgba = [];
     private readonly CanvasItemMaterial _premultiplied = new() { BlendMode = CanvasItemMaterial.BlendModeEnum.PremultAlpha };
     private int _wideLevel;
     private TextureRect _screen = null!;
@@ -188,7 +193,8 @@ public partial class HostMain : Control
     private void BuildScreen()
     {
         MouseFilter = MouseFilterEnum.Ignore;
-        // 下から: 世界の層（広い絵のときだけ）→ 画面（今の合成か、広い絵の画面の層）→ 文字 → 止まった所 → fps。
+        // 下から: 世界の層（広い絵のときだけ）→ 画面（今の合成か、広い絵の画面の層）→ 上の世界の層（広い絵で上の世界の手順のある Tick だけ。
+        // 世界の層と同じ置き場・倍率・フィルタ）→ 文字 → 止まった所 → fps。
         _world = new TextureRect
         {
             Texture = _worldTexture,
@@ -209,6 +215,16 @@ public partial class HostMain : Control
             MouseFilter = MouseFilterEnum.Ignore,
         };
         AddChild(_screen);
+        _upper = new TextureRect
+        {
+            Texture = _upperTexture,
+            ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize,
+            StretchMode = TextureRect.StretchModeEnum.Scale,
+            Material = _premultiplied,
+            Visible = false,
+            MouseFilter = MouseFilterEnum.Ignore,
+        };
+        AddChild(_upper);
         _textLayer = new TextLayer
         {
             Size = new Vector2(StageView.Width, StageView.Height),
@@ -239,8 +255,8 @@ public partial class HostMain : Control
         var size = GetViewportRect().Size;
         _view = StageView.Fit((int)size.X, (int)size.Y);
         var origin = new Vector2(_view.OffsetX, _view.OffsetY);
-        _world.Position = _screen.Position = origin;
-        _world.Size = _screen.Size = new Vector2(StageView.Width * _view.Scale, StageView.Height * _view.Scale);
+        _world.Position = _screen.Position = _upper.Position = origin;
+        _world.Size = _screen.Size = _upper.Size = new Vector2(StageView.Width * _view.Scale, StageView.Height * _view.Scale);
         FilterWorld();
         _textLayer.Position = origin;
         _textLayer.Scale = new Vector2(_view.Scale, _view.Scale);
@@ -385,7 +401,7 @@ public partial class HostMain : Control
 
     // 描画の 1 回（その前の物理の後）: 最後の Tick の今の絵か中間の絵を選び（DisplayPacing。plan「GodotHost の 60fps 表示」§2 の 7）、前に写した
     // 絵と違う物のときだけ Texture へ写す（補わない Tick は中間の絵が今の絵と同じ物で、1 回）。広い絵のある Tick は、広い絵の今か中間（世界の層と
-    // 画面の層）を、無い Tick は今までの 480×360 の 1 枚を出す。
+    // 画面の層と、あれば上の世界の層）を、無い Tick は今までの 480×360 の 1 枚を出す。
     public override void _Process(double delta)
     {
         ShowFps();
@@ -397,26 +413,35 @@ public partial class HostMain : Control
         _shown = picture;
         var layers = picture as WideStage;
         if (layers is not null) ShowWorld(layers);
+        _upper.Visible = layers?.Upper is not null;
         SetWideLevel(layers?.Level ?? 0);
         StageOutput.ToRgba8(layers?.Screen ?? ((ComposedStage)picture).Pixels, _rgba);
         _image.SetData(StageView.Width, StageView.Height, false, Image.Format.Rgba8, _rgba);
         _texture.Update(_image);
     }
 
-    // 広い絵の世界の層（W×H。不透明）を Texture へ写す。段が変わると W×H が変わるので、Texture を作り直す（段ごとに画素の数が違う）。
+    // 広い絵の W×H の層（世界の層。不透明。上の世界の層があれば、それも。乗算済み）を Texture へ写す。
     private void ShowWorld(WideStage wide)
     {
-        bool resized = _worldRgba.Length != wide.World.Length * 4;
-        if (resized) _worldRgba = new byte[wide.World.Length * 4];
-        StageOutput.ToRgba8(wide.World, _worldRgba);
-        _worldImage.SetData(wide.Width, wide.Height, false, Image.Format.Rgba8, _worldRgba);
-        if (resized) _worldTexture.SetImage(_worldImage);
-        else _worldTexture.Update(_worldImage);
+        ShowLayer(_worldImage, _worldTexture, ref _worldRgba, wide.World, wide.Width, wide.Height);
+        if (wide.Upper is { } upper) ShowLayer(_upperImage, _upperTexture, ref _upperRgba, upper, wide.Width, wide.Height);
+    }
+
+    // W×H の層を Texture へ写す（値を変えずに並べる）。段が変わると W×H が変わるので、Texture を作り直す（段ごとに画素の数が違う）。
+    private static void ShowLayer(Image image, ImageTexture texture, ref byte[] rgba, uint[] pixels, int width, int height)
+    {
+        bool resized = rgba.Length != pixels.Length * 4;
+        if (resized) rgba = new byte[pixels.Length * 4];
+        StageOutput.ToRgba8(pixels, rgba);
+        image.SetData(width, height, false, Image.Format.Rgba8, rgba);
+        if (resized) texture.SetImage(image);
+        else texture.Update(image);
     }
 
     // 広い絵と今までの絵の切り替え（level は出す広い絵の段。広い絵でなければ 0）: 世界の層を見せる・隠す。画面の Texture は、広い絵では画面の層
     // （乗算済み ARGB。描いていない所は α 0）なので、乗算済みの α の重ね方（上 + 下 × (1 − α)）で世界の層の上に出し、今までの絵（不透明）では
-    // 材質を外す。乗算済みのまま重ねるのは、Host が黒と白の下地から作った値をそのまま使えて、非乗算へ戻す割り算の丸めで半透明の色が変わらないため。
+    // 材質を外す。乗算済みのまま重ねるのは、Host が黒と白の下地から作った値をそのまま使えて、非乗算へ戻す割り算の丸めで半透明の色が変わらないため
+    // （上の世界の層も同じ材質でいつも重ねる。見せるかは _Process が Tick ごとに決める）。
     private void SetWideLevel(int level)
     {
         if (level == _wideLevel) return;
@@ -426,10 +451,10 @@ public partial class HostMain : Control
         FilterWorld();
     }
 
-    // 世界の層の引き伸ばし（ステージの置き場 480n × 360n へ。マップの絵の倍率 m = n ÷ r）: m が整数なら最近傍（くっきり）、整数でなければ線形
-    // （なめらか。段 3 の窓 3 倍の m = 1.5 ほか）。窓の倍率が変わったとき（Layout）も決め直す。
+    // 世界の層と上の世界の層の引き伸ばし（ステージの置き場 480n × 360n へ。マップの絵の倍率 m = n ÷ r）: m が整数なら最近傍（くっきり）、整数で
+    // なければ線形（なめらか。段 3 の窓 3 倍の m = 1.5 ほか）。窓の倍率が変わったとき（Layout）も決め直す。
     private void FilterWorld() =>
-        _world.TextureFilter = ViewRange.IsCrisp(_wideLevel, _view.Scale) ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
+        _world.TextureFilter = _upper.TextureFilter = ViewRange.IsCrisp(_wideLevel, _view.Scale) ? TextureFilterEnum.Nearest : TextureFilterEnum.Linear;
 
     // fps の表示: Godot の描画の回数（1 秒ごとの値）。値が変わったときだけ字を書き換える。
     private void ShowFps()
