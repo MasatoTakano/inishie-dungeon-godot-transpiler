@@ -4,9 +4,9 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 81 件の intent（BGM・初期化の後の
-  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 22 件〔ほかにマウスの切り替えの
-  3 行へ印を足す〕・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 85 件の intent（BGM・初期化の後の
+  quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 24 件〔ほかにマウスの切り替えの
+  3 行へ印を足す〕と HUD へ飛ぶ効果の始点の 2 件・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
   milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
   チャレンジの savelog の 1 件・街のログの 5 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと81件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと85件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -236,7 +236,8 @@ class SourceFixTests(unittest.TestCase):
                           ("AccessClass.as", 779, 779), ("PlayScreen.as", 8, 8), ("PlayScreen.as", 616, 616), ("PlayScreen.as", 677, 677),
                           ("PlayScreen.as", 704, 704),
                           ("DeadEffect.as", 61, 61), ("DeadEffect.as", 72, 72), ("DeadEffect.as", 76, 76), ("DeadEffect.as", 93, 93),
-                          ("DeadEffect.as", 114, 114)],
+                          ("DeadEffect.as", 114, 114),
+                          ("MagicKompas.as", 13, 14), ("MagicKompas.as", 36, 36), ("BagGet.as", 13, 14), ("BagGet.as", 36, 36)],
                          [(f.source, f.line, f.last) for f in fixes if f.kind == "intent"])
         self.assertEqual({"Chara.as:938", "FontClass.as:158", "KrakenParts.as:827", "PlayScreen.as:3603", "PlayScreen.as:3703",
                           "PutLightningSC.as:41", "PutMeteorSC.as:41", "StrongHold.as:183", "Summon.as:325", "PlayScreen.as:4702",
@@ -449,7 +450,7 @@ class SourceFixTests(unittest.TestCase):
         # （区間の頭・死亡画面・slotOverCheck・宣言・印）は、原作の文が行の中にそのまま残る。
         mouse = [f for f in fixes if f.kind == "intent" and f.source != "Main.as"
                  and ("plan 2026-12-03-wide-map-view の W4" in f.basis or "plan 2026-12-05-server-release-wide-fixes の D6" in f.basis)]
-        self.assertEqual(37, len(mouse))
+        self.assertEqual(41, len(mouse))
         for fix in mouse:
             source = (ORIGINALS / fix.source).read_text(encoding="utf-8").split("\n")
             for offset, after in enumerate(fix.after):
@@ -460,7 +461,8 @@ class SourceFixTests(unittest.TestCase):
                 if fix.source not in ("PlayerChara.as", "ThrowItem.as") and fix.line not in (1327, 1355, 1357):
                     self.assertIn(original.strip(), after, f"{fix.source}:{fix.line + offset}")
         declared = next(f for f in mouse if (f.source, f.line) == ("PlayScreen.as", 211)).after[0]
-        for name in ("ui_mx", "ui_my", "fm_x", "fm_y", "pc_ui_x", "pc_ui_y", "function viewMouse(p:int, f:int, half:int) : int"):
+        for name in ("ui_mx", "ui_my", "fm_x", "fm_y", "pc_ui_x", "pc_ui_y", "function viewMouse(p:int, f:int, half:int) : int",
+                     "function viewUi(q:int, f:int, half:int) : int"):
             self.assertIn(name, declared)
         # 層の印（plan §1.5・§1.6）: 空の矩形の fillRect。色は 0xF90000（世界）・0xF90010（画面）・0xF90020（覆い）+ 段。行ごとの印の順
         # （世 = 世界、画 = 画面、覆 = 覆い）。死亡画面を呼ぶ行（PlayScreen.as:1494）には置かない（印は DeadEffect の中）。
@@ -474,7 +476,9 @@ class SourceFixTests(unittest.TestCase):
                  # 状態異常の画面の縁（世界の区間にある画面の位置の描画）: 描画の前に画面、後に世界。
                  ("PoisonEffectBall.as", 72): "画世", ("StunEffect.as", 47): "画", ("StunEffect.as", 63): "世",
                  ("ColdEffect.as", 74): "画", ("ColdEffect.as", 90): "世", ("FreezeEffect.as", 74): "画", ("FreezeEffect.as", 90): "世",
-                 ("StiffEffect.as", 74): "画", ("StiffEffect.as", 90): "世", ("StunSC.as", 112): "画", ("StunSC.as", 118): "世"}
+                 ("StiffEffect.as", 74): "画", ("StiffEffect.as", 90): "世", ("StunSC.as", 112): "画", ("StunSC.as", 118): "世",
+                 # HUD へ飛ぶ効果（世界の区間の effects で、画面の HUD の位置へ飛ぶ。plan 2026-12-05-server-release-wide-fixes §3.2）: 前に画面、後に世界。
+                 ("MagicKompas.as", 36): "画世", ("BagGet.as", 36): "画世"}
         for fix in mouse:
             owner = "this.Main" if fix.source == "PlayScreen.as" else "myparent.Main"
             image = "this.img" if fix.source == "PlayScreen.as" else "img"

@@ -16,7 +16,8 @@ namespace As3Transpiler.Tests;
 // :368・:396-397・:1184-1185。plan 2026-12-02-as3-transpiler-play-b10 の決定 P4・§4 の Task 5。要求ごとの保存〔mso〕と応答〔accessEnd へ
 // 渡す値〕を表の値と比べる）と、マップの表示範囲の段のキー（Main.as:81・:458。plan 2026-12-03-wide-map-view の W4・§1.3）と、マウスの切り替え
 // （PlayScreen.as・PlayerChara.as:149・ThrowItem.as:87-93。同 plan §1.4）と、層の印（PlayScreen.as・FadeIn.as:27・DeadEffect.as。同 plan §1.5・§1.6、
-// plan 2026-12-05-server-release-wide-fixes §3.1）と、
+// plan 2026-12-05-server-release-wide-fixes §3.1）と、HUD へ飛ぶ効果（MagicKompas.as・BagGet.as の :13-14・:36 と PlayScreen.as:211 の viewUi。
+// 同 plan §3.2。置き場の原作のクラスを当てて生成し、始点を Host の ViewRange の式と、画面の絵への描画を描画の記録の口で比べる）と、
 // うしの会話（Cow.as:305。plan 2026-12-03-as3-transpiler-play-b110 §6 の Task 3）と、ザイーガの品（AccessClass.as:777-778。同 plan §6 の Task 4）と、
 // リプレイのログ（AccessClass.as:378・:393・:1089・:1182・:1214・:1216・:1405・:1440。plan 2026-12-05-original-replay §1.2 の 1〜6。要求ごとの InishieReplayLog・mso・log_id・応答を
 // 表の値と比べる）と、小さい地図のユニークの品の色（MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4。
@@ -40,7 +41,8 @@ public sealed class SourceFixTests
         { "Chara.as", "FontClass.as", "KrakenParts.as", "PlayScreen.as", "PutLightningSC.as", "PutMeteorSC.as", "StrongHold.as", "Summon.as", "EndingImage.as",
           "AccessClass.as", "Main.as", "PlayerChara.as", "ThrowItem.as", "FadeIn.as", "Cow.as", "MTrandom.as", "MapIcon.as", "RePlay.as",
           "CharaData.as", "CharaDatas.as", "FloorName.as", "DyingMessage.as", "GraveWindow.as", "MesDialog.as", "TwitterButton.as", "Effect.as",
-          "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as", "DeadEffect.as" };
+          "TitleScreen.as", "CodeWindow.as", "GiftLog.as", "PlayData.as", "DataClass.as", "PartyData.as", "CharaPlayData.as", "DeadEffect.as",
+          "MagicKompas.as", "BagGet.as" };
 
     // 一覧を当てた原作のファイル（ファイル名 → 行）。
     private static readonly Lazy<IReadOnlyDictionary<string, string[]>> Patched = new(() =>
@@ -1250,6 +1252,59 @@ public sealed class SourceFixTests
 
                   public function moveAction() : void
                   {
+                  }
+               }
+            }
+            """,
+        // ---- HUD へ飛ぶ効果（MagicKompas.as・BagGet.as の intent。plan 2026-12-05-server-release-wide-fixes §3.2） ----
+        // 効果は原作のクラス（当てた写しをそのまま生成する。img・effect_img は BitmapData の型なので、画面の絵は本物の画像で、描画は記録の口で見る）。
+        ["MagicKompas.as"] = string.Join("\n", Patched.Value["MagicKompas.as"]),
+        ["BagGet.as"] = string.Join("\n", Patched.Value["BagGet.as"]),
+        // 効果の親（PlayScreen）の代わり: 当てた宣言の行（:211。viewMouse・viewUi を含む）〜 :217（mouse_y・field_x・field_y）と、画面の絵（480×360）・
+        // 段・UI の画像（Main.imgs.interfaceimg）・PC の位置・quest_point と quest_lv（どれも 0）・questClass（cardCheck の回数を数える）。
+        ["FlyParentProbe.as"] = $$"""
+            package
+            {
+               import flash.display.BitmapData;
+
+               public class FlyParentProbe
+               {
+                  public var img:BitmapData;
+                  public var Main:*;
+                  public var myPC:*;
+                  public var quest_point:Array;
+                  public var quest_lv:Array;
+                  public var questClass:*;
+                  public var cards:int = 0;
+            {{Lines("PlayScreen.as", 211, 217)}}
+
+                  public function FlyParentProbe(param1:int, param2:int, param3:int, param4:int, param5:int)
+                  {
+                     var i:int = 0;
+                     this.Main = new Object();
+                     this.Main.view_level = param1;
+                     this.Main.imgs = new Object();
+                     this.Main.imgs.interfaceimg = new BitmapData(600,300,true,0);
+                     this.img = new BitmapData(480,360,false,0);
+                     this.field_x = param2;
+                     this.field_y = param3;
+                     this.myPC = new Object();
+                     this.myPC.xx = param4;
+                     this.myPC.yy = param5;
+                     this.quest_point = [];
+                     this.quest_lv = [];
+                     while(i < 40)
+                     {
+                        this.quest_point.push(0);
+                        this.quest_lv.push(0);
+                        i++;
+                     }
+                     this.questClass = this;
+                  }
+
+                  public function cardCheck() : void
+                  {
+                     this.cards++;
                   }
                }
             }
@@ -2776,6 +2831,127 @@ public sealed class SourceFixTests
             Assert.Equal([.. cover, .. dark0[..7], .. world, .. dark0[7..14], .. screen, .. dark0[14..], .. world], dark);
             Assert.Equal([.. cover, .. ok0[..7], .. world, .. screen, .. ok0[7..14], .. world, .. ok0[14..21], .. screen, .. ok0[21..], .. world], ok);
         }
+    }
+
+    // ---- HUD へ飛ぶ効果（intent MagicKompas.as・BagGet.as の :13-14・:36 と PlayScreen.as:211 の viewUi。plan 2026-12-05-server-release-wide-fixes §3.2） ----
+    // 期待値は Host の式（ViewRange.DisplayTopLeft・VisibleSize。表示と同じ式であることの確かめ）と、手で計算した値。
+
+    // 広い表示でマップの位置 (mapX, mapY) が出ている所の UI の座標: (マップの位置 − 表示の左上) × 480 ÷ 見える幅（高さは 360 ÷ 見える高さ。
+    // C# の整数の割り算で 0 方向へ切り捨てる）。段 0 では マップの位置 − カメラ。
+    private static (int X, int Y) UiPosition(int mapX, int mapY, int fieldX, int fieldY, int level)
+    {
+        var (width, height) = ViewRange.VisibleSize(level);
+        var (left, top) = ViewRange.DisplayTopLeft(fieldX, fieldY, level);
+        return ((mapX - left) * 480 / width, (mapY - top) * 360 / height);
+    }
+
+    [Fact]
+    public void viewUiはHostの表示の位置をUIの座標へ戻しviewMouseの逆になる()
+    {
+        // 段 0 は q、ほかは int((q + f − 表示の左上) × den ÷ num)（q は field からの相対）。カメラは viewMouse のテストと同じ（マップの端を含む）。
+        var cameras = new[] { (0, 0), (1, 1), (100, 100), (240, 120), (500, 700), (815, 935), (816, 936), (0, 936), (816, 0) };
+        Assert.Equal((220, 165), UiPosition(600, 650, 400, 500, 3));
+        Assert.Equal((407, 312), UiPosition(1150, 1200, 816, 936, 3));
+        foreach (int level in new[] { 0, 1, 2, 3 })
+        {
+            var probe = New("ViewMouseProbe", level);
+            var (width, _) = ViewRange.VisibleSize(level);
+            foreach (var (fx, fy) in cameras)
+            {
+                foreach (int q in new[] { -50, -3, -1, 0, 1, 2, 7, 239, 240, 359, 360, 479, 480, 600 })
+                {
+                    var ui = UiPosition(q + fx, q + fy, fx, fy, level);
+                    Assert.Equal((double)ui.X, AsOps.Call(probe, "viewUi", q, fx, 240));
+                    Assert.Equal((double)ui.Y, AsOps.Call(probe, "viewUi", q, fy, 180));
+                }
+                // 逆: ロジックの画面の中（q が 0〜479・0〜359）の位置を UI の座標へ戻し、その下のマップの位置（viewMouse。Host の FieldMouse）を
+                // 読むと q か、その手前の r（= 見える幅 ÷ 480）未満の所。
+                foreach (int q in new[] { 0, 1, 2, 7, 239, 240, 359 })
+                {
+                    var back = ViewRange.FieldMouse((int)(double)AsOps.Call(probe, "viewUi", q, fx, 240)!,
+                        (int)(double)AsOps.Call(probe, "viewUi", q, fy, 180)!, fx, fy, level);
+                    Assert.InRange((q - back.X) * 480, 0, width - 1);
+                    Assert.InRange((q - back.Y) * 480, 0, width - 1);
+                }
+            }
+        }
+    }
+
+    // 画面の絵への描画の記録（効果の img は BitmapData の型なので ImgSpy を使えない）: fillRect は矩形と色、copyPixels は元の矩形と置き場所。
+    private sealed class DrawLog : IFlashDrawRecorder
+    {
+        public List<(BitmapData Target, string Call)> Calls { get; } = new();
+
+        public void CopyPixels(BitmapData target, BitmapData source, PixelRegion sourceRect, int destX, int destY, BitmapData? alpha, int alphaX, int alphaY,
+            bool mergeAlpha) =>
+            Calls.Add((target, $"copy {sourceRect.XMin},{sourceRect.YMin},{sourceRect.XMax - sourceRect.XMin},{sourceRect.YMax - sourceRect.YMin} → {destX},{destY}"));
+
+        public void FillRect(BitmapData target, PixelRegion rect, uint color) =>
+            Calls.Add((target, $"fill {rect.XMin},{rect.YMin},{rect.XMax},{rect.YMax} {color:X6}"));
+    }
+
+    private static string FlyMark(int layer, int level) => $"fill 0,0,0,0 {0xF90000 + layer * 16 + level:X6}";
+
+    // 段 level・カメラ・PC の位置で効果（ItemName.as:613・:623 と同じく親と PC を渡す）を作り、moveAction を frames 回まわす。始点（構築の後の
+    // x・y）と、回ごとの戻りと画面の絵への描画の列を返す。
+    private static ((object? X, object? Y) Start, List<(object? Alive, string[] Drawn)> Frames) Fly(string effect, int level, (int X, int Y) camera,
+        (int X, int Y) pc, int frames)
+    {
+        var log = new DrawLog();
+        var environment = new FlashEnvironment { DrawRecorder = log };
+        object Construct(string name, params object?[] arguments) =>
+            AsOps.Construct(AsClass.Of(Compiled.Value.GetType("As3Transpiler.Generated." + name, throwOnError: true)!), environment, arguments)!;
+        var parent = Construct("FlyParentProbe", level, camera.X, camera.Y, pc.X, pc.Y);
+        var fly = Construct(effect, parent, AsOps.Get(parent, "myPC"));
+        var image = AsOps.Get(parent, "img");
+        var start = Pair(fly, "x", "y");
+        var result = new List<(object?, string[])>();
+        for (int i = 0; i < frames; i++)
+        {
+            log.Calls.Clear();
+            var alive = AsOps.Call(fly, "moveAction");
+            result.Add((alive, log.Calls.Where(call => ReferenceEquals(call.Target, image)).Select(call => call.Call).ToArray()));
+        }
+        return (start, result);
+    }
+
+    [Theory]
+    [InlineData("MagicKompas", "copy 448,138,22,22 → 228,131")]
+    [InlineData("BagGet", "copy 512,256,32,32 → 227,171")]
+    public void HUDへ飛ぶ効果は段0では原作の始点から飛び描画は原作の文だけ(string effect, string first)
+    {
+        // 始点は PC の位置 (600, 650) − カメラ (400, 500) = (200, 150)（:13-14）。1 回目は 1/8 だけ行き先（MagicKompas (426, 3)・BagGet (420, 320)）へ
+        // 寄せ（x は twips へ 0 の方へ切る）、xx・yy（int）へ写す: MagicKompas は 200 + 28.25・150 − 18.375 → (228, 131)、BagGet は 200 + 27.5・
+        // 150 + 21.25 → (227, 171)。
+        var (start, frames) = Fly(effect, 0, (400, 500), (600, 650), 1);
+        Assert.Equal((200d, 150d), start);
+        Assert.Equal(true, frames[0].Alive);
+        Assert.Equal(new[] { first }, frames[0].Drawn);
+    }
+
+    [Theory]
+    [InlineData("MagicKompas")]
+    [InlineData("BagGet")]
+    public void HUDへ飛ぶ効果は段1と3でPCの表示の位置から画面の層で飛ぶ(string effect)
+    {
+        // 始点は広い表示で PC が出ている所の UI の座標（Host の式）。飛び方（行き先・置き場所・戻り・終わりの回）は、同じ始点から飛ぶ段 0 と同じで、
+        // 描画の前に画面の印・後に世界の印を置く。MagicKompas は 41 回目（count が 0 未満）で quest_point[20] を奇数にして偽を返す（BagGet は
+        // quest_lv[14] が 0 のまま真）。カメラは中央・マップの右下の端（段 3 で表示の左上が止まる）・左上の端。
+        foreach (int level in new[] { 1, 3 })
+            foreach (var (camera, pc) in new[] { ((400, 500), (600, 650)), ((816, 936), (1150, 1200)), ((0, 0), (100, 80)) })
+            {
+                var ui = UiPosition(pc.Item1, pc.Item2, camera.Item1, camera.Item2, level);
+                var (start, frames) = Fly(effect, level, camera, pc, 42);
+                Assert.Equal(((double)ui.X, (double)ui.Y), start);
+                var (_, plain) = Fly(effect, 0, (0, 0), ui, 42);
+                Assert.Equal(plain.Select(frame => frame.Alive), frames.Select(frame => frame.Alive));
+                Assert.Equal(plain.Select(frame => frame.Drawn.Prepend(FlyMark(1, level)).Append(FlyMark(0, level)).ToArray()),
+                    frames.Select(frame => frame.Drawn));
+            }
+        Assert.Equal((210, 157), UiPosition(600, 650, 400, 500, 1));
+        Assert.Equal((50, 40), UiPosition(100, 80, 0, 0, 3));
+        var (_, ends) = Fly(effect, 3, (400, 500), (600, 650), 42);
+        Assert.Equal(effect == "MagicKompas" ? 40 : 42, ends.TakeWhile(frame => Equals(frame.Alive, true)).Count());
     }
 
     // slotOverCheck を呼び、当たった枠の slot_no（無ければ null）を返す。呼ぶ前の mouse_x・mouse_y が終わりに戻っていることも見る。
