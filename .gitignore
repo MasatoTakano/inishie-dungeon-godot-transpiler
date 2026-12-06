@@ -21,8 +21,9 @@ bgm/
 # 作業の worktree
 .worktrees/
 
-# 作業ルール（手元だけに置く。個人の環境のパスを含む）
+# 作業ルールと、計画・設計の文書（手元だけに置く。個人の環境のパスを含む）
 /AGENTS.md
+/docs/superpowers/
 
 # 配布の zip の出力（tools/As3Transpiler/release.py）
 /release/

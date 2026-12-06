@@ -252,7 +252,6 @@ del inishie.swf
 |---|---|
 | `tools/As3Transpiler/` | 生成器・Runtime・Host（純粋な .NET）・GodotHost（Godot）・抽出ツール・配布 zip の作成ツール・Probe・テスト。構成とコマンドは [`tools/As3Transpiler/README.md`](tools/As3Transpiler/README.md) |
 | `data/` | ゲームのデータ（`inishie*.xml` の 19 個。「[素材の扱い](#素材の扱い)」） |
-| `docs/superpowers/` | 計画・設計の文書。状態の一覧は [`docs/superpowers/DOCUMENT_STATUS.md`](docs/superpowers/DOCUMENT_STATUS.md) |
 | `docs/coverage/` | 生成の進捗表 [`docs/coverage/As3Transpiler.md`](docs/coverage/As3Transpiler.md) |
 | `run.cmd`・`run-movie.cmd` | 開発版の起動用バッチ（「[開発版の動作確認](#開発版の動作確認)」） |
 | `LICENSE` | このリポジトリのライセンス（「[ライセンス](#ライセンス)」） |
