@@ -91,13 +91,38 @@ public sealed class HostDrivingTests
 
     private static readonly TimelineSymbol TwoSymbol = new(300, [Array.Empty<TimelineTag>(), Array.Empty<TimelineTag>()]);
 
+    // 通信の口（Arrived に入れた応答を、次の TakeArrived で返す）。
+    private sealed class Net : IHostNet
+    {
+        public readonly List<FlashNetRequest> Sent = new();
+        public readonly List<FlashNetResponse> Arrived = new();
+        public int Takes;
+
+        public int Send(FlashNetRequest request)
+        {
+            Sent.Add(request);
+            return Sent.Count;
+        }
+
+        public void Cancel(int id) => throw new InvalidOperationException("このテストは Cancel しない。");
+
+        public IReadOnlyList<FlashNetResponse> TakeArrived()
+        {
+            Takes++;
+            var taken = Arrived.ToArray();
+            Arrived.Clear();
+            return taken;
+        }
+    }
+
     private static (FlashHost Host, Doc Doc) Start(Action<Doc>? setup = null, Dictionary<string, string>? files = null, bool keepRecords = false,
-        TimelineSymbol? main = null)
+        TimelineSymbol? main = null, IHostNet? net = null)
     {
         var host = new FlashHost(new FlashHostOptions
         {
             Assets = new Assets(new() { ["Doc"] = main ?? MainLike, ["Door"] = DoorSymbol }),
             Data = new Data(files ?? new()),
+            Net = net,
             Save = new MemorySave(),
             KeepRecords = keepRecords,
         });
@@ -153,6 +178,37 @@ public sealed class HostDrivingTests
         doc.Log.Clear();
         host.RunFrame([new KeyInput(true, 13)]);
         Assert.Equal(new[] { "key", "complete <a/>", "enterFrame(フレーム 2)", "frame2 getTimer=66" }, doc.Log);
+    }
+
+    // 通信の口（plan「オンラインサーバ Phase 0」§1.2）: 着いた応答は Idle の段で、入力の後・データの口の完了の前に Runtime へ渡す。
+    [Fact]
+    public void 通信の口の着いた応答はIdleの段で入力の後とデータの口の完了の前に配る()
+    {
+        var net = new Net();
+        var (host, doc) = Start(files: new() { ["data\\a.xml"] = "<a/>" }, net: net);
+        Assert.Same(net, host.Environment.Net);
+        AsFunction Logging(Func<string> line) => new((_, _) => { doc.Log.Add(line()); return AsUndefined.Value; });
+        doc.OnFrame1 = d =>
+        {
+            var environment = d.__as3_environment;
+            d.stage!.addEventListener(KeyboardEvent.KEY_DOWN, Logging(() => "key"));
+            var data = new URLLoader(environment);
+            data.addEventListener(Event.COMPLETE, Logging(() => $"data complete {data.data}"));
+            data.load(new URLRequest("data\\a.xml"));
+            var post = new URLLoader(environment);
+            post.addEventListener(Event.OPEN, Logging(() => "net open"));
+            post.addEventListener(Event.COMPLETE, Logging(() => $"net complete {post.data}"));
+            var fields = new URLVariables();
+            AsOps.Set(fields, "mode", "first");
+            post.load(new URLRequest("http://127.0.0.1:8080/inishie.cgi") { data = fields, method = URLRequestMethod.POST });
+        };
+        host.RunFrame();
+        Assert.Equal("mode=first", System.Text.Encoding.UTF8.GetString(Assert.Single(net.Sent).Body));
+        doc.Log.Clear();
+        net.Arrived.Add(new FlashNetResponse(1, 200, "mode=first&error="u8.ToArray()));
+        host.RunFrame([new KeyInput(true, 13)]);
+        Assert.Equal(new[] { "key", "net open", "net complete mode=first&error=", "data complete <a/>", "frame2 getTimer=66" }, doc.Log);
+        Assert.Equal(2, net.Takes);   // フレームごとに 1 回
     }
 
     // ---- ENTER_FRAME の配送（avm2.rs:379-455・event_dispatcher.rs:28-50・events.rs:501-513）
