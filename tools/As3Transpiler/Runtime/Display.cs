@@ -433,7 +433,7 @@ public static class DisplayComposition
     private const double QuarterTurnEpsilon = 1.0 / (1L << 40);
 
     [As3PartialStub("stage.quality が low でない合成")]
-    [As3PartialStub("z を書いた表示物・曲線のある図形")]
+    [As3PartialStub("z を書いた表示物・拡大が 1 でない曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
     [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
@@ -444,7 +444,7 @@ public static class DisplayComposition
     // 合成の画素と、描かなかった TextField の文字の一覧（ホストが上に描く。描く順は一覧の順）と、描いた Bitmap の画像の一覧。replacements の
     // BitmapData は、格納値の代わりにその列（同じ寸法・行優先）で描く（BitmapData は変えない。Host の補間の中間の絵: 設計 §4.4）。
     [As3PartialStub("stage.quality が low でない合成")]
-    [As3PartialStub("z を書いた表示物・曲線のある図形")]
+    [As3PartialStub("z を書いた表示物・拡大が 1 でない曲線のある図形")]
     [As3PartialStub("文字（ホストが上に描く）に重なる後の描画・平行移動でない行列の文字・border・タイムラインの TextField の background")]
     [As3PartialStub("フォーカスのあるタイムラインの TextField の範囲の選択")]
     [As3PartialStub("枠の幅に収まらない AS3 の TextField の文字（横のスクロール）")]
@@ -652,24 +652,42 @@ public static class DisplayComposition
 
     // タイムラインの図形（render/src/shape_utils.rs: 辺を左右両方の塗りへ足し〔:509-522〕、塗りの番号の順に描き〔:537-560〕、DefineShape 4 の
     // 印が無ければ even-odd〔:420-423〕）。画素の中心を top-left の規則（左・上を含み右・下を含まない）で塗る。色は透過として乗算する。
-    // 曲線は、Ruffle の分割（lyon の許容誤差）を写していないので部分の印（原作の曲線はエラーの枠〔フレーム 4〕だけ）。
+    // 曲線（2 次ベジェ。原作はエラーの枠〔フレーム 4〕だけ）は、Ruffle が図形の中の px（twips ÷ 20 を f32 へ）のまま lyon へ渡し
+    // （render/src/tessellator.rs:385-411）、lyon の塗りが折れ線に分けて三角形にする（FlattenQuadratic）。行列は分けた後の頂点へ掛かるので、
+    // 分けた中の点を直線の辺として同じ塗りへ渡す（両端は直線と同じ twips の値）。分けた頂点は、つながらない辺の水平 0.05 px（許容誤差の半分）以内に
+    // あると lyon がその辺を頂点へ寄せる（lyon_tessellation 1.0.15 fill.rs:771・:1075・:1319）が、写していない（原作の枠は外と内が 4 px 離れる）。
+    // 許容誤差は 0.1 ÷ 拡大（tessellator.rs:168）で、拡大は表示の行列から求め（core/src/display_object/graphic.rs:261-268）、前に分けた拡大との比が
+    // 0.5〜2 なら前の物を使い回す（core/src/tessellation_cache.rs:39-63）。1 でない拡大は履歴で変わるので部分の印。
     private static void RenderShape(Canvas canvas, TimelineShapeCharacter shape, RenderMatrix matrix)
     {
         if (shape.Records.Any(record => record.Kind == TimelineShapeRecordKind.Curve))
-            throw new AsNotImplementedException($"曲線のある図形の合成（DefineShape {shape.Id}）");
+        {
+            float scaleX = MathF.Abs(matrix.A + matrix.C), scaleY = MathF.Abs(matrix.B + matrix.D);
+            if (MathF.Sqrt((scaleX * scaleX + scaleY * scaleY) / 2f) != 1f)
+                throw new AsNotImplementedException($"拡大が 1 でない曲線のある図形の合成（DefineShape {shape.Id}）");
+        }
         var edges = new List<(double X0, double Y0, double X1, double Y1)>[shape.FillColors.Count + 1];
         double a = matrix.A, b = matrix.B, c = matrix.C, d = matrix.D;
-        (double X, double Y) Map(int x, int y) => ((a * x + c * y + matrix.Tx) / 20, (b * x + d * y + matrix.Ty) / 20);
-        int fill0 = 0, fill1 = 0;
-        var at = Map(0, 0);
+        (double X, double Y) Map(double x, double y) => ((a * x + c * y + matrix.Tx) / 20, (b * x + d * y + matrix.Ty) / 20);
+        static float Pixels(int twips) => (float)(twips / 20.0);
+        int fill0 = 0, fill1 = 0, fromX = 0, fromY = 0;
         foreach (var record in shape.Records)
         {
-            var next = Map(record.X, record.Y);
             if (record.Kind == TimelineShapeRecordKind.Move) (fill0, fill1) = (record.Fill0, record.Fill1);
             else
+            {
+                var points = new List<(double X, double Y)> { Map(fromX, fromY) };
+                if (record.Kind == TimelineShapeRecordKind.Curve)
+                    foreach (var (x, y) in FlattenQuadratic(Pixels(fromX), Pixels(fromY), Pixels(record.ControlX), Pixels(record.ControlY), Pixels(record.X),
+                                 Pixels(record.Y), FillTolerance))
+                        points.Add(Map(x * 20.0, y * 20.0));
+                points.Add(Map(record.X, record.Y));
                 foreach (int style in new[] { fill1, fill0 })
-                    if (style > 0) (edges[style] ??= new()).Add((at.X, at.Y, next.X, next.Y));
-            at = next;
+                    if (style > 0)
+                        for (int i = 0; i + 1 < points.Count; i++)
+                            (edges[style] ??= new()).Add((points[i].X, points[i].Y, points[i + 1].X, points[i + 1].Y));
+            }
+            (fromX, fromY) = (record.X, record.Y);
         }
         for (int style = 1; style < edges.Length; style++)
         {
@@ -694,6 +712,56 @@ public static class DisplayComposition
             }
         }
     }
+
+    // 塗りの曲線を分ける許容誤差（px）: lyon_tessellation 1.0.15 lib.rs:477 FillOptions::DEFAULT_TOLERANCE ÷ 拡大 1（tessellator.rs:168）。
+    private const float FillTolerance = 0.1f;
+
+    // 2 次ベジェを折れ線に分けた中の点（図形の中の px・f32。両端は含めない。from から to の順）。lyon_geom 1.0.6 quadratic_bezier.rs の
+    // for_each_flattened_with_t（:357-382）と FlatteningParameters（:885-949: 曲線を放物線 y = x² へ写し、区間の数 count と i 番目の媒介変数を
+    // 決める）・sample（:35-41）を、f32 のまま同じ演算の順で写す。区間は count 本（中の点は count − 1。count が 0 なら 1 本の線）。
+    // lyon_tessellation 1.0.15 event_queue.rs:764-786 は、曲線を下向き（fill.rs:2122-2124 is_after: y の大きい方、同じなら x の大きい方が後）に
+    // そろえてから分ける（同じ曲線を逆向きに持つ塗りでも同じ点になる）。
+    public static (float X, float Y)[] FlattenQuadratic(float fromX, float fromY, float ctrlX, float ctrlY, float toX, float toY, float tolerance)
+    {
+        bool swapped = fromY > toY || fromY == toY && fromX > toX;
+        if (swapped) (fromX, fromY, toX, toY) = (toX, toY, fromX, fromY);
+        // is_linear（:271-282・line.rs:608-612）: 両端が同じか、制御点から両端を結ぶ直線までの距離の 2 乗が 許容誤差² × 4 以下なら 1 本の線。
+        if (fromX == toX && fromY == toY) return [];
+        float chordX = toX - fromX, chordY = toY - fromY;
+        float offset = chordX * (ctrlY - fromY) - chordY * (ctrlX - fromX);
+        if (offset * offset / (chordX * chordX + chordY * chordY) <= tolerance * tolerance * 4f) return [];
+        float ddx = 2f * ctrlX - fromX - toX, ddy = 2f * ctrlY - fromY - toY;
+        float cross = chordX * ddy - chordY * ddx;
+        float invCross = 1f / cross;
+        float parabolaFrom = ((ctrlX - fromX) * ddx + (ctrlY - fromY) * ddy) * invCross;
+        float parabolaTo = ((toX - ctrlX) * ddx + (toY - ctrlY) * ddy) * invCross;
+        float scale = MathF.Abs(cross) / (MathF.Sqrt(ddx * ddx + ddy * ddy) * MathF.Abs(parabolaTo - parabolaFrom));
+        float integralFrom = ParabolaIntegral(parabolaFrom), integralTo = ParabolaIntegral(parabolaTo), integralDiff = integralTo - integralFrom;
+        float inverseFrom = ParabolaInverseIntegral(integralFrom);
+        float divInverseDiff = 1f / (ParabolaInverseIntegral(integralTo) - inverseFrom);
+        // 非有限（直線・点）は 0。
+        float count = MathF.Ceiling(0.5f * MathF.Abs(integralDiff) * MathF.Sqrt(scale / tolerance));
+        if (!float.IsFinite(count)) count = 0;
+        float step = integralDiff / count;
+        var points = new (float X, float Y)[Math.Max((int)count - 1, 0)];
+        for (int i = 1; i <= points.Length; i++)
+        {
+            float t = (ParabolaInverseIntegral(integralFrom + step * i) - inverseFrom) * divInverseDiff;
+            float t2 = t * t, oneT = 1f - t, oneT2 = oneT * oneT;
+            points[i - 1] = (fromX * oneT2 + ctrlX * 2f * oneT * t + toX * t2, fromY * oneT2 + ctrlY * 2f * oneT * t + toY * t2);
+        }
+        if (swapped) Array.Reverse(points);
+        return points;
+    }
+
+    // quadratic_bezier.rs:952-956 approx_parabola_integral（∫(1 + 4x²)^-0.25 dx の近似）と :959-963 approx_parabola_inv_integral（その逆）。
+    // d.powi(4)（d = 0.67）は、Rust が精度を決めていない（f32::powi の文書「Unspecified precision」。乗算の順 (d·d)·(d·d) の 0x1.9cb1eap-3 と、
+    // 正しく丸めた 0x1.9cb1ecp-3 が 1 ulp 違う）ので、正しく丸めた値にする（Host の決めた値。原作の枠の曲線は、どちらでも区間の数と画素が同じ）。
+    private const float ParabolaD = 0.67f, ParabolaD4 = (float)((double)ParabolaD * ParabolaD * ParabolaD * ParabolaD), ParabolaB = 0.39f;
+
+    private static float ParabolaIntegral(float x) => x / (1f - ParabolaD + MathF.Sqrt(MathF.Sqrt(ParabolaD4 + 0.25f * x * x)));
+
+    private static float ParabolaInverseIntegral(float x) => x * (1f - ParabolaB + MathF.Sqrt(ParabolaB * ParabolaB + 0.25f * x * x));
 
     // TextField の文字は描かず、文字の一覧へ入れる（ホストが上に描く。設計 §4.4）。border は原作が書かない（false だけ書く）ので部分の印。
     private static void RenderText(Canvas canvas, TextField field, RenderMatrix matrix)
