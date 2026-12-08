@@ -30,6 +30,7 @@
 | `Probe/` | 共通検証ホスト（原作3クラス Effect・CloseButton・WindowBase の生成物の意味の回帰。純粋 .NET） |
 | `GodotHost/` | 全ファイルの生成物の `Main` を Godot 4.7.2 .NET で動かすホスト（「GodotHost（Godot）」） |
 | `Extract/` | 抽出の道具（`As3Transpiler.Extract.csproj`。出力の exe は `extract`。純粋 .NET で、Runtime・Host に依らず反射を使わない）: `inishie.swf` から画像・SE を、OST.zip から BGM を取り出す。SWF の読込みは `Swf.cs`、PNG の書き出しは `PngWriter.cs`（「抽出の道具」） |
+| `Retry/` | やり直しの道具（`As3Transpiler.Retry.csproj`。出力の exe は `retry`。純粋 .NET で、Runtime・Host に依らず反射を使わない）: 保存を、最新の死亡の階に入った時点へ戻す。本体は `Rewinder.cs`（「やり直しの道具」） |
 | `release.py`・`release_licenses.gd`・`release-README.txt` | 配布の zip を作る道具（「配布の zip」）・Godot のライセンスの表記を書くスクリプト・利用者向けの `README.txt` の原本 |
 | `tests/` | xUnit（`As3Transpiler.Tests.csproj`）と Python のテスト（`test_diagnose.py`・`test_regenerate.py`・`test_source_fixes.py`・`test_release.py`）。`tests/diagnose/` は `diagnose.py` の小コーパスと期待ファイル |
 
@@ -152,6 +153,14 @@ dotnet run --project tools/As3Transpiler/Extract -- --root <基準の場所> [--
 ```
 
 基準の場所（既定は exe のフォルダ）の `inishie.swf` から画像（`assets/images/<文字の ID>_<クラス名>.png`。非乗算の PNG で、`FileAssets` が格納値へ戻す）と SE（`assets/sounds/Snd<N>.wav|.mp3`）を、`Inishie-Dungeon OST.zip` があれば BGM（ルートの `audiostock_*.mp3` の 31 曲。個数と名前の指紋で確かめ、名前の一覧は持たない）を `bgm/` へ取り出す（plan「配布物」 §1.2）。SWF の SHA256 が開発に使った物と違う・扱わない形・zip の名前が揃わない・zip を読めないときは、何も書かずに終了 1（引数の誤りは 2）。入力を全部確かめてから `assets/images/`・`assets/sounds/` の中を消して書く。`--no-wait` が無ければ終わりに Enter を待つ。配布物の `extract.exe`（Windows）・`extract`（Linux・macOS）は `dotnet publish tools/As3Transpiler/Extract -c Release -r <win-x64|linux-x64|osx-arm64> --self-contained -p:PublishSingleFile=true -p:PublishTrimmed=true -o <出力>`（約 12 MB。plan「Linux・macOS 対応」 §1.4）。`osx-arm64` の物には、.NET SDK 10 が Windows でも ad-hoc の署名（Mach-O の `LC_CODE_SIGNATURE`）を付ける（SDK 9 は macOS の上でだけ付けた）。Host（`Host/Run`）・GodotHost・テストは、基準の場所（開発ではリポジトリのルート）の `assets/`・`bgm/` を読む。
+
+### やり直しの道具（`Retry/`）
+
+```bat
+dotnet run --project tools/As3Transpiler/Retry -- --save-dir <保存の場所>
+```
+
+ゲームを閉じてから使う（動いているゲームは保存を覚えていて、次の flush で上書きする）。保存の場所の `_InishieCloneSaveData.json`（`mso`）と `_InishieReplayLog.json` を読み、`logs` の項目のうち、控え（`deadsave`。墓になる PC の死で、死亡の後の `chara`・`party`・`quest`・`item` を控えた物）の 4 欄が今の `mso` の 4 欄と全部同じ物を探す。無ければ何も書かない。あれば `mso` の `chara`・`party`・`quest` を項目の `floor`（その階に入った時点の写し）の値に、`item` を `floor.item` の後ろに今の倉庫の品（欄 4 が 2）を元の順で足した物に、`dropRandIndex` を 0 にし、一時のファイルを経て置き換える。ほかの欄と `_InishieReplayLog.json` は変えない。戻したログの番号と場所（`party` の欄 0・1）を 1 行で出す。戻すと 4 欄が変わるので、同じ死亡に 2 回目は無い。終了コードは、戻した 0、戻せない（やり直せる死亡が無い・ファイルが無い・形が違う）1、引数の誤り 2（plan「やり直しチケット」 §1.8）。
 
 ### 配布の zip（`release.py`）
 

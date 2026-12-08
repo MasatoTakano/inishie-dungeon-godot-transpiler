@@ -80,6 +80,17 @@ public sealed class ProjectLayoutTests
         Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.Extract.Extractor"));
     }
 
+    // やり直しの道具（plan 2026-12-06-retry-ticket §1.8）も Runtime・Host に依らない（段 2 で単体の exe にできる形）。
+    // 生成器のアセンブリは Retry の下を取り込まない（As3Transpiler.csproj の DefaultItemExcludes）。
+    [Fact]
+    public void やり直しの道具はほかのアセンブリに依らず生成器に入らない()
+    {
+        var retry = typeof(As3Transpiler.Retry.Rewinder).Assembly;
+        Assert.Equal("retry", retry.GetName().Name);
+        Assert.DoesNotContain(retry.GetReferencedAssemblies(), assembly => assembly.Name!.StartsWith("As3Transpiler", StringComparison.Ordinal));
+        Assert.Null(typeof(Translator).Assembly.GetType("As3Transpiler.Retry.Rewinder"));
+    }
+
     // Runtime は構成によらず最適化してビルドする（B20 plan Task 3）。Godot は Debug の構成の DLL を読み、最適化なしの Runtime は
     // 画素の合成と動的な解決が約 10 倍遅く、30Hz の予算（33 ms）を超える。
     [Fact]

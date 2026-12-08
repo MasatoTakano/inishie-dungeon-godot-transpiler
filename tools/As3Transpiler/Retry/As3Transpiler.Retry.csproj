@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- やり直しの道具（plan 2026-12-06-retry-ticket §1.8）。ゲームを閉じた後に、保存を最新の死亡の階に入った時点へ戻す。
+       Runtime・Host に依らない。段 2 で切り詰めた単一の exe にできるように、反射を使わない。 -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net11.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>As3Transpiler.Retry</RootNamespace>
+    <AssemblyName>retry</AssemblyName>
+  </PropertyGroup>
+</Project>
