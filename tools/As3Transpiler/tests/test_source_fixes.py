@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと88件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと89件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -227,7 +227,7 @@ class SourceFixTests(unittest.TestCase):
                           ("MapIcon.as", 220, 220),
                           ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
                           ("AccessClass.as", 1009, 1009),
-                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071),
+                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071), ("AccessClass.as", 1067, 1067),
                           ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344),
                           ("TitleScreen.as", 2740, 2740),
                           ("AccessClass.as", 1706, 1706), ("AccessClass.as", 1158, 1164), ("AccessClass.as", 1168, 1168),

@@ -528,6 +528,14 @@ intent AccessClass.as:1071
 - else if(inmode == "graveload")
 + else if(inmode == "graveload" || inmode == "graveload2")
 
+# やり直しの控えの意図差分（plan docs/superpowers/plans/2026-12-06-retry-ticket.md の T4・§1.3・§1.8。段 1 の Task 1）。やり直し（死んだ階に
+# 入った時点へ戻す）を、死亡の後にほかの保存が入っていないときだけ行えるよう、墓になる PC の死の後の保存の 4 欄を、その死亡のログの項目に控える。
+# replaySO・replayNo・replayArea は :393 の意図差分が同じ関数に宣言する変数（墓の文の :1000 と同じ形）。
+intent AccessClass.as:1067
+根拠: ユーザーの決定（plan 2026-12-06-retry-ticket の T4・§1.3・§1.8）: milkyway の flush の前に、墓になる PC の死（:1011 と同じ gameover で不死の階でない。番号を取り〔replayNo〕、練習・チャレンジの AREA 998・999 でない）なら、そのときの mso.data の chara・party・quest・item を新しい Object に写して項目の deadsave に置き、InishieReplayLog を flush する（行の数は変えない）
+- this.main.mso.flush();
++ if(this.loader.data.gameover && !undeadFloor && replayNo != "" && replayArea != 998 && replayArea != 999) { var replayDead:Object = new Object(); replayDead.chara = this.main.mso.data.chara; replayDead.party = this.main.mso.data.party; replayDead.quest = this.main.mso.data.quest; replayDead.item = this.main.mso.data.item; replaySO.data.logs[replayNo].deadsave = replayDead; replaySO.flush(); } this.main.mso.flush();
+
 # Twitter のボタンを出さない意図差分（plan docs/superpowers/plans/2026-12-05-no-twitter.md の T1・T2・§1.2。Task 1）。ボタンは、ログの文と
 # Main.url + "?log=" + 番号の投稿の画面をブラウザで開く（TwitterButton.as:109-125）。番号はこの版の疑似サーバが手元で振った物で、開いた先に
 # 当たるログは無い。ボタンを描くのも押下を受けるのも moveAction の中だけ（TwitterButton.as:34-90）なので、回す文を呼び手の 2 か所で外す

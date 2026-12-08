@@ -34,7 +34,8 @@ namespace As3Transpiler.Tests;
 // コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）と、練習とチャレンジの
 // ログ（AccessClass.as:393・:449。同 plan §1.2。要求ごとの mso・応答・InishieReplayLog と、loadlog の応答を置き場の原作の PlayData の読み方で
 // 読んだ値）と、街のログ（AccessClass.as:779・:1089・:1182・:1440 と PlayScreen.as:8・:616・:677・:704。同 plan §1.3。ザイーガの品の列と
-// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）をここで確かめる。
+// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）と、やり直しの控え（AccessClass.as:1067。
+// plan 2026-12-06-retry-ticket §1.8。墓になる PC の死の後の mso の 4 欄と、ログの項目の deadsave）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -4148,6 +4149,34 @@ public sealed class SourceFixTests
         Assert.Equal(("0,0,8,9,555,0000054321<>cID0,,0", "0,0,8,9<>cID0,,0", "deadsave"),
             (AsOps.Get(data, "party"), ReplayResponse(setup, "partyData"), ReplayResponse(setup, "mode")));
         Assert.Equal(index + 5, AsOps.ToNumber(AsOps.Get(data, "dropRandIndex")));
+    }
+
+    // ---- やり直しの控え（intent AccessClass.as:1067。plan 2026-12-06-retry-ticket §1.3・§1.8） ----
+
+    private static readonly string[] DeadSaveNames = { "chara", "party", "quest", "item" };
+
+    [Fact]
+    public void milkywayは墓になるPCの死で死亡の後の保存の4欄をログの項目のdeadsaveに控える()
+    {
+        // 控えは、墓になる PC の死（gameover 1 で不死の階でない）の後の mso の chara・party・quest・item を写した新しい Object で、flush する。
+        var setup = Replay();
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        var data = Path3(setup.Probe, "main", "mso", "data");
+        // 仲間（cID1）の死（gameover 0）: 項目は置くが、控えは無い。
+        MilkyWay(setup, "cID1", 0d, "L1", 1500d);
+        Assert.Equal(AsUndefined.Value, Path3(ReplayLog(setup), "logs", "1", "deadsave"));
+        // 不死の階（6,26: AccessClass.as:964）での PC（cID0）の死: 墓にならないので、控えは無い。
+        MilkyWay(setup, "cID0", 1d, "L2", 1600d, party: "6,26,8,9");
+        Assert.Equal(AsUndefined.Value, Path3(ReplayLog(setup), "logs", "2", "deadsave"));
+        // 墓になる PC の死: 控えの 4 欄は、その要求の後の mso の 4 欄と同じ。
+        MilkyWay(setup, "cID0", 1d, "L3", 2000d);
+        var deadsave = Path3(ReplayLog(setup), "logs", "3", "deadsave");
+        Assert.NotEqual(AsUndefined.Value, deadsave);
+        Assert.NotSame(data, deadsave);
+        Assert.Equal(Fields(data, DeadSaveNames), Fields(deadsave, DeadSaveNames));
+        // 保存の中身（flush した物）にも控えがある。
+        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+        Assert.Equal(Fields(data, DeadSaveNames), Fields(Path3(stored, "logs", "3", "deadsave"), DeadSaveNames));
     }
 
     // ---- 小さい地図のユニークの品の色（intent MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4） ----
