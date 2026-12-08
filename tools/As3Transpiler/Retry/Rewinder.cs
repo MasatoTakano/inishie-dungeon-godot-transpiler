@@ -40,9 +40,9 @@ public static class Rewinder
             JsonNode save = JsonNode.Parse(File.ReadAllText(savePath))!;
             JsonNode data = Data(save);
             string[] now = Fields.Select(field => Text(data, field)).ToArray();
-            // 番号は足した順なので、合う項目の最後が最新。
+            // 合う項目は高々 1 つ（控えの chara では、死んだキャラの欄 11 がその項目の番号）。
             JsonNode? death = Member(Data(JsonNode.Parse(File.ReadAllText(logPath))!), "logs") is { } logs
-                ? Pairs(logs).LastOrDefault(log => Member(log![1]!, "deadsave") is { } dead && Fields.Select(field => Text(dead, field)).SequenceEqual(now))
+                ? Pairs(logs).FirstOrDefault(log => Member(log![1]!, "deadsave") is { } dead && Fields.Select(field => Text(dead, field)).SequenceEqual(now))
                 : null;
             if (death is null)
             {
