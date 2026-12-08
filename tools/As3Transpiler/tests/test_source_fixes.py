@@ -4,11 +4,11 @@
 - 解析の前の AS3 の写しへ当てること: 当てた行だけを変え、字下げと行末（CRLF・LF）と行の数を保つ。当てる文が無い（行が違う・行の外・
   ファイルが入力に無い）ときは入力の誤りで止め、何も書かない。
 - CLI（apply）: ファイルを渡すと、そのファイルの差分だけを当てる（regenerate.py と同じ）。
-- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 89 件の intent（BGM・初期化の後の
+- 原作の一覧（source-fixes.txt）が、原作の全ソース（ffdec_export/script/scripts）に当たり、15 か所の fix と 88 件の intent（BGM・初期化の後の
   quest・アカウントの疑似サーバの 3 件・マップの表示範囲の段の 2 件とマウスの切り替えの 15 件と層の印の 24 件〔ほかにマウスの切り替えの
   3 行へ印を足す〕と HUD へ飛ぶ効果の始点の 2 件とドラッグ中の品の絵の 3 件・うしの会話・ザイーガの品・リプレイのログの 8 件・小さい地図のユニークの品の色の 5 件・リプレイの段の字の 4 件・
   milkyway の種と時刻・墓の文の 2 件・Twitter のボタンの 2 件・タイトルを外す前のコードの窓の片付け・ひみつのコードと贈り物の 6 件・練習と
-  チャレンジの savelog の 1 件・街のログの 5 件・やり直しの控えの 1 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
+  チャレンジの savelog の 1 件・街のログの 5 件）を持つこと。当てた生成物の意味は xUnit の SourceFixTests が確かめる（ここでは当てた文の形だけ）。
 """
 
 import os
@@ -205,7 +205,7 @@ class SourceFixTests(unittest.TestCase):
             code, out = self.cli("apply", *arguments)
             self.assertEqual(2, code, out)
 
-    def test_原作の一覧は原作の全ソースに当たり15か所のfixと89件のintentを持つ(self):
+    def test_原作の一覧は原作の全ソースに当たり15か所のfixと88件のintentを持つ(self):
         fixes = source_fixes.load(FIXES)
         self.assertEqual(15, sum(f.kind == "fix" for f in fixes))
         self.assertEqual([("Sounds.as", 619, 624), ("AccessClass.as", 439, 439), ("AccessClass.as", 368, 368), ("AccessClass.as", 396, 397),
@@ -227,7 +227,7 @@ class SourceFixTests(unittest.TestCase):
                           ("MapIcon.as", 220, 220),
                           ("RePlay.as", 17, 17), ("RePlay.as", 68, 68), ("RePlay.as", 147, 147), ("RePlay.as", 240, 240),
                           ("AccessClass.as", 1009, 1009),
-                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071), ("AccessClass.as", 1067, 1067),
+                          ("AccessClass.as", 1000, 1000), ("AccessClass.as", 1071, 1071),
                           ("GraveWindow.as", 230, 230), ("MesDialog.as", 344, 344),
                           ("TitleScreen.as", 2740, 2740),
                           ("AccessClass.as", 1706, 1706), ("AccessClass.as", 1158, 1164), ("AccessClass.as", 1168, 1168),

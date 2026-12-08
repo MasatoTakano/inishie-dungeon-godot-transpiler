@@ -34,8 +34,8 @@ namespace As3Transpiler.Tests;
 // コードの窓と、窓の行の日時と残りの日数。時刻は時計の口で決める。正しいコードと品は置き場の原作の setCode から読む）と、練習とチャレンジの
 // ログ（AccessClass.as:393・:449。同 plan §1.2。要求ごとの mso・応答・InishieReplayLog と、loadlog の応答を置き場の原作の PlayData の読み方で
 // 読んだ値）と、街のログ（AccessClass.as:779・:1089・:1182・:1440 と PlayScreen.as:8・:616・:677・:704。同 plan §1.3。ザイーガの品の列と
-// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）と、やり直しの控え（AccessClass.as:1067。
-// plan 2026-12-06-retry-ticket §1.8。墓になる PC の死の後の mso の 4 欄と、ログの項目の deadsave）をここで確かめる。
+// loadlog・graveload の zitem、当てた PlayScreen.mapLoad が mapload を送らずに作り直すときの写しの中身）と、やり直しの写し（AccessClass.as:1440。
+// plan 2026-12-06-retry-ticket の T5・§1.2。迷宮の階の mapload の時点の mso の全部の欄と、InishieReplayLog の entrysave）をここで確かめる。
 // BGM の意図差分（Sounds.as）は SoundGenerationTests（当てた文の形は tests/test_source_fixes.py）。
 [Collection(FrontendCollection.Name)]
 public sealed class SourceFixTests
@@ -3524,21 +3524,22 @@ public sealed class SourceFixTests
         AsOps.ToString(charas).Split('/').Where(chara => chara != "").Select(chara => chara.Split(',').ElementAtOrDefault(11)).ToArray();
 
     [Fact]
-    public void replayが0のmaploadは応答の前に階の写しを書きflushしない()
+    public void replayが0のmaploadは応答の前に階の写しを書き迷宮の階のほかではflushしない()
     {
         // 写しは getSaveData の chara・party・quest・item と PC のキャラ（myPC.slotNo 番目）、応答の地図の欄（XMLList は文字列。無い欄は null）、
-        // 応答の後の map_name。応答は今のまま（mapdata は XMLList）。
+        // 応答の後の map_name。応答は今のまま（mapdata は XMLList）。迷宮の階（場所 1〜15）では、やり直しの写し entrysave と一緒に flush する
+        // （plan 2026-12-06-retry-ticket の T5・§1.2。やり直しの写しのテスト）。
         var setup = Replay();
-        MapLoad(setup, "1_2", 0d, DungeonXml);
-        Assert.Equal(DungeonFloor, Fields(AsOps.Get(ReplayLog(setup), "floor"), FloorNames));
-        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
-        Assert.Equal(new object?[] { "mapload" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes")));
-        Assert.Equal(("M2", "1,2,3,4,5,10"), (AsOps.ToString(ReplayResponse(setup, "mapdata")), ReplayResponse(setup, "emerge")));
-        // 街（0_0）は mapdata が無く、mapdata1〜3・soukomap。次の mapload は新しい写しに替える。
+        // 街（0_0）は mapdata が無く、mapdata1〜3・soukomap。
         MapLoad(setup, "0_0", 0d, "<data><mapdata1>T1</mapdata1><mapdata2>T2</mapdata2><mapdata3>T3</mapdata3><soukomap>S</soukomap><emerge></emerge></data>");
         Assert.Equal(new object?[] { null, "T1", "T2", "T3", "S", "", "0_0" },
             Fields(AsOps.Get(ReplayLog(setup), "floor"), new[] { "mapdata", "mapdata1", "mapdata2", "mapdata3", "soukomap", "emerge", "map_name" }));
         Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        // 次の mapload は新しい写しに替える。
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        Assert.Equal(DungeonFloor, Fields(AsOps.Get(ReplayLog(setup), "floor"), FloorNames));
+        Assert.Equal(new object?[] { "mapload", "mapload" }, GeneratorCorpus.Elements(Path3(setup.Probe, "main", "modes")));
+        Assert.Equal(("M2", "1,2,3,4,5,10"), (AsOps.ToString(ReplayResponse(setup, "mapdata")), ReplayResponse(setup, "emerge")));
     }
 
     private static object? ReplayResponse(ReplaySetup setup, string name) =>
@@ -4151,32 +4152,67 @@ public sealed class SourceFixTests
         Assert.Equal(index + 5, AsOps.ToNumber(AsOps.Get(data, "dropRandIndex")));
     }
 
-    // ---- やり直しの控え（intent AccessClass.as:1067。plan 2026-12-06-retry-ticket §1.3・§1.8） ----
+    // ---- やり直しの写し（intent AccessClass.as:1440。plan 2026-12-06-retry-ticket の T5・§1.2） ----
 
-    private static readonly string[] DeadSaveNames = { "chara", "party", "quest", "item" };
+    // 置き場の今の値（flush した中身を新しい環境で読み直した物）。
+    private static object StoredReplayLog(ReplaySetup setup) =>
+        SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
+
+    // Object の欄の名前と値の組（for-in の順）。
+    private static (object? Name, object? Value)[] BagMembers(object? bag) =>
+        AsOps.ForInKeys(bag).Select(name => (name, AsOps.Get(bag, AsOps.ToString(name)))).ToArray();
 
     [Fact]
-    public void milkywayは墓になるPCの死で死亡の後の保存の4欄をログの項目のdeadsaveに控える()
+    public void replayが0のmaploadは場所1から15の地図なら要求の時点のmsoの全部の欄をentrysaveに写してflushする()
     {
-        // 控えは、墓になる PC の死（gameover 1 で不死の階でない）の後の mso の chara・party・quest・item を写した新しい Object で、flush する。
+        // 写しは mso.data の全部の欄を for-in で写した新しい Object で、InishieReplayLog を flush する。町（場所 0・-1）・練習（500 以上）・
+        // 再生（replay が 0 でない）の地図では書き換えない。場所 9〜15 の地図は emergesA・emergesB から選ぶ（AccessClass.as:1405-1415）。
+        const string DeepXml =
+            "<data><mapdata map_no=\"5\">M5</mapdata><emergesA><emerge>1,2,3,4,5,10</emerge></emergesA><emergesB><emerge>6,7,8,9,10,11</emerge></emergesB></data>";
+        var setup = Replay();
+        var data = Path3(setup.Probe, "main", "mso", "data");
+        AsOps.Set(data, "ezukan", "1,2");
+        AsOps.Set(data, "gift", "");
+        MapLoad(setup, "0_0", 0d, TownXml);
+        MapLoad(setup, "0_-1", 0d, TownXml);
+        MapLoad(setup, "501_1", 0d, PracticeXml);
+        Assert.Equal(AsUndefined.Value, AsOps.Get(ReplayLog(setup), "entrysave"));
+        Assert.Null(setup.Save.Read("InishieReplayLog", "/"));
+        // 迷宮の階（場所 1）: 写しは要求の時点の mso.data の全部の欄（7 つ）と同じ名前・順・値の別の Object で、flush した中身にもある。
+        var before = BagMembers(data);
+        Assert.Equal(7, before.Length);
+        MapLoad(setup, "1_2", 0d, DungeonXml);
+        var entry = AsOps.Get(ReplayLog(setup), "entrysave");
+        Assert.NotSame(data, entry);
+        Assert.Equal(before, BagMembers(entry));
+        Assert.Equal(before, BagMembers(AsOps.Get(StoredReplayLog(setup), "entrysave")));
+        // 写しの後に保存が変わっても写しは変わらない。再生と町の地図では書き換えない。
+        SaveLog(setup, "L1", 0d, 1176d, "", "");
+        AsOps.Set(data, "item", "999,z,,cID0,0,0");
+        MapLoad(setup, "1_2", "1", DungeonXml);
+        MapLoad(setup, "0_0", 0d, TownXml);
+        Assert.Same(entry, AsOps.Get(ReplayLog(setup), "entrysave"));
+        Assert.Equal(before, BagMembers(entry));
+        Assert.Equal(before, BagMembers(AsOps.Get(StoredReplayLog(setup), "entrysave")));
+        // 場所 15（迷宮の上の端）の地図は、その時点の保存で新しい写しに替える。
+        var now = BagMembers(data);
+        Assert.NotEqual(before, now);
+        MapLoad(setup, "15_5", 0d, DeepXml);
+        Assert.Equal(now, BagMembers(AsOps.Get(ReplayLog(setup), "entrysave")));
+        Assert.Equal(now, BagMembers(AsOps.Get(StoredReplayLog(setup), "entrysave")));
+        Assert.Empty(GeneratorCorpus.Elements(Path3(setup.Probe, "main", "errors")));
+    }
+
+    [Fact]
+    public void milkywayは墓になるPCの死でもログの項目にdeadsaveを置かない()
+    {
+        // 前の案の控え（死亡の後の保存の 4 欄）は T5 で外した（plan 2026-12-06-retry-ticket §1.3）。
         var setup = Replay();
         MapLoad(setup, "1_2", 0d, DungeonXml);
-        var data = Path3(setup.Probe, "main", "mso", "data");
-        // 仲間（cID1）の死（gameover 0）: 項目は置くが、控えは無い。
-        MilkyWay(setup, "cID1", 0d, "L1", 1500d);
+        MilkyWay(setup, "cID0", 1d, "L1", 2000d);
+        Assert.Equal(("deadsave", "L1"), (ReplayResponse(setup, "mode"), Path3(ReplayLog(setup), "logs", "1", "logdata")));
         Assert.Equal(AsUndefined.Value, Path3(ReplayLog(setup), "logs", "1", "deadsave"));
-        // 不死の階（6,26: AccessClass.as:964）での PC（cID0）の死: 墓にならないので、控えは無い。
-        MilkyWay(setup, "cID0", 1d, "L2", 1600d, party: "6,26,8,9");
-        Assert.Equal(AsUndefined.Value, Path3(ReplayLog(setup), "logs", "2", "deadsave"));
-        // 墓になる PC の死: 控えの 4 欄は、その要求の後の mso の 4 欄と同じ。
-        MilkyWay(setup, "cID0", 1d, "L3", 2000d);
-        var deadsave = Path3(ReplayLog(setup), "logs", "3", "deadsave");
-        Assert.NotEqual(AsUndefined.Value, deadsave);
-        Assert.NotSame(data, deadsave);
-        Assert.Equal(Fields(data, DeadSaveNames), Fields(deadsave, DeadSaveNames));
-        // 保存の中身（flush した物）にも控えがある。
-        var stored = SharedObject.getLocal(new FlashEnvironment { Save = setup.Save }, "InishieReplayLog", "/").data;
-        Assert.Equal(Fields(data, DeadSaveNames), Fields(Path3(stored, "logs", "3", "deadsave"), DeadSaveNames));
+        Assert.Equal(AsUndefined.Value, Path3(StoredReplayLog(setup), "logs", "1", "deadsave"));
     }
 
     // ---- 小さい地図のユニークの品の色（intent MapIcon.as:26・:45・:149・:214・:220。plan 2026-12-05-minimap-unique-color の U1〜U4） ----
