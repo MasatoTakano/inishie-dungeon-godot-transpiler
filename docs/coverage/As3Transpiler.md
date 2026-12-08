@@ -6,15 +6,15 @@
 
 | 項目 | SHA256 |
 |---|---|
-| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `9183da76d9c1789c45e2c07ab2c9e3b93dd8cfb36183c016bd502d1a89dabaff` |
+| 原文マニフェスト（1,035 ファイル・209,642 行。frontend の source-manifest.json。入力の差分を当てた写しのもの） | `f7d28a78c2a22fcde1edb9dae16e75c021c67285e601beb034d0425ce1e5a699` |
 | frontend: RoyaleAstBridge.java | `4e2f41974a534d9d4d34df46a81cd777df37a8c373f16da1cd6ed73aacf3961c` |
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
-| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `834aed869207688fb762dd787a373cd0649eb2d4e62db87b76182fe1b259c6c9` |
+| 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・Retry・bin・obj と `.` で始まるディレクトリの下を除く） | `09d9cf8a20b0d11722902d7aa038cdd1545bb40110b1ee514c96ce4319f2c2ac` |
 | Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `ea43a486fb1aa1e885db474e4d9b8193818f6ec77ca651599d210ca39a2ed409` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `f2e6f70c23d74eac5d5d90ad8902b565d580c6916fe0b9c39d37bd20f195a5c2` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
-| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `a569de0958b4e60d689ae121da5645699c0f93732b1737d572bea2b8d1f774ec` |
+| 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `3e33e177d0bc708b287880b1b2546bbd0fbb0ba5806e03f8a121df7e36504d1c` |
 
 ソースの指紋は、`tools/As3Transpiler` からの相対パスと CRLF だけを LF にしたテキストの SHA256 の組を序数順に連ねた SHA256。frontend の3行は survey が記録した値（原文バイトの SHA256）。
 
@@ -228,6 +228,7 @@ Runtime の未実装の印は 13 個（9 型）。印の付いたメンバーは
 | `intent` | `AccessClass.as` | 1009 |
 | `intent` | `AccessClass.as` | 1000 |
 | `intent` | `AccessClass.as` | 1071 |
+| `intent` | `AccessClass.as` | 1067 |
 | `intent` | `GraveWindow.as` | 230 |
 | `intent` | `MesDialog.as` | 344 |
 | `intent` | `TitleScreen.as` | 2740 |
