@@ -11,7 +11,7 @@
 | frontend: dependencies.json | `778465d08313224c489fa3a6aa841db88189ba5d7ad85d2cc9375c7fb3c62a8a` |
 | frontend: frontend.py | `cfd8b7156db1cec3bf9df2a6da9b2d3de7f2fd7f12bb69549481fb069ebb7c26` |
 | 生成器のソース（As3Transpiler.csproj と、それがコンパイルする *.cs。Runtime・Generated・GeneratedAll・tests・Probe・GodotHost・Host・Extract・bin・obj と `.` で始まるディレクトリの下を除く） | `834aed869207688fb762dd787a373cd0649eb2d4e62db87b76182fe1b259c6c9` |
-| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `7698d271f6cfad8f6736d1a0a6a9fcf0d63816ff9e024cc9e2cfa4d5b0557d60` |
+| Runtime のソース（Runtime/As3Transpiler.Runtime.csproj と、それがコンパイルする *.cs。bin・obj と `.` で始まるディレクトリの下を除く） | `af6d3a1527328b8d894f8392d3ef4e848b078bed1ce27d7105545118368271a2` |
 | 集計のソース（diagnose.py・source_fixes.py・GeneratedAll/As3Transpiler.GeneratedAll.csproj） | `f2e6f70c23d74eac5d5d90ad8902b565d580c6916fe0b9c39d37bd20f195a5c2` |
 | 宣言のない裸の名前の確認済みの一覧（生成器へ渡したもの。既定は script-globals.txt。CRLF だけを LF にしたテキスト） | `7dd79c4f9843154818fe6f94e7b1919f16d62815b44b74fe21a64a695f343f61` |
 | 入力の差分の一覧（解析の前に当てたもの。既定は source-fixes.txt。CRLF だけを LF にしたテキスト） | `a569de0958b4e60d689ae121da5645699c0f93732b1737d572bea2b8d1f774ec` |
