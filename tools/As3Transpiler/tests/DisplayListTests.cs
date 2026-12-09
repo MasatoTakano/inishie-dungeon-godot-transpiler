@@ -192,8 +192,6 @@ public sealed class DisplayListTests
     {
         var sprite = new Sprite(new FlashEnvironment()) { x = written, y = written };
         Assert.Equal((read, read), (sprite.x, sprite.y));
-        Assert.Throws<AsNotImplementedException>(() => sprite.x = double.NaN);
-        Assert.Equal(read, sprite.x);
     }
 
     // display_object_container.rs:163-234。addChild は末尾へ足して child を返す。別の親の子は先にその親から外れる。

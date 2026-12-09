@@ -32,19 +32,25 @@ public sealed class SpriteTests
         Assert.True(double.IsPositiveInfinity(1 / sprite.x));
     }
 
+    // 2026-12-10 に Flash Player 32 で観測した値（plan「実機プレイで真エンディングまで」Task 8）。NaN は 0、無限大と twips が int32 を
+    // 超える値（正も負も）は int32 の最小の twips（-2147483648 / 20）。
     [Theory]
-    [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
-    [InlineData(107374183d)]
-    [InlineData(-107374183d)]
-    public void 非有限とint32の二十分の一範囲外は明示的に失敗し値を変えない(double written)
+    [InlineData(double.NaN, 0d)]
+    [InlineData(double.PositiveInfinity, -107374182.4)]
+    [InlineData(double.NegativeInfinity, -107374182.4)]
+    [InlineData(2e8, -107374182.4)]
+    [InlineData(-2e8, -107374182.4)]
+    [InlineData(1e300, -107374182.4)]
+    [InlineData(107374182.4, -107374182.4)]
+    [InlineData(-107374182.45, -107374182.4)]
+    [InlineData(107374182.35, 107374182.35)]
+    public void 非有限とint32の二十分の一範囲外はFlashの格納の値になる(double written, double read)
     {
-        var sprite = new Sprite(new FlashEnvironment()) { x = 3, y = 4 };
-        Assert.Throws<AsNotImplementedException>(() => sprite.x = written);
-        Assert.Throws<AsNotImplementedException>(() => sprite.y = written);
-        Assert.Equal(3d, sprite.x);
-        Assert.Equal(4d, sprite.y);
+        var sprite = new Sprite(new FlashEnvironment()) { x = 5, y = 7 };
+        sprite.x = written;
+        sprite.y = written;
+        Assert.Equal(read, sprite.x);
+        Assert.Equal(read, sprite.y);
     }
 
     [Fact]

@@ -43,22 +43,22 @@ public abstract partial class DisplayObject : EventDispatcher, IBitmapDrawable, 
     public double x
     {
         get => _is3D ? _x3D / 20 : Twips.ToPixels(_xTwips);
-        [As3PartialStub("NaN・無限大・twips が int32 の範囲を超える値の書込み")]
+        [As3PartialStub("z を書いた物への NaN・無限大・|v × 20| が int32 を超える値の書込み")]
         set
         {
             if (_is3D) _x3D = Store3D(value);
-            else _xTwips = Twips.FromPixels(value);
+            else _xTwips = Twips.FromCoordinate(value);
         }
     }
 
     public double y
     {
         get => _is3D ? _y3D / 20 : Twips.ToPixels(_yTwips);
-        [As3PartialStub("NaN・無限大・twips が int32 の範囲を超える値の書込み")]
+        [As3PartialStub("z を書いた物への NaN・無限大・|v × 20| が int32 を超える値の書込み")]
         set
         {
             if (_is3D) _y3D = Store3D(value);
-            else _yTwips = Twips.FromPixels(value);
+            else _yTwips = Twips.FromCoordinate(value);
         }
     }
 

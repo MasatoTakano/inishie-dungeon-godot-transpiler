@@ -13,5 +13,15 @@ internal static class Twips
         return (int)twips;
     }
 
+    // DisplayObject の x・y の格納。範囲の中は FromPixels と同じ 0 の方への切り捨て。NaN は 0、無限大と int32 を超える値（正も負も）は
+    // int.MinValue（2026-12-10 に Flash Player 32 で観測。plan「実機プレイで真エンディングまで」Task 8。Ruffle の飽和と違う）。
+    public static int FromCoordinate(double pixels)
+    {
+        double twips = Math.Truncate(pixels * 20d);
+        if (double.IsNaN(twips)) return 0;
+        if (twips < int.MinValue || twips > int.MaxValue) return int.MinValue;
+        return (int)twips;
+    }
+
     public static double ToPixels(int twips) => twips / 20d;
 }
